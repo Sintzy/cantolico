@@ -5,7 +5,6 @@ import { useSession } from "@/hooks/useClerkSession";
 import { UserButton } from "@clerk/nextjs";
 import Link from "next/link";
 import Image from "next/image";
-import { useTheme } from "next-themes";
 import * as Icons from "@/lib/site-images";
 import { ThemeToggle } from "./ThemeToggle";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
@@ -30,7 +29,6 @@ import {
 
 export default function Navbar() {
   const { data: session } = useSession();
-  const { resolvedTheme } = useTheme();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [scrolled, setScrolled] = useState(false);
@@ -102,7 +100,7 @@ export default function Navbar() {
 
         {/* Logo */}
         <Link href="/" onClick={close} aria-label="Cantólico — página inicial" className="flex items-center gap-2 shrink-0 mr-2">
-          <Image src={Icons.SITE_IMAGES.logo} alt="Cantólico" width={26} height={26} className={resolvedTheme === "dark" ? "invert" : ""} />
+          <Image src={Icons.SITE_IMAGES.logo} alt="Cantólico" width={26} height={26} className="dark:invert" />
           <span className="hidden sm:inline text-base font-semibold text-stone-900 tracking-tight">
             Can<span className="text-rose-700">♱</span>ólico!
           </span>
