@@ -7,12 +7,14 @@ export interface PageHeaderProps {
   description?: React.ReactNode;
   back?: { href: string; label: string };
   actions?: React.ReactNode;
+  /** Less space above, for pages that already have navigation there. */
+  compact?: boolean;
 }
 
 /** Cabeçalho de página com a mesma linguagem visual das páginas públicas. */
-export function PageHeader({ eyebrow, title, description, back, actions }: PageHeaderProps) {
+export function PageHeader({ eyebrow, title, description, back, actions, compact }: PageHeaderProps) {
   return (
-    <header className="border-b border-stone-100 bg-white pt-20 pb-8">
+    <header className={`border-b border-stone-100 bg-white pb-8 ${compact ? 'pt-8' : 'pt-20'}`}>
       <div className="mx-auto max-w-screen-xl px-5">
         {back && (
           <Link

@@ -14,5 +14,5 @@ export default async function AdminPage() {
     return redirect("/admin/dashboard");
   }
 
-  return redirect("/admin/review");
+  return redirect("/studio");
 }

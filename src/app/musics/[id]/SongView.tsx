@@ -4,7 +4,7 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ChevronLeft, ChevronRight, Church, Download, FileText, Pencil, X } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Church, Download, FileText, History, Pencil, X } from 'lucide-react';
 
 import AddToPlaylistButton from '@/components/AddToPlaylistButton';
 import { SongSheet } from '@/components/music/SongSheet';
@@ -88,7 +88,8 @@ export default function SongView({ song, files, filesUnavailable }: SongViewProp
   };
 
   const original = files.find(file => file.fileType === 'PDF');
-  const editUrl = session?.user?.role === 'ADMIN' ? `/admin/dashboard/musics/${song.id}/edit` : null;
+  const role = session?.user?.role;
+  const canPublish = role === 'ADMIN' || role === 'REVIEWER';
   const massHref = (link: MassLink) => `/musics/${link.slug}?massId=${massId}`;
 
   const actions = (compact: boolean) => {
@@ -112,12 +113,19 @@ export default function SongView({ song, files, filesUnavailable }: SongViewProp
             </a>
           </Button>
         )}
-        {editUrl && (
-          <Button asChild {...props}>
-            <a href={editUrl} target="_blank" rel="noopener noreferrer">
-              <Pencil className="h-4 w-4" aria-hidden="true" /> {label('Editar')}
-            </a>
-          </Button>
+        {session?.user && (
+          <>
+            <Button asChild {...props}>
+              <Link href={`/studio/songs/${song.id}`} prefetch={false}>
+                <Pencil className="h-4 w-4" aria-hidden="true" /> {label(canPublish ? 'Editar' : 'Sugerir alteração')}
+              </Link>
+            </Button>
+            <Button asChild {...props}>
+              <Link href={`/studio/songs/${song.id}/history`} prefetch={false}>
+                <History className="h-4 w-4" aria-hidden="true" /> {label('Histórico')}
+              </Link>
+            </Button>
+          </>
         )}
       </>
     );

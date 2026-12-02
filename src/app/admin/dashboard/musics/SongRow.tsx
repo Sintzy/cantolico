@@ -51,7 +51,7 @@ export function SongRow({ song, deleting, banning, onDelete, onBanAuthor }: Song
             {expanded ? 'Ocultar' : 'Ver'}
           </Button>
           <Button asChild variant="outline" className="h-11">
-            <Link href={`/admin/dashboard/musics/${song.id}/edit`} aria-label={`Editar ${song.title}`}>
+            <Link href={`/studio/songs/${song.id}`} aria-label={`Editar ${song.title}`}>
               <Pencil className="h-4 w-4" aria-hidden="true" /> Editar
             </Link>
           </Button>

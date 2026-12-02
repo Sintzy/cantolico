@@ -38,7 +38,7 @@ export default function MusicsManagement() {
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" /> Atualizar
             </Button>
             <Button asChild className="h-11 bg-rose-700 text-white hover:bg-rose-800">
-              <Link href="/admin/dashboard/musics/create">
+              <Link href="/studio/new">
                 <Plus className="h-4 w-4" aria-hidden="true" /> Adicionar música
               </Link>
             </Button>

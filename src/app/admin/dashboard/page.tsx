@@ -196,7 +196,7 @@ export default function AdminDashboard() {
             <Link href="/admin/dashboard/api">Credenciais API</Link>
           </Button>
           <Button asChild variant="outline" className="w-full sm:w-auto">
-            <Link href="/admin/dashboard/fastcreate">Publicação Rápida</Link>
+            <Link href="/studio/new">Novo cântico</Link>
           </Button>
           <Button asChild variant="outline" className="w-full sm:w-auto">
             <Link href="http://100.99.107.118:3101/grafana/goto/ef4ttwjjiq680f?orgId=1">Logs</Link>
@@ -352,7 +352,7 @@ export default function AdminDashboard() {
         <CardContent>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
             <Button asChild className="h-16 flex-col text-center p-4">
-              <Link href="/admin/review">
+              <Link href="/studio/review">
                 <svg className="h-5 w-5 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
                 </svg>
@@ -398,11 +398,11 @@ export default function AdminDashboard() {
               </Link>
             </Button>
             <Button asChild className="h-16 flex-col text-center p-4" variant="outline">
-              <Link href="/admin/dashboard/fastcreate">
+              <Link href="/studio/new">
                 <svg className="h-5 w-5 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
                 </svg>
-                <span className="text-sm">Publicação Rápida</span>
+                <span className="text-sm">Novo cântico</span>
               </Link>
             </Button>
           </div>

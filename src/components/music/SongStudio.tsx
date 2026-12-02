@@ -23,8 +23,8 @@ interface SongStudioProps {
 /** Page frame shared by every screen that writes a song, matching the song page. */
 export function SongStudio(props: SongStudioProps) {
   return (
-    <div className="min-h-screen w-full bg-white">
-      <header className="border-b border-stone-100 pt-20 pb-8">
+    <div data-studio-editor className="min-h-screen w-full bg-white">
+      <header className="border-b border-stone-100 pt-8 pb-8">
         <div className="mx-auto max-w-[100rem] px-4 sm:px-6 md:px-8">
           <Link href={props.back.href} className="mb-4 inline-flex min-h-11 items-center gap-1.5 text-sm text-stone-500 transition-colors hover:text-stone-900">
             <ArrowLeft className="h-4 w-4" aria-hidden="true" /> {props.back.label}

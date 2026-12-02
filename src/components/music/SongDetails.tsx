@@ -62,7 +62,7 @@ export function SongDetails({ value, onChange, lockType, children }: SongDetails
               aria-pressed={value.type === type}
               disabled={lockType}
               onClick={() => onChange({ type })}
-              className="min-h-10 rounded-md text-sm font-medium text-stone-600 transition-colors aria-pressed:bg-white aria-pressed:text-stone-900 aria-pressed:shadow-sm disabled:cursor-not-allowed disabled:opacity-60"
+              className="min-h-10 rounded-md text-sm font-medium text-stone-600 transition-colors aria-pressed:bg-white aria-pressed:text-stone-900 aria-pressed:shadow-sm dark:aria-pressed:bg-stone-700 dark:aria-pressed:text-white disabled:cursor-not-allowed disabled:opacity-60"
             >
               {SongTypeLabels[type]}
             </button>

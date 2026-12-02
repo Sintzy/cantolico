@@ -451,7 +451,7 @@ export function createRejectionEmailTemplate(
     content,
     {
       text: 'Submeter Nova Música',
-      url: 'https://cantolico.pt/musics/create',
+      url: 'https://cantolico.pt/studio/new',
       color: '#dc3545'
     },
     {
@@ -506,7 +506,7 @@ export function createApprovalEmailTemplate(
     },
     {
       text: 'Submeter Nova Música',
-      url: 'https://cantolico.pt/musics/create',
+      url: 'https://cantolico.pt/studio/new',
       color: '#17a2b8'
     }
   );

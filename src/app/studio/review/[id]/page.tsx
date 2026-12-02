@@ -32,7 +32,7 @@ export default function ReviewSubmissionPage() {
   return (
     <SongStudio
       eyebrow="Revisão de submissão"
-      back={{ href: "/admin/review", label: "Submissões" }}
+      back={{ href: "/studio/review", label: "Submissões" }}
       title={song.title}
       author={song.author}
       onTitleChange={title => update({ title })}

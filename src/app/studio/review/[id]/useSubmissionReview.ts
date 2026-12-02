@@ -51,7 +51,7 @@ export function useSubmissionReview(submissionId: string) {
       .catch(error => {
         if (error.name === "AbortError") return;
         toast.error(error.message || "Erro ao carregar submissão");
-        router.push("/admin/review");
+        router.push("/studio/review");
       });
     return () => controller.abort();
   }, [submissionId, router]);
@@ -81,7 +81,7 @@ export function useSubmissionReview(submissionId: string) {
       if (!response.ok) throw new Error((await response.json()).error || "Erro ao aprovar submissão");
       setDone(true);
       toast.success("Submissão aprovada com sucesso!");
-      router.push("/admin/review");
+      router.push("/studio/review");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Erro de ligação ao aprovar submissão");
     } finally {
@@ -101,7 +101,7 @@ export function useSubmissionReview(submissionId: string) {
       if (!response.ok) throw new Error((await response.json()).error || "Erro interno do servidor");
       setDone(true);
       toast.success("Submissão rejeitada com sucesso");
-      router.push("/admin/review");
+      router.push("/studio/review");
     } catch (error) {
       toast.error(`Erro ao rejeitar: ${error instanceof Error ? error.message : "erro de ligação"}`);
       throw error;

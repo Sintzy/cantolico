@@ -8,7 +8,7 @@ const reject = await import('@/app/api/admin/submission/[id]/reject/route');
 const detail = await import('@/app/api/admin/submission/[id]/route');
 const list = await import('@/app/api/admin/submissions/route');
 const files = await import('@/app/api/admin/submission/[id]/files/route');
-const adminSong = await import('@/app/api/admin/music/[id]/route');
+const studioSong = await import('@/app/api/studio/songs/[id]/route');
 const adminSongs = await import('@/app/api/admin/music/route');
 
 const ID = '0b8f3a52-1c1e-4f5a-9d0e-3c2b1a098765';
@@ -81,12 +81,11 @@ test('published songs are edited by staff and deleted by administrators only', a
   const edit = { method: 'PUT', body: { title: 'Glória nova', moments: ['GLORIA'] }, params: { id: 's1' } };
   const remove = { method: 'DELETE', body: { songId: 's1' } };
   for (const person of notStaff) {
-    await refused(401, person, adminSong.PUT, '/api/admin/music/s1', edit);
-    await refused(401, person, adminSong.GET, '/api/admin/music/s1', { params: { id: 's1' } });
+    await refused(person ? 403 : 401, person, studioSong.PUT, '/api/studio/songs/s1', edit);
     await refused(401, person, adminSongs.DELETE, '/api/admin/music', remove);
   }
   await refused(401, 'reviewer', adminSongs.DELETE, '/api/admin/music', remove);
-  assert.equal((await call('reviewer', adminSong.PUT, '/api/admin/music/s1', edit)).status, 200);
+  assert.equal((await call('reviewer', studioSong.PUT, '/api/studio/songs/s1', edit)).status, 200);
   assert.equal(db.tables.Song[0].title, 'Glória nova');
   assert.equal(db.tables.Song[0].slug, 'gloria');
   // A song used in a mass is never removed from this screen.

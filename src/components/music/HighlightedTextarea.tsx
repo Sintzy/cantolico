@@ -5,7 +5,7 @@ import { forwardRef } from "react";
 import { highlightLine, type PieceKind } from "@/lib/music";
 
 const COLOURS: Record<PieceKind, string> = {
-  chord: "rounded-sm bg-blue-50 text-blue-700",
+  chord: "rounded-sm bg-blue-50 text-blue-700 dark:text-blue-300",
   annotation: "text-stone-400 italic",
   section: "text-rose-700",
   marker: "text-stone-400",

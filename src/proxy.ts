@@ -22,7 +22,7 @@ const SECURITY_HEADERS = securityHeaders({
 
 // Rotas que requerem autenticação
 const isProtectedRoute = createRouteMatcher([
-  '/musics/create(.*)',
+  '/studio(.*)',
   '/playlists/create(.*)',
   '/starred-songs(.*)',
 ]);
@@ -30,6 +30,7 @@ const isProtectedRoute = createRouteMatcher([
 // Rotas admin (requerem role ADMIN ou REVIEWER)
 const isAdminRoute = createRouteMatcher([
   '/admin(.*)',
+  '/studio/review(.*)',
   '/logs(.*)',
 ]);
 

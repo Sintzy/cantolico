@@ -14,7 +14,7 @@ import {
   ChevronDown,
   Church,
   Crown,
-  Eye,
+  PenLine,
   Globe,
   Heart,
   ListMusic,
@@ -66,7 +66,6 @@ export default function Navbar() {
 
   const role = session?.user?.role;
   const showAdmin = role === "ADMIN";
-  const showReview = role === "ADMIN" || role === "REVIEWER";
   const close = () => { setMobileOpen(false); setSearchQuery(""); };
 
   const linkCls = "flex items-center gap-2 px-3 py-2 text-sm font-medium text-stone-600 hover:text-stone-900 hover:bg-stone-100 rounded-lg transition-colors";
@@ -187,10 +186,10 @@ export default function Navbar() {
               Admin
             </Link>
           )}
-          {showReview && (
-            <Link href="/admin/review" prefetch={false} onClick={close} className={linkCls}>
-              <Eye className="h-3.5 w-3.5" />
-              Revisão
+          {session?.user && (
+            <Link href="/studio" prefetch={false} onClick={close} className={linkCls}>
+              <PenLine className="h-3.5 w-3.5 text-stone-400" />
+              Studio
             </Link>
           )}
         </nav>
@@ -273,11 +272,11 @@ export default function Navbar() {
                     ...(session?.user ? [{ href: "/playlists", icon: Heart, label: "Minhas playlists" }] : [{ href: "/sign-in", icon: Heart, label: "Iniciar sessão" }]),
                     { href: "/pricing", icon: Crown, label: "Planos" },
                     { href: session?.user ? "/missas/create" : "/sign-in", icon: Plus, label: "Nova Missa" },
-                    { href: "/musics/create", icon: Plus, label: "Nova música" },
+                    { href: "/studio/new", icon: Plus, label: "Nova música" },
+                    ...(session?.user ? [{ href: "/studio", icon: PenLine, label: "Studio" }] : []),
                     ...(session?.user ? [{ href: "/account", icon: Settings, label: "Minha Conta" }] : []),
                     ...(session?.user ? [{ href: "/starred-songs", icon: Heart, label: "Favoritos" }] : []),
                     ...(showAdmin ? [{ href: "/admin/dashboard", icon: Crown, label: "Admin" }] : []),
-                    ...(showReview ? [{ href: "/admin/review", icon: Eye, label: "Revisão" }] : []),
                   ].map(item => (
                     <Link key={item.label} href={item.href} prefetch={false} onClick={close} className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-stone-700 hover:bg-stone-50">
                       <item.icon className="h-4 w-4 text-stone-400" aria-hidden="true" />

@@ -34,6 +34,18 @@ const nextConfig: NextConfig = {
     ],
   },
   
+  // Every screen that writes a song lives in the Studio; old addresses keep working.
+  async redirects() {
+    return [
+      ['/musics/create', '/studio/new'],
+      ['/admin/dashboard/musics/create', '/studio/new'],
+      ['/admin/dashboard/fastcreate', '/studio/new'],
+      ['/admin/dashboard/musics/:id/edit', '/studio/songs/:id'],
+      ['/admin/review', '/studio/review'],
+      ['/admin/review/:id', '/studio/review/:id'],
+    ].map(([source, destination]) => ({ source, destination, permanent: false }));
+  },
+
   // Compression
   compress: true,
   

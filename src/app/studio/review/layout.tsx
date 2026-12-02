@@ -2,9 +2,9 @@ import { buildMetadata } from "@/lib/seo";
 import { requirePageRole } from "@/lib/auth/page-guard";
 
 export const metadata = buildMetadata({
-  title: "Admin | Revisão",
+  title: "Studio | Revisão",
   description: "Revisar e aprovar submissões de cânticos católicos.",
-  path: "/admin/review",
+  path: "/studio/review",
   index: false,
 });
 
@@ -13,6 +13,6 @@ export default async function ReviewLayout({
 }: {
   children: React.ReactNode;
 }) {
-  await requirePageRole("REVIEWER", "/admin/review");
+  await requirePageRole("REVIEWER", "/studio/review");
   return children;
 }

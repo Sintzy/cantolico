@@ -26,6 +26,7 @@ export const RATE_LIMITS = {
   churchSearch: { scope: 'church-search', limit: 30, windowSeconds: 60 },
   submission: { scope: 'submission', limit: 10, windowSeconds: 3600 },
   inviteLookup: { scope: 'invite-lookup', limit: 60, windowSeconds: 600 },
+  suggestion: { scope: 'song-suggestion', limit: 20, windowSeconds: 3600 },
   playlistCreate: { scope: 'playlist-create', limit: 30, windowSeconds: 3600 },
 } satisfies Record<string, RateLimitRule>;
 

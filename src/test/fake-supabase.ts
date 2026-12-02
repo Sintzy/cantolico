@@ -29,6 +29,8 @@ export function createFakeSupabase(seed: Record<string, Row[]>) {
   const objects = new Map<string, Uint8Array>();
   const writes: Array<{ table: string; action: string }> = [];
   const rpcCalls: string[] = [];
+  /** Tables that answer as if their migration had not been applied. */
+  const missing = new Set<string>();
 
   function from(table: string) {
     const filters: Filter[] = [];
@@ -40,6 +42,7 @@ export function createFakeSupabase(seed: Record<string, Row[]>) {
     let window: [number, number] | null = null;
 
     function run(): { data: any; error: DbError | null; count: number | null } {
+      if (missing.has(table)) return { data: null, error: { code: '42P01', message: `relation ${table} does not exist` }, count: null };
       const rows = (tables[table] ??= []);
       let affected: Row[];
       if (action === 'insert' || action === 'upsert') {
@@ -146,6 +149,7 @@ export function createFakeSupabase(seed: Record<string, Row[]>) {
     objects,
     writes,
     rpcCalls,
+    missing,
     from,
     async rpc(name: string) {
       rpcCalls.push(name);

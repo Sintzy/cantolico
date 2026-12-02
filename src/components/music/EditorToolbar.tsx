@@ -88,7 +88,7 @@ export function EditorToolbar(props: EditorToolbarProps) {
             type="button"
             onClick={() => props.onInsertChord(chord)}
             aria-label={`Inserir acorde ${chord}`}
-            className="h-9 shrink-0 rounded-lg border border-stone-200 bg-white px-3 font-mono text-sm font-semibold text-blue-700 transition-colors hover:border-rose-300 hover:bg-rose-50"
+            className="h-9 shrink-0 rounded-lg border border-stone-200 bg-white px-3 font-mono text-sm font-semibold text-blue-700 dark:text-blue-300 transition-colors hover:border-rose-300 hover:bg-rose-50"
           >
             {chord}
           </button>
