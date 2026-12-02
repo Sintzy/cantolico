@@ -69,9 +69,7 @@ export async function GET(
           moderatorNote,
           moderatedAt,
           expiresAt,
-          moderatedBy:User!UserModeration_moderatedBy_fkey (
-            name
-          )
+          moderatedById
         `)
         .eq('userId', submitter.id)
         .order('moderatedAt', { ascending: false })
@@ -91,14 +89,24 @@ export async function GET(
           moderatorNote,
           moderatedAt,
           expiresAt,
-          moderatedBy:User!UserModeration_moderatedBy_fkey (
-            name
-          )
+          moderatedById
         `)
         .eq('userId', submitter.id)
         .order('moderatedAt', { ascending: false });
 
-      moderationHistory = history || [];
+      // UserModeration has no foreign key to User, so moderator names are looked up separately.
+      const moderatorIds = [...new Set((history || []).map((entry: any) => entry.moderatedById).filter(Boolean))];
+      const { data: moderators } = moderatorIds.length
+        ? await supabase.from('User').select('id, name').in('id', moderatorIds)
+        : { data: [] as Array<{ id: number; name: string | null }> };
+      const names = new Map((moderators || []).map((moderator: any) => [moderator.id, moderator.name]));
+      const withModerator = (entry: any) => entry && {
+        ...entry,
+        moderatedBy: names.has(entry.moderatedById) ? { name: names.get(entry.moderatedById) } : null,
+      };
+
+      moderationData = withModerator(moderationData);
+      moderationHistory = (history || []).map(withModerator);
     }
 
     // Montar resposta com dados completos

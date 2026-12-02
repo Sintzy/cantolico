@@ -315,14 +315,14 @@ class SecurityAnalysisEngine {
       .from('logs')
       .select('id', { count: 'exact', head: true })
       .gte('created_at', since.toISOString())
-      .not('status_code', 'is', null);
+      .not('details->>status_code', 'is', null);
 
     const { count: errorRequests } = await supabase
       .from('logs')
       .select('id', { count: 'exact', head: true })
       .gte('created_at', since.toISOString())
-      .gte('status_code', 400)
-      .lt('status_code', 500);
+      .gte('details->>status_code', '400')
+      .lt('details->>status_code', '500');
 
     if (!totalRequests || totalRequests === 0) return 0;
     return (errorRequests || 0) / totalRequests;

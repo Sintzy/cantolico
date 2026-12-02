@@ -103,7 +103,6 @@ export async function getPublicSongFiles(song: PublicSong): Promise<PublicSongFi
     .from('SongFile')
     .select('id, fileType, fileName, description, fileKey, isPrincipal, uploadedAt')
     .eq('songVersionId', version.id)
-    .is('deletedAt', null)
     .order('isPrincipal', { ascending: false, nullsFirst: false })
     .order('uploadedAt', { ascending: false });
   if (error) throw new Error(`Song files lookup failed: ${error.message}`);
