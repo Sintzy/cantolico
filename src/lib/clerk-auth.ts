@@ -1,6 +1,8 @@
 import { auth } from '@clerk/nextjs/server';
 import { createAdminSupabaseClient } from './supabase-admin';
-import { normalizeEmail } from './mass-collaboration';
+import { escapeLikePattern, normalizeEmail } from './mass-collaboration';
+import { fetchClerkUser, primaryVerifiedEmail } from './auth/clerk-api';
+import { devEmailMatchEnabled } from './auth/dev-user-match';
 import { resolveIdentity } from './auth/identity';
 import type { ModerationState } from './auth/moderation-state';
 import type { UserRole } from './auth/roles';
@@ -22,6 +24,23 @@ export interface AuthenticatedUser {
   suspendedUntil: string | null;
 }
 
+const USER_COLUMNS = 'id, email, name, image, role';
+
+/** Development only (see `auth/dev-user-match.ts`). Reads; never links the accounts. */
+async function findByVerifiedEmail(clerkUserId: string) {
+  const clerkUser = await fetchClerkUser(clerkUserId);
+  const email = clerkUser && primaryVerifiedEmail(clerkUser);
+  if (!email) return null;
+  const { data } = await createAdminSupabaseClient()
+    .from('User')
+    .select(USER_COLUMNS)
+    .ilike('email', escapeLikePattern(email))
+    .limit(2);
+  if (data?.length !== 1) return null;
+  console.warn('[CLERK AUTH] DEV: sessão associada à conta com o mesmo email (DEV_MATCH_USERS_BY_EMAIL)');
+  return data[0];
+}
+
 /**
  * Obtém o utilizador autenticado atual com dados do Supabase
  * Retorna null se não autenticado
@@ -36,13 +55,15 @@ export async function getAuthenticatedUser(): Promise<AuthenticatedUser | null> 
   const supabase = createAdminSupabaseClient();
 
   // Buscar utilizador no Supabase pelo clerkUserId
-  const { data: user, error } = await supabase
+  const { data: linked, error } = await supabase
     .from('User')
-    .select('id, email, name, image, role')
+    .select(USER_COLUMNS)
     .eq('clerkUserId', userId)
     .single();
 
-  if (error || !user) {
+  const user = linked ?? (devEmailMatchEnabled() ? await findByVerifiedEmail(userId) : null);
+
+  if (!user) {
     console.error('[CLERK AUTH] Utilizador não encontrado no Supabase', { code: error?.code });
     return null;
   }
