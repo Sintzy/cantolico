@@ -39,6 +39,8 @@ const nextConfig: NextConfig = {
   
   // Performance optimization
   experimental: {
+    // Same reason as agentRules above: no generated upgrade notes in AGENTS.md.
+    agentUpgrade: false,
     // Tree shake unused code more aggressively
     optimizePackageImports: ['lucide-react'],
   },
