@@ -104,8 +104,7 @@ test('editing and deleting the playlist', async () => {
     await refused(401, ANONYMOUS, handler, request.path, request.options);
     for (const person of [...outsiders, 'editor', 'viewer'] as const) await refused(403, person, handler, request.path, request.options);
   }
-  // PATCH is stricter than PUT: the owner only.
-  await refused(403, 'admin', playlist.PATCH, patch.path, patch.options);
+  assert.equal((await call('admin', playlist.PATCH, patch.path, patch.options)).status, 200);
   assert.equal((await call('owner', playlist.PATCH, patch.path, patch.options)).status, 200);
   assert.equal((await call('admin', playlist.PUT, put.path, put.options)).status, 200);
   assert.equal((await call('owner', playlist.DELETE, remove.path, remove.options)).status, 200);

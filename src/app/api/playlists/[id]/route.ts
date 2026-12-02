@@ -370,7 +370,7 @@ async function PATCHHandler(
       );
     }
 
-    // Verificar se a playlist existe e se o usuário é o dono
+    // Verificar se a playlist existe e se pode ser editada
     const { data: playlist, error: checkError } = await supabase
       .from('Playlist')
       .select('userId, name')
@@ -384,7 +384,7 @@ async function PATCHHandler(
       );
     }
 
-    if (playlist.userId !== session.user.id) {
+    if (!isOwnerOrAdmin(playlist.userId, session.user)) {
       return NextResponse.json(
         { error: 'Sem permissão para editar esta playlist' },
         { status: 403 }
