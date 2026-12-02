@@ -4,11 +4,13 @@
  *
  *   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... node --import tsx scripts/report-legacy-songs.ts [output-prefix]
  *
- * Writes <prefix>.json and <prefix>.csv (default prefix: legacy-songs-report).
+ * Writes <prefix>.json, <prefix>.csv and <prefix>-preview.html (default prefix:
+ * legacy-songs-report). The preview shows, side by side, how each flagged current
+ * song renders now and how it would render with the proposed rewrite.
  */
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { createClient } from '@supabase/supabase-js';
-import { parseSong } from '../src/lib/music/index';
+import { escapeHtml, parseSong, proposeGroupedRows, renderSongHtml } from '../src/lib/music/index';
 
 const PAGE_SIZE = 500;
 const LEGACY_MARKER = /#mic#/i;
@@ -27,6 +29,7 @@ async function main() {
   const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
 
   const report: Array<Record<string, unknown>> = [];
+  const previews: string[] = [];
   let scanned = 0;
   let lastId = '';
   for (;;) {
@@ -49,6 +52,13 @@ async function main() {
       const { warnings } = parseSong(source);
       if (!legacyMarker && warnings.length === 0) continue;
       const song = Array.isArray(version.Song) ? version.Song[0] : version.Song;
+      const proposal = proposeGroupedRows(source);
+      if (proposal.lines.length && song?.currentVersionId === version.id) {
+        const left = parseSong(proposal.source).warnings.filter((w) => w.code !== 'legacy-marker').length;
+        previews.push(`<section><h2>${escapeHtml(song.title ?? version.songId)}</h2>
+<p>${proposal.lines.length} linhas alteradas; ${left} avisos por rever. /musics/${escapeHtml(song.slug ?? '')}</p>
+<div class="pair"><article><h3>Agora</h3>${renderSongHtml(source)}</article><article><h3>Proposta</h3>${renderSongHtml(proposal.source)}</article></div></section>`);
+      }
       report.push({
         songId: version.songId,
         versionId: version.id,
@@ -58,6 +68,7 @@ async function main() {
         slug: song?.slug ?? null,
         legacyMarker,
         warnings,
+        proposedSource: proposal.lines.length ? proposal.source : null,
       });
     }
     lastId = data[data.length - 1].id;
@@ -73,7 +84,13 @@ async function main() {
       .map((warning) => [...base, warning.line, warning.code, warning.message].map(csvCell).join(','));
   });
   writeFileSync(`${prefix}.csv`, [header.join(','), ...rows].join('\n') + '\n');
-  console.log(`Scanned ${scanned} versions; ${report.length} need review. Wrote ${prefix}.json and ${prefix}.csv.`);
+  const css = readFileSync(new URL('../src/styles/song-sheet.css', import.meta.url), 'utf8');
+  writeFileSync(`${prefix}-preview.html`, `<!doctype html><html lang="pt-PT"><meta charset="utf-8"><title>Pré-visualização de cânticos antigos</title>
+<style>${css}
+body{font-family:system-ui,sans-serif;margin:2rem}.pair{display:grid;grid-template-columns:1fr 1fr;gap:2rem}article{border:1px solid #ddd;border-radius:8px;padding:1rem;overflow:auto}section{margin-bottom:3rem}</style>
+<h1>${previews.length} cânticos com proposta</h1>
+${previews.join('\n')}`);
+  console.log(`Scanned ${scanned} versions; ${report.length} need review; ${previews.length} have a proposed rewrite. Wrote ${prefix}.json, ${prefix}.csv and ${prefix}-preview.html. Nothing was changed in the database.`);
 }
 
 main().catch((error) => {

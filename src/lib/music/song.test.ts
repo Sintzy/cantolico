@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  detectKey, extractChords, formatKeyLabel, isChord, normalizeSongSource, parseSong,
+  detectKey, extractChords, formatKeyLabel, isChord, normalizeSongSource, parseSong, proposeGroupedRows,
   renderSongHtml, toLyricsText, transposeChord, transposeKey, transposeSource,
 } from './index';
 
@@ -200,4 +200,12 @@ test('hiding chords keeps every lyric line and drops chord rows', () => {
 test('lyrics text has no chords or markers', () => {
   assert.equal(toLyricsText('**Gló[D]ria**', { keepBold: true }), '**Glória**');
   assert.equal(toLyricsText('#mic#\nIntro:\n[C] [G]\n\n**Gló[D]ria**\n[C][G]\na Deus [Bis]'), 'Glória\na Deus [Bis]');
+});
+
+test('proposes grouped rows only where a spaced row sits above a lyric', () => {
+  const legacy = '[C]   [G]\nCanto\n\n[Am] [F]\n\nIntro:\n[C] [G]\nletra\n[D] [Bis]\nfim';
+  const proposal = proposeGroupedRows(legacy);
+  assert.equal(proposal.source, '[C][G]\nCanto\n\n[Am] [F]\n\nIntro:\n[C] [G]\nletra\n[D] [Bis]\nfim');
+  assert.deepEqual(proposal.lines, [1]);
+  assert.deepEqual(proposeGroupedRows('[C][G]\nCanto'), { source: '[C][G]\nCanto', lines: [] });
 });

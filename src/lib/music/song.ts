@@ -536,3 +536,34 @@ export function isInstrumentalSection(lines: SongLine[], index: number): boolean
   const next = lines[index + 1];
   return next?.kind === 'passage';
 }
+
+// ---------------------------------------------------------------------------
+// Legacy layouts
+// ---------------------------------------------------------------------------
+
+const PURE_CHORD_ROW = /^\s*(?:\[[^[\]]*\]\s*)+$/;
+
+/**
+ * Proposes, for human review, a rewrite of old "chords above the lyrics" songs:
+ * a space-separated row directly above a lyric line is written back to back, so
+ * it belongs to that line (which is how the old site displayed it). Rows after
+ * an instrumental label, or containing anything but chords, are left alone.
+ * Nothing calls this automatically; stored songs are never changed by it.
+ */
+export function proposeGroupedRows(source: string): { source: string; lines: number[] } {
+  const rows = source.replace(/\r\n?/g, '\n').split('\n');
+  const flagged = parseSong(source).warnings.filter(warning => warning.code === 'spaced-chords-above-lyric');
+  const changed: number[] = [];
+
+  for (const { line } of flagged) {
+    const row = rows[line - 1];
+    const above = stripMarkers((rows[line - 2] ?? '').trim()).trim();
+    if (!PURE_CHORD_ROW.test(row) || INSTRUMENTAL_LABEL.test(above)) continue;
+    const brackets = row.match(/\[[^[\]]*\]/g)!;
+    if (!brackets.every(bracket => parseChord(bracket.slice(1, -1)))) continue;
+    rows[line - 1] = brackets.join('');
+    changed.push(line);
+  }
+
+  return changed.length ? { source: rows.join('\n'), lines: changed } : { source, lines: [] };
+}
