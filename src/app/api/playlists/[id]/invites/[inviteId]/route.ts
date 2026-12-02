@@ -33,7 +33,7 @@ export async function DELETE(
     // Check if invite exists and is pending
     const { data: invite, error: inviteError } = await adminSupabase
       .from('PlaylistMember')
-      .select('userEmail, status, invitedAt')
+      .select('status')
       .eq('id', inviteId)
       .eq('playlistId', playlistId)
       .single();
@@ -45,20 +45,6 @@ export async function DELETE(
     if (invite.status !== 'INVITED' && invite.status !== 'PENDING') {
       return NextResponse.json({ error: 'Only pending invites can be cancelled' }, { status: 400 });
     }
-
-    // Log the cancellation
-    logPlaylistSongRemoved({
-      playlist_id: playlistId,
-      song_id: inviteId,
-      user: { user_id: session.user.id, user_email: session.user.email || undefined },
-      details: {
-        playlistName: playlist.name,
-        invitedUserEmail: invite.userEmail,
-        invitedAt: invite.invitedAt,
-        action: 'playlist_invite_cancelled',
-        entity: 'playlist'
-      }
-    });
 
     // Delete the invite
     const { error: deleteError } = await adminSupabase
@@ -84,7 +70,6 @@ export async function DELETE(
       song_id: inviteId,
       user: { user_id: session.user.id, user_email: session.user.email || undefined },
       details: {
-        invitedUserEmail: invite.userEmail,
         action: 'playlist_invite_cancelled_success',
         entity: 'playlist',
         status: 'cancelled'

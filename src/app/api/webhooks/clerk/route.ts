@@ -1,212 +1,212 @@
 import { Webhook } from 'svix';
-import { headers } from 'next/headers';
 import { WebhookEvent } from '@clerk/nextjs/server';
 import { createAdminSupabaseClient } from '@/lib/supabase-admin';
 import { sendWelcomeEmail } from '@/lib/email';
+import { deleteUserAccount } from '@/lib/auth/account-deletion-service';
+import { mirrorRole } from '@/lib/auth/admins';
+import { fetchClerkUser, invalidateClerkUser, mergeClerkMetadata, primaryVerifiedEmail } from '@/lib/auth/clerk-api';
+import { hasRole, parseRole } from '@/lib/auth/roles';
+import { escapeLikePattern, normalizeEmail } from '@/lib/mass-collaboration';
 
-async function updateClerkPublicMetadata(
-  clerkUserId: string,
-  metadata: { role: string; supabaseUserId: number }
-): Promise<void> {
-  try {
-    const response = await fetch(`https://api.clerk.com/v1/users/${clerkUserId}/metadata`, {
-      method: 'PATCH',
-      headers: {
-        Authorization: `Bearer ${process.env.CLERK_SECRET_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        public_metadata: metadata,
-      }),
+export const runtime = 'nodejs';
+
+type Supabase = ReturnType<typeof createAdminSupabaseClient>;
+
+const ok = () => new Response('OK', { status: 200 });
+
+async function syncMetadata(clerkUserId: string, metadata: Record<string, unknown>) {
+  // A failure throws, so Clerk retries the delivery.
+  await mergeClerkMetadata(clerkUserId, { publicMetadata: metadata });
+}
+
+async function findByClerkId(supabase: Supabase, clerkUserId: string) {
+  const { data, error } = await supabase
+    .from('User')
+    .select('id, email, role')
+    .eq('clerkUserId', clerkUserId)
+    .maybeSingle();
+  if (error) throw new Error(`User lookup failed: ${error.message}`);
+  return data;
+}
+
+async function createOrLink(supabase: Supabase, clerkUserId: string) {
+  // Current state from Clerk, not the (possibly stale or out of order) payload.
+  const clerkUser = await fetchClerkUser(clerkUserId);
+  if (!clerkUser) return;
+
+  const linked = await findByClerkId(supabase, clerkUserId);
+  if (linked) {
+    await syncMetadata(clerkUserId, {
+      supabaseUserId: linked.id,
+      ...(clerkUser.public_metadata?.role ? {} : { role: 'USER' }),
     });
+    return;
+  }
 
-    if (!response.ok) {
-      const error = await response.json();
-      console.error('[CLERK WEBHOOK] Erro ao atualizar metadata:', error);
+  const verified = primaryVerifiedEmail(clerkUser);
+  const primary = clerkUser.email_addresses?.find(item => item.id === clerkUser.primary_email_address_id);
+  const email = verified ?? normalizeEmail(primary?.email_address);
+  if (!email) return;
+
+  const name = [clerkUser.first_name, clerkUser.last_name].filter(Boolean).join(' ') || null;
+  const now = new Date().toISOString();
+
+  const { data: existing, error: existingError } = await supabase
+    .from('User')
+    .select('id, role, clerkUserId')
+    .ilike('email', escapeLikePattern(email))
+    .maybeSingle();
+  if (existingError) throw new Error(`User lookup failed: ${existingError.message}`);
+
+  if (existing) {
+    // Linking hands over the legacy account: require proof of the address, and
+    // never do it automatically for privileged accounts.
+    if (existing.clerkUserId || !verified || hasRole(existing.role, 'REVIEWER')) {
+      console.warn('[CLERK WEBHOOK] Conta existente não associada automaticamente', { userId: existing.id });
+      return;
     }
-  } catch (error) {
-    console.error('[CLERK WEBHOOK] Erro ao atualizar metadata:', error);
+    const { error } = await supabase
+      .from('User')
+      .update({ clerkUserId, image: clerkUser.image_url || undefined, updatedAt: now })
+      .eq('id', existing.id)
+      .is('clerkUserId', null);
+    if (error) throw new Error(`User link failed: ${error.message}`);
+    await syncMetadata(clerkUserId, {
+      supabaseUserId: existing.id,
+      role: parseRole(clerkUser.public_metadata?.role) ?? parseRole(existing.role) ?? 'USER',
+    });
+    return;
+  }
+
+  const role = parseRole(clerkUser.public_metadata?.role) ?? 'USER';
+  const { data: created, error } = await supabase
+    .from('User')
+    .insert({
+      clerkUserId,
+      email,
+      name,
+      image: clerkUser.image_url,
+      role: 'USER',
+      emailVerified: verified ? now : null,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .select('id')
+    .single();
+  if (error || !created) throw new Error(`User creation failed: ${error?.message}`);
+
+  if (role !== 'USER') await mirrorRole(created.id, role);
+  await syncMetadata(clerkUserId, { supabaseUserId: created.id, role });
+
+  if (verified && name) {
+    try {
+      await sendWelcomeEmail(name, verified);
+    } catch (emailError) {
+      console.error('[CLERK WEBHOOK] Erro ao enviar email:', emailError instanceof Error ? emailError.message : 'unknown error');
+    }
   }
 }
 
-export async function POST(req: Request) {
-  const WEBHOOK_SECRET = process.env.CLERK_WEBHOOK_SECRET;
+/** Collaborations are keyed by email, so they follow a verified address change. */
+async function moveMemberships(supabase: Supabase, from: string, to: string) {
+  for (const table of ['PlaylistMember', 'MassMember']) {
+    const { data, error } = await supabase.from(table).select('id').ilike('userEmail', escapeLikePattern(from));
+    if (error) throw new Error(`${table} lookup failed: ${error.message}`);
+    for (const row of data ?? []) {
+      const { error: updateError } = await supabase.from(table).update({ userEmail: to }).eq('id', row.id);
+      if (!updateError) continue;
+      // The new address already has this membership: drop the old one.
+      if (updateError.code !== '23505') throw new Error(`${table} move failed: ${updateError.message}`);
+      const { error: deleteError } = await supabase.from(table).delete().eq('id', row.id);
+      if (deleteError) throw new Error(`${table} cleanup failed: ${deleteError.message}`);
+    }
+  }
+}
 
-  if (!WEBHOOK_SECRET) {
+async function update(supabase: Supabase, clerkUserId: string) {
+  invalidateClerkUser(clerkUserId);
+  const clerkUser = await fetchClerkUser(clerkUserId);
+  if (!clerkUser) return;
+  const user = await findByClerkId(supabase, clerkUserId);
+  if (!user) return createOrLink(supabase, clerkUserId);
+
+  const name = [clerkUser.first_name, clerkUser.last_name].filter(Boolean).join(' ') || null;
+  const changes: Record<string, unknown> = { name, image: clerkUser.image_url, updatedAt: new Date().toISOString() };
+
+  const email = primaryVerifiedEmail(clerkUser);
+  const previous = normalizeEmail(user.email);
+  if (email && email !== previous) {
+    const { data: taken, error } = await supabase
+      .from('User').select('id').ilike('email', escapeLikePattern(email)).neq('id', user.id).limit(1);
+    if (error) throw new Error(`Email lookup failed: ${error.message}`);
+    if (taken?.length) {
+      console.warn('[CLERK WEBHOOK] Novo email já pertence a outra conta', { userId: user.id });
+    } else {
+      // Memberships first: if this fails the old address is still on the row for the retry.
+      if (previous) await moveMemberships(supabase, previous, email);
+      changes.email = email;
+      changes.emailVerified = new Date().toISOString();
+    }
+  }
+
+  const { error } = await supabase.from('User').update(changes).eq('id', user.id);
+  if (error) throw new Error(`User update failed: ${error.message}`);
+
+  const role = parseRole(clerkUser.public_metadata?.role);
+  if (role && role !== user.role) await mirrorRole(user.id, role);
+}
+
+export async function POST(req: Request) {
+  const secret = process.env.CLERK_WEBHOOK_SECRET;
+
+  if (!secret) {
     console.error('[CLERK WEBHOOK] CLERK_WEBHOOK_SECRET nao configurado');
     return new Response('Webhook secret not configured', { status: 500 });
   }
 
-  const headerPayload = await headers();
-  const svix_id = headerPayload.get('svix-id');
-  const svix_timestamp = headerPayload.get('svix-timestamp');
-  const svix_signature = headerPayload.get('svix-signature');
+  const svixHeaders = {
+    'svix-id': req.headers.get('svix-id') ?? '',
+    'svix-timestamp': req.headers.get('svix-timestamp') ?? '',
+    'svix-signature': req.headers.get('svix-signature') ?? '',
+  };
 
-  if (!svix_id || !svix_timestamp || !svix_signature) {
+  if (Object.values(svixHeaders).some(value => !value)) {
     return new Response('Missing svix headers', { status: 400 });
   }
 
-  const payload = await req.json();
-  const body = JSON.stringify(payload);
-  const wh = new Webhook(WEBHOOK_SECRET);
+  // The signature covers the exact bytes received.
+  const rawBody = await req.text();
   let evt: WebhookEvent;
 
   try {
-    evt = wh.verify(body, {
-      'svix-id': svix_id,
-      'svix-timestamp': svix_timestamp,
-      'svix-signature': svix_signature,
-    }) as WebhookEvent;
-  } catch (err) {
-    console.error('[CLERK WEBHOOK] Verificacao falhou:', err);
+    evt = new Webhook(secret).verify(rawBody, svixHeaders) as WebhookEvent;
+  } catch {
+    console.warn('[CLERK WEBHOOK] Verificacao falhou');
     return new Response('Webhook verification failed', { status: 400 });
   }
 
-  const supabase = createAdminSupabaseClient();
+  try {
+    const supabase = createAdminSupabaseClient();
 
-  switch (evt.type) {
-    case 'user.created': {
-      const { id, email_addresses, first_name, last_name, image_url, public_metadata } = evt.data;
-      const email = email_addresses[0]?.email_address;
-      const name = [first_name, last_name].filter(Boolean).join(' ') || null;
-
-      console.log(`[CLERK WEBHOOK] Novo utilizador: ${email}`);
-
-      const { data: existingUser } = await supabase
-        .from('User')
-        .select('id, role, clerkUserId')
-        .eq('email', email)
-        .single();
-
-      if (existingUser) {
-        if (!existingUser.clerkUserId) {
-          const { error: updateError } = await supabase
-            .from('User')
-            .update({
-              clerkUserId: id,
-              image: image_url || undefined,
-              updatedAt: new Date().toISOString(),
-            })
-            .eq('id', existingUser.id);
-
-          if (updateError) {
-            console.error('[CLERK WEBHOOK] Erro ao associar clerkUserId:', updateError);
-          } else {
-            await updateClerkPublicMetadata(id, {
-              role: existingUser.role,
-              supabaseUserId: existingUser.id,
-            });
-
-            console.log(`[CLERK WEBHOOK] Utilizador existente associado: ${existingUser.id} -> ${id}`);
-          }
-        } else {
-          console.log(`[CLERK WEBHOOK] Utilizador ja associado: ${existingUser.id}`);
-        }
-
-        return new Response('OK', { status: 200 });
+    switch (evt.type) {
+      case 'user.created':
+        await createOrLink(supabase, evt.data.id);
+        break;
+      case 'user.updated':
+        await update(supabase, evt.data.id);
+        break;
+      case 'user.deleted': {
+        if (!evt.data.id) break;
+        invalidateClerkUser(evt.data.id);
+        const user = await findByClerkId(supabase, evt.data.id);
+        if (user) await deleteUserAccount(user.id, { identityAlreadyDeleted: true });
+        break;
       }
-
-      const role = (public_metadata?.role as string) || 'USER';
-      const { data: newUser, error } = await supabase
-        .from('User')
-        .insert({
-          clerkUserId: id,
-          email,
-          name,
-          image: image_url,
-          role: role as 'USER' | 'TRUSTED' | 'REVIEWER' | 'ADMIN',
-          emailVerified: new Date().toISOString(),
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        })
-        .select()
-        .single();
-
-      if (error) {
-        console.error('[CLERK WEBHOOK] Erro ao criar utilizador:', error);
-        return new Response('Error creating user', { status: 500 });
-      }
-
-      await updateClerkPublicMetadata(id, {
-        role: newUser.role,
-        supabaseUserId: newUser.id,
-      });
-
-      if (email && name) {
-        try {
-          await sendWelcomeEmail(name, email);
-        } catch (emailError) {
-          console.error('[CLERK WEBHOOK] Erro ao enviar email:', emailError);
-        }
-      }
-
-      console.log(`[CLERK WEBHOOK] Utilizador criado: ${newUser.id}`);
-      break;
     }
-
-    case 'user.updated': {
-      const { id, email_addresses, first_name, last_name, image_url } = evt.data;
-      const email = email_addresses[0]?.email_address;
-      const name = [first_name, last_name].filter(Boolean).join(' ') || null;
-
-      const { error } = await supabase
-        .from('User')
-        .update({
-          email,
-          name,
-          image: image_url,
-          updatedAt: new Date().toISOString(),
-        })
-        .eq('clerkUserId', id);
-
-      if (error) {
-        console.error('[CLERK WEBHOOK] Erro ao atualizar utilizador:', error);
-        return new Response('Error updating user', { status: 500 });
-      }
-
-      break;
-    }
-
-    case 'user.deleted': {
-      const { id } = evt.data;
-      const { data: user } = await supabase
-        .from('User')
-        .select('id, email')
-        .eq('clerkUserId', id)
-        .single();
-
-      if (user) {
-        const { error } = await supabase
-          .from('User')
-          .update({
-            email: `deleted_${user.id}@deleted.local`,
-            name: 'Utilizador Eliminado',
-            image: null,
-            clerkUserId: null,
-            updatedAt: new Date().toISOString(),
-          })
-          .eq('id', user.id);
-
-        if (error) {
-          console.error('[CLERK WEBHOOK] Erro ao anonimizar utilizador:', error);
-        }
-
-        await supabase.from('Playlist').delete().eq('userId', user.id);
-        await supabase.from('StarredSong').delete().eq('userId', user.id);
-      }
-
-      break;
-    }
-
-    case 'session.created': {
-      const { user_id } = evt.data;
-      console.log(`[CLERK WEBHOOK] Nova sessao: ${user_id}`);
-      break;
-    }
-
-    default:
-      console.log(`[CLERK WEBHOOK] Evento nao tratado: ${evt.type}`);
+  } catch (error) {
+    console.error('[CLERK WEBHOOK] Falha:', { type: evt.type, reason: error instanceof Error ? error.message : 'unknown' });
+    return new Response('Webhook handler failed', { status: 500 });
   }
 
-  return new Response('OK', { status: 200 });
+  return ok();
 }

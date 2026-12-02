@@ -2,7 +2,6 @@ import { parseMomentsFromPostgreSQL, parseTagsFromPostgreSQL } from '@/lib/utils
 
 export const SNL_CALENDAR_URL = 'https://www.liturgia.pt/agenda/agenda.ics';
 export const PARTNER_CATALOG_URL = process.env.CANTOLICO_SUGGESTIONS_API_URL || 'https://cantolico.pt/api/v1/songs';
-export const PUBLIC_CATALOG_URL = 'https://cantolico.pt/api/musics/search?limit=500';
 
 export type LiturgicalColor = 'VERDE' | 'ROXO' | 'BRANCO' | 'VERMELHO' | 'ROSA' | null;
 
@@ -205,50 +204,6 @@ function stableNumber(value: string) {
 
 function daysBetween(from: string, to: string) {
   return Math.max(0, Math.floor((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000));
-}
-
-function fallbackMomentsFor(title: string) {
-  const value = normalise(title);
-  const moments = new Set<string>();
-
-  if (/\bsanto\b|hossana/.test(value)) moments.add('SANTO');
-  if (/cordeiro|agnus/.test(value)) moments.add('CORDEIRO_DEUS');
-  if (/kyrie|piedade/.test(value)) moments.add('ATO_PENITENCIAL');
-  if (/gloria/.test(value)) moments.add('GLORIA');
-  if (/aleluia/.test(value)) moments.add('ACLAMACAO_EVANGELHO');
-  if (/salmo|palavra/.test(value)) moments.add('SALMO_RESPONSORIAL');
-  if (/pao|corpo|comei|comunh/.test(value)) moments.add('COMUNHAO');
-  if (/vinho|oferta|dons|grao|consagr/.test(value)) moments.add('OFERENDAS');
-  if (/vem|caminh|igreja reunida|deus esta aqui|cantai|hino|forca/.test(value)) moments.add('ENTRADA');
-  if (/caminh|envia|missao|esperanca|luz|maravilhas|cantarei/.test(value)) moments.add('FINAL');
-
-  // The public search endpoint deliberately returns compact results. Songs
-  // without an obvious title signal remain useful for these general moments.
-  if (!moments.size) ['ENTRADA', 'OFERENDAS', 'COMUNHAO', 'FINAL'].forEach(moment => moments.add(moment));
-  return [...moments];
-}
-
-export async function fetchPublicCatalog() {
-  const response = await fetch(PUBLIC_CATALOG_URL, { next: { revalidate: 3600 } });
-  if (!response.ok) throw new Error(`Catálogo público respondeu com ${response.status}`);
-
-  const payload: unknown = await response.json();
-  const songs = payload && typeof payload === 'object' && Array.isArray((payload as { songs?: unknown }).songs)
-    ? (payload as { songs: unknown[] }).songs
-    : [];
-
-  return songs.flatMap(song => {
-    if (!song || typeof song !== 'object') return [];
-    const candidate = song as { id?: unknown; title?: unknown; slug?: unknown };
-    if (typeof candidate.id !== 'string' || typeof candidate.title !== 'string') return [];
-    return [{
-      id: candidate.id,
-      title: candidate.title,
-      slug: typeof candidate.slug === 'string' ? candidate.slug : null,
-      tags: [],
-      moments: fallbackMomentsFor(candidate.title),
-    }];
-  });
 }
 
 type PartnerCatalogPage = {

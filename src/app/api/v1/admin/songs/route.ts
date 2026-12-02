@@ -2,7 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase } from '@/lib/supabase-admin';
 import { parsePositiveInteger, partnerApiError, partnerApiHeaders, withPartnerApiAuth } from '@/lib/partner-api';
-import { createSongSchema, partnerSongSelect, titleToApiSlug, toPartnerSong } from '@/lib/partner-api-songs';
+import { createSongSchema, partnerSongSelect, titleToApiSlug, toPartnerSong, versionTextColumns } from '@/lib/partner-api-songs';
+import { firstFreeSlug } from '@/lib/slugs';
+import { revalidateSongs } from '@/lib/revalidate-songs';
+import { isMissingRelation, isUniqueViolation } from '@/lib/postgrest';
 
 function validationError(error: { issues: Array<{ path: PropertyKey[]; message: string; code: string }> }) {
   return partnerApiError(
@@ -23,7 +26,7 @@ async function getApiActorId() {
     .eq('id', configuredId)
     .maybeSingle();
 
-  if (error || !actor || actor.role !== 'ADMIN') return null;
+  if (error || !actor || (actor.role !== 'ADMIN' && actor.role !== 'SUPER_ADMIN')) return null;
   return actor.id;
 }
 
@@ -37,14 +40,11 @@ async function uniqueSlug(title: string, requestedSlug?: string) {
     return data ? undefined : base;
   }
 
-  for (let suffix = 0; suffix < 1_000; suffix += 1) {
-    const candidate = suffix === 0 ? base : `${base}-${suffix}`;
+  return firstFreeSlug(base, async (candidate) => {
     const { data, error } = await adminSupabase.from('Song').select('id').eq('slug', candidate).maybeSingle();
     if (error) throw error;
-    if (!data) return candidate;
-  }
-
-  throw new Error('Não foi possível gerar uma slug única.');
+    return Boolean(data);
+  });
 }
 
 async function auditApiMutation(actorId: number, apiKeyName: string, action: string, entityId: string, metadata: Record<string, unknown>) {
@@ -56,7 +56,7 @@ async function auditApiMutation(actorId: number, apiKeyName: string, action: str
     metadata: { api_key_name: apiKeyName, ...metadata },
   });
 
-  if (error) console.error('[PARTNER_API_AUDIT]', error);
+  if (error && !isMissingRelation(error)) console.error('[PARTNER_API_AUDIT]', { code: error.code });
 }
 
 export async function GET(request: NextRequest) {
@@ -143,8 +143,11 @@ export async function POST(request: NextRequest) {
     .select('id')
     .single();
 
+  if (isUniqueViolation(songError)) {
+    return partnerApiError('invalid_request', 'A slug já existe. Tenta novamente.', 409);
+  }
   if (songError || !song) {
-    console.error('[PARTNER_API_SONG_CREATE]', songError);
+    console.error('[PARTNER_API_SONG_CREATE]', { code: songError?.code });
     return partnerApiError('internal_error', 'Não foi possível criar a música.', 500);
   }
 
@@ -155,8 +158,9 @@ export async function POST(request: NextRequest) {
     songId: song.id,
     versionNumber: 1,
     sourceType: input.type === 'ACORDES' ? 'MARKDOWN' : 'PDF',
-    sourceText: version.source_text || '',
-    lyricsPlain: version.lyrics || version.source_text || '',
+    sourceText: '',
+    lyricsPlain: '',
+    ...versionTextColumns(version),
     renderedHtml: '',
     keyOriginal: version.key_original || null,
     mediaUrl: version.media_url || null,
@@ -176,9 +180,13 @@ export async function POST(request: NextRequest) {
     .update({ currentVersionId: versionId })
     .eq('id', song.id);
   if (currentVersionError) {
-    console.error('[PARTNER_API_SONG_VERSION_LINK]', currentVersionError);
+    console.error('[PARTNER_API_SONG_VERSION_LINK]', { code: currentVersionError.code });
+    await adminSupabase.from('SongVersion').delete().eq('id', versionId);
+    await adminSupabase.from('Song').delete().eq('id', song.id);
     return partnerApiError('internal_error', 'Não foi possível publicar a versão da música.', 500);
   }
+
+  await revalidateSongs();
 
   const { data: createdSong, error: readError } = await adminSupabase
     .from('Song')
@@ -190,7 +198,7 @@ export async function POST(request: NextRequest) {
     return partnerApiError('internal_error', 'A música foi criada, mas não foi possível lê-la.', 500);
   }
 
-  await auditApiMutation(actorId, access.auth.name, 'song.created_via_api', song.id, { title: input.title, slug });
+  await auditApiMutation(actorId, access.auth.name, 'song.created_via_api', song.id, { slug });
   return NextResponse.json(
     { data: toPartnerSong(createdSong) },
     {

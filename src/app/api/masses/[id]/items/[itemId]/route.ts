@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
 import { withUserProtection } from '@/lib/enhanced-api-protection';
-import { LiturgicalMoment, normalizeHiddenMoments } from '@/types/mass';
+import { firstOf, isSafeId, isUniqueViolation } from '@/lib/postgrest';
+import { MAX_NOTE_LENGTH, parseMassMoment, parseOrder, parseTranspose } from '@/lib/request-validation';
+import { parseOptionalText, ValidationError } from '@/lib/song-payload';
+import { unhideMassMoment } from '@/lib/mass-moments-store';
 import { canEditMass as canEditMassForMembership, findMembershipByEmail } from '@/lib/mass-collaboration';
 
 interface RouteParams {
@@ -31,7 +34,10 @@ async function canEditMass(massId: string, userId: number, userEmail: string | u
 export const PUT = withUserProtection<any>(async (request: NextRequest, session: any, context: RouteParams) => {
   try {
     const { id: massId, itemId } = await context.params;
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object' || !isSafeId(itemId)) {
+      return NextResponse.json({ error: 'Pedido inválido' }, { status: 400 });
+    }
 
     // Check permissions
     const canEdit = await canEditMass(massId, session.user.id, session.user.email, session.user.role);
@@ -42,30 +48,14 @@ export const PUT = withUserProtection<any>(async (request: NextRequest, session:
       );
     }
 
-    const {
-      moment,
-      order,
-      note,
-      transpose
-    }: {
-      moment?: LiturgicalMoment;
-      order?: number;
-      note?: string;
-      transpose?: number;
-    } = body;
-
-    const updateData: any = {};
+    const updateData: Record<string, unknown> = {};
+    const moment = body.moment === undefined ? undefined : parseMassMoment(body.moment);
     if (moment !== undefined) updateData.moment = moment;
-    if (order !== undefined) updateData.order = order;
-    if (note !== undefined) updateData.note = note?.trim() || null;
-    if (transpose !== undefined) {
-      if (!Number.isInteger(transpose) || transpose < -11 || transpose > 11) {
-        return NextResponse.json(
-          { error: 'A transposição deve estar entre -11 e +11 semitons' },
-          { status: 400 }
-        );
-      }
-      updateData.transpose = transpose;
+    if (body.order !== undefined) updateData.order = parseOrder(body.order);
+    if (body.note !== undefined) updateData.note = parseOptionalText(body.note, 'Nota', MAX_NOTE_LENGTH);
+    if (body.transpose !== undefined) updateData.transpose = parseTranspose(body.transpose);
+    if (Object.keys(updateData).length === 0) {
+      return NextResponse.json({ error: 'Nenhum campo para atualizar' }, { status: 400 });
     }
 
     const { data: updatedItem, error } = await supabase
@@ -89,7 +79,7 @@ export const PUT = withUserProtection<any>(async (request: NextRequest, session:
           tags,
           author,
           capo,
-          SongVersion!SongVersion_songId_fkey (
+          SongVersion!Song_currentVersionId_fkey (
             sourceText,
             keyOriginal
           )
@@ -97,38 +87,28 @@ export const PUT = withUserProtection<any>(async (request: NextRequest, session:
       `)
       .single();
 
+    if (isUniqueViolation(error)) {
+      return NextResponse.json({ error: 'Esta música já está neste momento da missa' }, { status: 409 });
+    }
     if (error) {
-      console.error('Error updating mass item:', error);
       throw new Error(`Supabase error: ${error.message}`);
     }
 
-    if (moment !== undefined) {
-      const { data: massWithHiddenMoments } = await supabase
-        .from('Mass')
-        .select('hiddenMoments')
-        .eq('id', massId)
-        .single();
-      const currentHiddenMoments = normalizeHiddenMoments(massWithHiddenMoments?.hiddenMoments);
-      const nextHiddenMoments = currentHiddenMoments.filter((hiddenMoment) => hiddenMoment !== moment);
-
-      if (nextHiddenMoments.length !== currentHiddenMoments.length) {
-        await supabase
-          .from('Mass')
-          .update({ hiddenMoments: nextHiddenMoments })
-          .eq('id', massId);
-      }
-    }
+    if (moment !== undefined) await unhideMassMoment(massId, moment);
 
     return NextResponse.json({
       ...updatedItem,
       song: updatedItem.Song ? {
         ...updatedItem.Song,
-        currentVersion: (updatedItem.Song as any).SongVersion?.[0] || null
+        currentVersion: firstOf((updatedItem.Song as any).SongVersion)
       } : null
     });
 
   } catch (error) {
-    console.error('Error updating mass item:', error);
+    if (error instanceof ValidationError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
+    console.error('Error updating mass item:', { message: (error as { message?: string })?.message });
     return NextResponse.json(
       { error: 'Failed to update mass item' },
       { status: 500 }

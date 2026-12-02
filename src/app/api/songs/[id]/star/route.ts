@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase } from '@/lib/supabase-admin';
 import { withAuthApiProtection, withApiProtection, getClerkSession } from '@/lib/api-middleware';
 import { logSongStarred, logUserAction } from '@/lib/logging-helpers';
-import { isLikelySongId, normalizeSongIdentifier } from '@/lib/song-identifier';
+import { findSongByIdOrSlug as lookupSong } from '@/lib/song-lookup';
+import { isUniqueViolation } from '@/lib/postgrest';
 
 type SongLookup = {
   id: string;
@@ -10,41 +11,7 @@ type SongLookup = {
   slug?: string | null;
 };
 
-async function findSongByIdOrSlug(identifier: string, select: string) {
-  const songIdOrSlug = normalizeSongIdentifier(identifier);
-  const looksLikeId = isLikelySongId(songIdOrSlug);
-  let idLookupError: unknown = null;
-
-  if (looksLikeId) {
-    const { data, error } = await adminSupabase
-      .from('Song')
-      .select(select)
-      .eq('id', songIdOrSlug)
-      .limit(1);
-
-    if (error) {
-      idLookupError = error;
-    } else if (data?.[0]) {
-      return { song: data[0] as unknown as SongLookup, error: null };
-    }
-  }
-
-  const { data, error } = await adminSupabase
-    .from('Song')
-    .select(select)
-    .eq('slug', songIdOrSlug)
-    .limit(1);
-
-  if (error) {
-    return { song: null, error };
-  }
-
-  if (!data?.[0] && idLookupError) {
-    return { song: null, error: idLookupError };
-  }
-
-  return { song: (data?.[0] as unknown as SongLookup | undefined) ?? null, error: null };
-}
+const findSongByIdOrSlug = (identifier: string, select: string) => lookupSong<SongLookup>(identifier, select);
 
 export const POST = withAuthApiProtection(async (
   request: NextRequest,
@@ -105,8 +72,11 @@ export const POST = withAuthApiProtection(async (
         songId
       });
 
+    // A concurrent request may have starred it between the check and the insert.
+    if (isUniqueViolation(createError)) {
+      return NextResponse.json({ error: 'Song already starred' }, { status: 400 });
+    }
     if (createError) {
-      console.error('Error creating star:', createError);
       throw createError;
     }
 
@@ -133,7 +103,7 @@ export const POST = withAuthApiProtection(async (
     });
 
   } catch (error) {
-    console.error('Error starring song:', error);
+    console.error('Error starring song:', { message: (error as { message?: string })?.message });
     return NextResponse.json(
       { error: 'Internal server error' },
       { status: 500 }
@@ -181,7 +151,6 @@ export const DELETE = withAuthApiProtection(async (
       .eq('songId', songId);
 
     if (deleteError) {
-      console.error('Error removing star:', deleteError);
       throw deleteError;
     }
 
@@ -200,7 +169,7 @@ export const DELETE = withAuthApiProtection(async (
     });
 
   } catch (error) {
-    console.error('Error unstarring song:', error);
+    console.error('Error unstarring song:', { message: (error as { message?: string })?.message });
     return NextResponse.json(
       { error: 'Internal server error' },
       { status: 500 }
@@ -256,7 +225,7 @@ export const GET = withApiProtection(async (
     });
 
   } catch (error) {
-    console.error('Error getting star status:', error);
+    console.error('Error getting star status:', { message: (error as { message?: string })?.message });
     return NextResponse.json(
       { error: 'Internal server error' },
       { status: 500 }

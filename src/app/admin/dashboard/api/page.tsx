@@ -4,6 +4,8 @@ import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Ban, CheckCircle2, Copy, KeyRound, Plus, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
+import { ErrorState } from '@/components/ErrorState';
+import { confirmAction } from '@/components/ui/confirm';
 import { useSession } from '@/hooks/useClerkSession';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -36,6 +38,7 @@ export default function PartnerApiKeysPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [newKey, setNewKey] = useState<string | null>(null);
   const [name, setName] = useState('');
@@ -49,7 +52,9 @@ export default function PartnerApiKeysPage() {
       if (!response.ok) throw new Error('Não foi possível carregar as credenciais.');
       const payload = await response.json();
       setKeys(payload.data || []);
+      setLoadFailed(false);
     } catch (error) {
+      setLoadFailed(true);
       toast.error(error instanceof Error ? error.message : 'Não foi possível carregar as credenciais.');
     } finally {
       setLoading(false);
@@ -96,7 +101,12 @@ export default function PartnerApiKeysPage() {
   };
 
   const revokeKey = async (apiKey: PartnerApiKey) => {
-    if (!confirm(`Revogar a credencial “${apiKey.name}”? Esta integração deixa de conseguir aceder imediatamente.`)) return;
+    if (!(await confirmAction({
+      title: 'Revogar credencial?',
+      description: `Revogar a credencial “${apiKey.name}”? Esta integração deixa de conseguir aceder imediatamente.`,
+      confirmText: 'Revogar',
+      destructive: true,
+    }))) return;
     try {
       const response = await fetch(`/api/admin/partner-api-keys/${apiKey.id}`, { method: 'DELETE' });
       if (!response.ok) throw new Error('Não foi possível revogar a credencial.');
@@ -150,7 +160,9 @@ export default function PartnerApiKeysPage() {
         </CardContent>
       </Card>
 
-      {keys.length === 0 ? (
+      {loadFailed ? (
+        <ErrorState title="Não foi possível carregar as credenciais" onRetry={() => void loadKeys(true)} />
+      ) : keys.length === 0 ? (
         <Card><CardContent className="py-12 text-center text-muted-foreground">Ainda não existem credenciais de API.</CardContent></Card>
       ) : (
         <div className="grid gap-4">
@@ -195,7 +207,7 @@ export default function PartnerApiKeysPage() {
       <Dialog open={Boolean(newKey)} onOpenChange={open => !open && setNewKey(null)}>
         <DialogContent>
           <DialogHeader><DialogTitle className="flex items-center gap-2"><CheckCircle2 className="h-5 w-5 text-green-600" />Credencial criada</DialogTitle><DialogDescription>Copia e entrega esta chave ao cliente agora. Por segurança, não a poderás voltar a ver.</DialogDescription></DialogHeader>
-          <div className="flex gap-2"><Input readOnly value={newKey || ''} className="font-mono text-xs" /><Button type="button" variant="outline" onClick={() => newKey && void copy(newKey, 'Chave copiada.')}><Copy className="h-4 w-4" /><span className="sr-only">Copiar chave</span></Button></div>
+          <div className="flex gap-2"><Input aria-label="Chave de API" readOnly value={newKey || ''} className="font-mono text-xs" /><Button type="button" variant="outline" onClick={() => newKey && void copy(newKey, 'Chave copiada.')}><Copy className="h-4 w-4" /><span className="sr-only">Copiar chave</span></Button></div>
           <DialogFooter><Button onClick={() => setNewKey(null)}>Concluído</Button></DialogFooter>
         </DialogContent>
       </Dialog>

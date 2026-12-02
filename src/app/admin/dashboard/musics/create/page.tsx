@@ -1,8 +1,6 @@
 'use client';
 
-import 'easymde/dist/easymde.min.css';
-import { v4 as randomUUID } from 'uuid';
-import { useMemo, useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useSession } from '@/hooks/useClerkSession';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -16,7 +14,8 @@ import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { TurnstileCaptcha } from '@/components/TurnstileCaptcha';
 import { FileManager } from '@/components/FileManager';
-import MarkdownEditor from '@/components/MarkdownEditor';
+import { SongEditor } from "@/components/music/SongEditor";
+import { SongPreview } from "@/components/music/SongPreview";
 import type { FileUploadData } from '@/types/song-files';
 import { Instrument, InstrumentLabels, LiturgicalMoment, LiturgicalMomentLabels, SongType } from '@/lib/constants';
 
@@ -24,14 +23,8 @@ export default function AdminCreateMusicPage() {
   const { data: session, status } = useSession();
   const router = useRouter();
 
-  const simpleMDEOptions = useMemo(() => ({
-    spellChecker: false,
-    placeholder: 'Escreve a letra com acordes (Markdown)...',
-    toolbar: ['bold', 'italic', '|', 'unordered-list', 'ordered-list', '|', 'preview', 'guide'] as const,
-  }), []);
-
   const [form, setForm] = useState({
-    id: randomUUID(),
+    id: crypto.randomUUID(),
     title: '',
     author: '',
     moments: [] as LiturgicalMoment[],
@@ -235,7 +228,7 @@ export default function AdminCreateMusicPage() {
             <div className="space-y-2">
               <Label>Tipo</Label>
               <Select value={form.type} onValueChange={(value) => setForm((prev) => ({ ...prev, type: value as SongType }))}>
-                <SelectTrigger>
+                <SelectTrigger aria-label="Tipo">
                   <SelectValue placeholder="Seleciona o tipo" />
                 </SelectTrigger>
                 <SelectContent>
@@ -251,7 +244,7 @@ export default function AdminCreateMusicPage() {
                 value={form.instrument}
                 onValueChange={(value) => setForm((prev) => ({ ...prev, instrument: value as Instrument }))}
               >
-                <SelectTrigger>
+                <SelectTrigger aria-label="Instrumento">
                   <SelectValue placeholder="Instrumento principal" />
                 </SelectTrigger>
                 <SelectContent>
@@ -357,12 +350,10 @@ export default function AdminCreateMusicPage() {
           <CardDescription>Necessário quando o tipo for Acordes.</CardDescription>
         </CardHeader>
         <CardContent>
-          <MarkdownEditor
-            id="admin-create-source"
-            value={form.markdown}
-            onChange={(value) => setForm((prev) => ({ ...prev, markdown: value }))}
-            options={simpleMDEOptions}
-          />
+          <SongEditor id="admin-create-source" value={form.markdown} onChange={(value) => setForm((prev) => ({ ...prev, markdown: value }))} />
+          <div className="mt-4 rounded-md border border-border p-4">
+            <SongPreview source={form.markdown} />
+          </div>
         </CardContent>
       </Card>
 

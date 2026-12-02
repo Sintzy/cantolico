@@ -11,7 +11,6 @@ import {
   LogEvent,
   LogLevel,
   LogCategory,
-  LoggerOptions,
   ILogger,
 } from '@/types/logging';
 

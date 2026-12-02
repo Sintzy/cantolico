@@ -1,21 +1,11 @@
-import { auth, currentUser } from '@clerk/nextjs/server';
+import { auth } from '@clerk/nextjs/server';
 import { createAdminSupabaseClient } from './supabase-admin';
 import { normalizeEmail } from './mass-collaboration';
+import { resolveIdentity } from './auth/identity';
+import type { ModerationState } from './auth/moderation-state';
+import type { UserRole } from './auth/roles';
 
-export type UserRole = 'USER' | 'TRUSTED' | 'REVIEWER' | 'ADMIN' | 'SUPER_ADMIN';
-
-export interface ClerkUserMetadata {
-  role?: UserRole;
-  isBanned?: boolean;
-  suspendedUntil?: string;
-  supabaseUserId?: number;
-}
-
-type ClerkClaimsWithMetadata = {
-  metadata?: ClerkUserMetadata;
-  publicMetadata?: ClerkUserMetadata;
-  role?: UserRole;
-};
+export type { UserRole };
 
 export interface AuthenticatedUser {
   clerkUserId: string;
@@ -23,7 +13,11 @@ export interface AuthenticatedUser {
   email: string;
   name: string | null;
   image: string | null;
+  /** Role for access checks: SUPER_ADMIN appears as ADMIN, banned/suspended accounts as USER. */
   role: UserRole;
+  /** The account's real role. */
+  actualRole: UserRole;
+  moderation: ModerationState;
   isBanned: boolean;
   suspendedUntil: string | null;
 }
@@ -39,8 +33,6 @@ export async function getAuthenticatedUser(): Promise<AuthenticatedUser | null> 
     return null;
   }
 
-  const claims = sessionClaims as ClerkClaimsWithMetadata | undefined;
-  const metadata = claims?.publicMetadata || claims?.metadata;
   const supabase = createAdminSupabaseClient();
 
   // Buscar utilizador no Supabase pelo clerkUserId
@@ -51,76 +43,28 @@ export async function getAuthenticatedUser(): Promise<AuthenticatedUser | null> 
     .single();
 
   if (error || !user) {
-    console.error('❌ [CLERK AUTH] Utilizador não encontrado no Supabase:', userId);
+    console.error('[CLERK AUTH] Utilizador não encontrado no Supabase', { code: error?.code });
     return null;
   }
+
+  const identity = await resolveIdentity(userId, sessionClaims, user.role);
+
+  if (!identity) {
+    return null;
+  }
+
+  const claimName = (sessionClaims as { name?: unknown } | null | undefined)?.name;
 
   return {
     clerkUserId: userId,
     supabaseUserId: user.id,
     email: normalizeEmail(user.email) || user.email,
-    name: user.name,
+    name: user.name || (typeof claimName === 'string' ? claimName : null),
     image: user.image,
-    role: (metadata?.role || claims?.role || user.role || 'USER') as UserRole,
-    isBanned: metadata?.isBanned || false,
-    suspendedUntil: metadata?.suspendedUntil || null,
+    role: identity.role,
+    actualRole: identity.actualRole,
+    moderation: identity.moderation,
+    isBanned: identity.moderation.status === 'BANNED',
+    suspendedUntil: identity.moderation.suspendedUntil,
   };
-}
-
-/**
- * Verifica se o utilizador tem uma das roles especificadas
- */
-export async function requireRole(...allowedRoles: UserRole[]): Promise<AuthenticatedUser> {
-  const user = await getAuthenticatedUser();
-
-  if (!user) {
-    throw new Error('Não autenticado');
-  }
-
-  if (!allowedRoles.includes(user.role)) {
-    throw new Error('Permissões insuficientes');
-  }
-
-  return user;
-}
-
-/**
- * Verifica se o utilizador é admin
- */
-export async function requireAdmin(): Promise<AuthenticatedUser> {
-  return requireRole('ADMIN', 'SUPER_ADMIN');
-}
-
-/**
- * Verifica se o utilizador é admin ou reviewer
- */
-export async function requireAdminOrReviewer(): Promise<AuthenticatedUser> {
-  return requireRole('ADMIN', 'SUPER_ADMIN', 'REVIEWER');
-}
-
-/**
- * Obtém apenas o userId do Clerk (para verificações rápidas)
- */
-export async function getClerkUserId(): Promise<string | null> {
-  const { userId } = await auth();
-  return userId;
-}
-
-/**
- * Obtém o supabaseUserId a partir do clerkUserId
- */
-export async function getSupabaseUserId(clerkUserId: string): Promise<number | null> {
-  const supabase = createAdminSupabaseClient();
-
-  const { data, error } = await supabase
-    .from('User')
-    .select('id')
-    .eq('clerkUserId', clerkUserId)
-    .single();
-
-  if (error || !data) {
-    return null;
-  }
-
-  return data.id;
 }

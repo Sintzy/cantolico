@@ -1,8 +1,6 @@
 'use client';
 
-import 'easymde/dist/easymde.min.css';
-import { v4 as randomUUID } from 'uuid';
-import { useMemo, useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useSession } from '@/hooks/useClerkSession';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -15,19 +13,14 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { FileManager } from '@/components/FileManager';
-import MarkdownEditor from '@/components/MarkdownEditor';
+import { SongEditor } from "@/components/music/SongEditor";
+import { SongPreview } from "@/components/music/SongPreview";
 import type { FileUploadData } from '@/types/song-files';
 import { Instrument, InstrumentLabels, LiturgicalMoment, LiturgicalMomentLabels, SongType } from '@/lib/constants';
 
 export default function FastCreatePage() {
   const { data: session, status } = useSession();
   const router = useRouter();
-
-  const simpleMDEOptions = useMemo(() => ({
-    spellChecker: false,
-    placeholder: 'Escreve a letra com acordes (Markdown)...',
-    toolbar: ['bold', 'italic', '|', 'unordered-list', 'ordered-list', '|', 'preview', 'guide'] as const,
-  }), []);
 
   const [form, setForm] = useState({
     title: '',
@@ -177,7 +170,7 @@ export default function FastCreatePage() {
             <div className="space-y-2">
               <Label>Tipo</Label>
               <Select value={form.type} onValueChange={(v) => setForm((p) => ({ ...p, type: v as SongType }))}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectTrigger aria-label="Tipo"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value={SongType.ACORDES}>Acordes</SelectItem>
                   <SelectItem value={SongType.PARTITURA}>Partitura</SelectItem>
@@ -187,7 +180,7 @@ export default function FastCreatePage() {
             <div className="space-y-2">
               <Label>Instrumento</Label>
               <Select value={form.instrument} onValueChange={(v) => setForm((p) => ({ ...p, instrument: v as Instrument }))}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectTrigger aria-label="Instrumento"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {Object.values(Instrument).map((inst) => (
                     <SelectItem key={inst} value={inst}>{InstrumentLabels[inst]}</SelectItem>
@@ -285,12 +278,10 @@ export default function FastCreatePage() {
             <CardDescription>Obrigatório para o tipo Acordes.</CardDescription>
           </CardHeader>
           <CardContent>
-            <MarkdownEditor
-              id="fastcreate-source"
-              value={form.markdown}
-              onChange={(value) => setForm((p) => ({ ...p, markdown: value }))}
-              options={simpleMDEOptions}
-            />
+            <SongEditor id="fastcreate-source" value={form.markdown} onChange={(value) => setForm((p) => ({ ...p, markdown: value }))} />
+          <div className="mt-4 rounded-md border border-border p-4">
+            <SongPreview source={form.markdown} />
+          </div>
           </CardContent>
         </Card>
       )}

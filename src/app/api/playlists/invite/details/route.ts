@@ -1,119 +1,40 @@
-import { NextRequest, NextResponse } from 'next/server'
-import { adminSupabase as supabase } from '@/lib/supabase-admin'
+import { NextRequest, NextResponse } from 'next/server';
+import { adminSupabase as supabase } from '@/lib/supabase-admin';
+import { getClerkSession } from '@/lib/api-middleware';
+import { loadInvite } from '@/lib/invite-store';
+import { firstOf } from '@/lib/postgrest';
+import { enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 
+/** Only the signed-in owner of the invited address can read an invitation. */
 export async function GET(request: NextRequest) {
   try {
-    const { searchParams } = new URL(request.url);
-    const token = searchParams.get('token');
-
-    console.log('Received token:', token);
-
-    if (!token) {
-      return NextResponse.json(
-        { error: 'Token obrigatório' },
-        { status: 400 }
-      );
+    const session = await getClerkSession();
+    if (!session) {
+      return NextResponse.json({ error: 'Não autenticado' }, { status: 401 });
     }
+    const limited = await enforceRateLimit(RATE_LIMITS.inviteLookup, `user:${session.user.id}`);
+    if (limited) return limited;
 
-    // Verificar se o token é válido (formato: UUID-randomBytes)
-    // Os UUIDs têm formato: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx (36 caracteres)
-    // Então o memberId são os primeiros 36 caracteres, depois um hífen, depois o randomBytes
-    if (token.length < 37) {
-      console.log('Token too short to contain UUID');
-      return NextResponse.json(
-        { error: 'Token inválido' },
-        { status: 400 }
-      );
-    }
+    const invite = await loadInvite('PlaylistMember', request.nextUrl.searchParams.get('token'), session.user.email);
+    if (!invite.ok) return NextResponse.json({ error: invite.error }, { status: invite.status });
+    const { member } = invite;
 
-    const memberId = token.substring(0, 36); // UUID é sempre 36 caracteres
-    const tokenSuffix = token.substring(37); // Pular o hífen após o UUID
-    console.log('Extracted member ID (UUID):', memberId);
-    console.log('Token suffix:', tokenSuffix);
+    const [{ data: playlist, error: playlistError }, { data: inviter }] = await Promise.all([
+      supabase.from('Playlist').select('id, name, description, User!Playlist_userId_fkey (name, image)').eq('id', member.playlistId).maybeSingle(),
+      supabase.from('User').select('name, image').eq('id', member.invitedBy).maybeSingle(),
+    ]);
+    if (playlistError) throw playlistError;
+    if (!playlist) return NextResponse.json({ error: 'Convite não encontrado' }, { status: 404 });
 
-    // Verificar se o memberId tem formato de UUID válido
-    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    if (!uuidRegex.test(memberId)) {
-      console.log('Invalid UUID format:', memberId);
-      return NextResponse.json(
-        { error: 'Token com formato inválido' },
-        { status: 400 }
-      );
-    }
-
-    // Buscar detalhes completos do convite
-    const { data: member, error: memberError } = await supabase
-      .from('PlaylistMember')
-      .select(`
-        id,
-        playlistId,
-        userEmail,
-        status,
-        invitedAt,
-        invitedBy,
-        Playlist (
-          id,
-          name,
-          description,
-          User (
-            id,
-            name,
-            image
-          )
-        ),
-        InvitedBy:User!PlaylistMember_invitedBy_fkey (
-          id,
-          name,
-          image,
-          email
-        )
-      `)
-      .eq('id', memberId)
-      .single();
-
-    if (memberError || !member) {
-      return NextResponse.json(
-        { error: 'Convite não encontrado' },
-        { status: 404 }
-      );
-    }
-
-    // Verificar se o convite não expirou (7 dias)
-    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-    if (new Date(member.invitedAt) < sevenDaysAgo) {
-      return NextResponse.json(
-        { error: 'Convite expirado' },
-        { status: 400 }
-      );
-    }
-
-    console.log('Member found:', JSON.stringify(member, null, 2));
-
-    // Processar dados corretamente
-    const playlist = Array.isArray(member.Playlist) ? member.Playlist[0] : member.Playlist;
-    const invitedBy = Array.isArray(member.InvitedBy) ? member.InvitedBy[0] : member.InvitedBy;
-    const playlistOwner = playlist ? (Array.isArray(playlist.User) ? playlist.User[0] : playlist.User) : null;
-
-    console.log('Processed data:', {
-      playlist,
-      invitedBy,
-      playlistOwner
-    });
-
-    // Retornar detalhes do convite
     return NextResponse.json({
-      member,
-      playlist,
-      invitedBy: invitedBy || playlistOwner,
+      member: { id: member.id, playlistId: member.playlistId, userEmail: member.userEmail, status: member.status },
+      playlist: { id: playlist.id, name: playlist.name, description: playlist.description },
+      invitedBy: inviter || firstOf(playlist.User),
       invitedAt: member.invitedAt,
-      status: member.status
-    });
-
+      status: member.status,
+    }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
-    console.error('Error fetching invite details:', error);
-    return NextResponse.json(
-      { error: 'Erro interno do servidor' },
-      { status: 500 }
-    );
+    console.error('Error fetching invite details:', { message: (error as { message?: string })?.message });
+    return NextResponse.json({ error: 'Erro interno do servidor' }, { status: 500 });
   }
 }

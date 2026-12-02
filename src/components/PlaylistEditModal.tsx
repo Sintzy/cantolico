@@ -2,12 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useSession } from '@/hooks/useClerkSession';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -15,24 +10,10 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
-import { 
-  X, 
-  Save, 
-  Trash2, 
-  Crown, 
-  UserCheck, 
-  UserPlus, 
-  Send, 
-  Loader2, 
-  Globe,
-  Lock,
-  Eye,
-  Mail,
-  Clock,
-  CheckCircle,
-  RefreshCw
-} from 'lucide-react';
+import { X, Save, Trash2, Crown, UserPlus, Send, Loader2, Globe, Lock, Eye, Clock, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
+import { confirmAction } from '@/components/ui/confirm';
+import { ErrorState } from '@/components/ErrorState';
 
 interface PlaylistMember {
   id: string;
@@ -57,9 +38,11 @@ interface PlaylistEditModalProps {
   isOpen: boolean;
   onClose: () => void;
   onUpdate: () => void;
+  /** Called instead of onUpdate after the playlist is deleted. */
+  onDelete?: () => void;
 }
 
-function PlaylistEditModal({ playlist, isOpen, onClose, onUpdate }: PlaylistEditModalProps) {
+function PlaylistEditModal({ playlist, isOpen, onClose, onUpdate, onDelete }: PlaylistEditModalProps) {
   const { data: session } = useSession();
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -73,11 +56,7 @@ function PlaylistEditModal({ playlist, isOpen, onClose, onUpdate }: PlaylistEdit
   const [inviteEmail, setInviteEmail] = useState('');
   const [members, setMembers] = useState<PlaylistMember[]>([]);
   const [membersLoading, setMembersLoading] = useState(false);
-
-  // Early return if playlist is null
-  if (!playlist) {
-    return null;
-  }
+  const [membersFailed, setMembersFailed] = useState(false);
 
   // Reset form when playlist changes
   useEffect(() => {
@@ -89,6 +68,10 @@ function PlaylistEditModal({ playlist, isOpen, onClose, onUpdate }: PlaylistEdit
     }
   }, [playlist?.id, isOpen]);
 
+  if (!playlist) {
+    return null;
+  }
+
   const isOwner = playlist?.userRole === 'owner';
   const canEditSettings = isOwner;
 
@@ -96,15 +79,19 @@ function PlaylistEditModal({ playlist, isOpen, onClose, onUpdate }: PlaylistEdit
     if (!playlist?.id) return;
 
     setMembersLoading(true);
+    setMembersFailed(false);
     try {
       const response = await fetch(`/api/playlists/${playlist.id}/members`);
       if (response.ok) {
         const data = await response.json();
         // A API retorna diretamente o array de membros
         setMembers(Array.isArray(data) ? data : []);
+      } else {
+        setMembersFailed(true);
       }
     } catch (error) {
       console.error('Error fetching members:', error);
+      setMembersFailed(true);
     } finally {
       setMembersLoading(false);
     }
@@ -147,7 +134,12 @@ function PlaylistEditModal({ playlist, isOpen, onClose, onUpdate }: PlaylistEdit
   };
 
   const handleDelete = async () => {
-    if (!playlist?.id || !confirm('Tem certeza que deseja apagar esta playlist?')) return;
+    if (!playlist?.id || !(await confirmAction({
+      title: 'Apagar playlist?',
+      description: 'Tem certeza que deseja apagar esta playlist?',
+      confirmText: 'Apagar',
+      destructive: true,
+    }))) return;
 
     setLoading(true);
     try {
@@ -157,7 +149,7 @@ function PlaylistEditModal({ playlist, isOpen, onClose, onUpdate }: PlaylistEdit
 
       if (response.ok) {
         toast.success('Playlist apagada com sucesso!');
-        onUpdate();
+        (onDelete ?? onUpdate)();
         onClose();
       } else {
         const error = await response.json();
@@ -247,7 +239,13 @@ function PlaylistEditModal({ playlist, isOpen, onClose, onUpdate }: PlaylistEdit
       ? 'Tem certeza que deseja cancelar este convite?'
       : 'Tem certeza que deseja remover este membro?';
     
-    if (!confirm(confirmMessage)) return;
+    if (!(await confirmAction({
+      title: isPending ? 'Cancelar convite?' : 'Remover membro?',
+      description: confirmMessage,
+      confirmText: isPending ? 'Cancelar convite' : 'Remover',
+      cancelText: 'Voltar',
+      destructive: true,
+    }))) return;
 
     try {
       const endpoint = isPending
@@ -340,7 +338,7 @@ function PlaylistEditModal({ playlist, isOpen, onClose, onUpdate }: PlaylistEdit
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-4 sm:p-6 border-b bg-muted/20">
             <div className="flex-1 min-w-0">
               <DialogTitle className="text-xl sm:text-2xl font-semibold tracking-tight truncate">
-                {playlist.title}
+                {playlist.name}
               </DialogTitle>
               <p className="text-xs sm:text-sm text-muted-foreground mt-1">
                 Configurações da playlist
@@ -467,6 +465,7 @@ function PlaylistEditModal({ playlist, isOpen, onClose, onUpdate }: PlaylistEdit
                       <Label className="text-sm">Convidar Novo Colaborador</Label>
                       <div className="flex flex-col sm:flex-row gap-3 mt-2">
                         <Input
+                          aria-label="Email do colaborador"
                           placeholder="Email do utilizador..."
                           value={inviteEmail}
                           onChange={(e) => setInviteEmail(e.target.value)}
@@ -548,6 +547,7 @@ function PlaylistEditModal({ playlist, isOpen, onClose, onUpdate }: PlaylistEdit
                                   <Button
                                     variant="ghost"
                                     size="sm"
+                                    aria-label="Remover colaborador"
                                     onClick={() => handleRemoveMember(member.id, member.status)}
                                     className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
                                   >
@@ -599,6 +599,7 @@ function PlaylistEditModal({ playlist, isOpen, onClose, onUpdate }: PlaylistEdit
                                 <Button
                                   variant="ghost"
                                   size="sm"
+                                  aria-label="Reenviar convite"
                                   onClick={() => handleResendInvite(member.id, member.userEmail || member.email || '')}
                                   disabled={resending === member.id}
                                   className="h-7 w-7 p-0 text-muted-foreground hover:text-primary"
@@ -612,6 +613,7 @@ function PlaylistEditModal({ playlist, isOpen, onClose, onUpdate }: PlaylistEdit
                                 <Button
                                   variant="ghost"
                                   size="sm"
+                                  aria-label="Cancelar convite"
                                   onClick={() => handleRemoveMember(member.id, member.status)}
                                   className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
                                 >
@@ -624,8 +626,12 @@ function PlaylistEditModal({ playlist, isOpen, onClose, onUpdate }: PlaylistEdit
                       </div>
                     )}
 
+                    {!membersLoading && membersFailed && (
+                      <ErrorState title="Não foi possível carregar os colaboradores" className="py-6" onRetry={() => void fetchMembers()} />
+                    )}
+
                     {/* Empty state */}
-                    {!membersLoading && activeMembers.length === 0 && pendingMembers.length === 0 && (
+                    {!membersLoading && !membersFailed && activeMembers.length === 0 && pendingMembers.length === 0 && (
                       <div className="text-center py-8 text-muted-foreground">
                         <UserPlus className="h-12 w-12 mx-auto mb-4 opacity-50" />
                         <p>Nenhum colaborador ainda.</p>

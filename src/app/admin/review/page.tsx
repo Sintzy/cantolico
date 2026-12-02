@@ -10,31 +10,9 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
-import UserHoverCard from "@/components/UserHoverCard";
+import { ErrorState } from "@/components/ErrorState";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
-import { 
-  CheckCircle, 
-  XCircle, 
-  Clock, 
-  Search, 
-  Music,
-  User,
-  Eye,
-  Loader2,
-  RefreshCw,
-  TrendingUp,
-  BarChart3,
-  ChevronLeft,
-  ChevronRight,
-  ChevronsLeft,
-  ChevronsRight,
-  ArrowUpDown,
-  ArrowUp,
-  ArrowDown,
-  Filter,
-  Calendar,
-  Tag
-} from "lucide-react";
+import { CheckCircle, XCircle, Clock, Search, Music, User, Eye, Loader2, RefreshCw, BarChart3, ChevronLeft, ChevronRight, ArrowUp, ArrowDown } from "lucide-react";
 
 type Submission = {
   id: string;
@@ -58,6 +36,7 @@ type Submission = {
 export default function AdminReviewPage() {
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [instrumentFilter, setInstrumentFilter] = useState<string>("all");
@@ -125,6 +104,7 @@ export default function AdminReviewPage() {
         const data = await res.json();
         const fetchedSubmissions = Array.isArray(data.submissions) ? data.submissions : [];
         setSubmissions(fetchedSubmissions);
+        setLoadFailed(false);
         setTotalPages(data.totalPages || 1);
         setTotalItems(data.totalItems || data.total || 0);
         
@@ -142,10 +122,12 @@ export default function AdminReviewPage() {
           setStats(data.stats);
         }
       } else {
+        setLoadFailed(true);
         console.error("Erro ao carregar submissões, status:", res.status);
         toast.error("Erro ao carregar submissões");
       }
     } catch (error) {
+      setLoadFailed(true);
       console.error("Error fetching submissions:", error);
       toast.error("Erro ao carregar submissões");
     } finally {
@@ -386,7 +368,7 @@ export default function AdminReviewPage() {
         <div className="flex flex-col sm:flex-row gap-4">
           <div className="relative flex-1">
             <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground w-4 h-4" />
-            <Input
+            <Input aria-label="Pesquisar submissões"
               placeholder="Pesquisar submissões..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
@@ -405,7 +387,7 @@ export default function AdminReviewPage() {
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
           <Select value={statusFilter} onValueChange={(value) => { setStatusFilter(value); setPage(1); }}>
-            <SelectTrigger>
+            <SelectTrigger aria-label="Estado">
               <SelectValue placeholder="Status" />
             </SelectTrigger>
             <SelectContent>
@@ -417,7 +399,7 @@ export default function AdminReviewPage() {
           </Select>
 
           <Select value={instrumentFilter} onValueChange={(value) => { setInstrumentFilter(value); setPage(1); }}>
-            <SelectTrigger>
+            <SelectTrigger aria-label="Instrumento">
               <SelectValue placeholder="Instrumento" />
             </SelectTrigger>
             <SelectContent>
@@ -431,7 +413,7 @@ export default function AdminReviewPage() {
           </Select>
 
           <Select value={dateFilter} onValueChange={(value) => { setDateFilter(value); setPage(1); }}>
-            <SelectTrigger>
+            <SelectTrigger aria-label="Data">
               <SelectValue placeholder="Data" />
             </SelectTrigger>
             <SelectContent>
@@ -444,7 +426,7 @@ export default function AdminReviewPage() {
           </Select>
 
           <Select value={sortBy} onValueChange={(value) => { setSortBy(value); setPage(1); }}>
-            <SelectTrigger>
+            <SelectTrigger aria-label="Ordenar por">
               <SelectValue placeholder="Ordenar por" />
             </SelectTrigger>
             <SelectContent>
@@ -456,7 +438,7 @@ export default function AdminReviewPage() {
           </Select>
 
           <Select value={sortOrder} onValueChange={(value: "asc" | "desc") => { setSortOrder(value); setPage(1); }}>
-            <SelectTrigger>
+            <SelectTrigger aria-label="Ordem">
               <SelectValue placeholder="Ordem" />
             </SelectTrigger>
             <SelectContent>
@@ -485,7 +467,7 @@ export default function AdminReviewPage() {
           <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
             {/* Items per page selector */}
             <Select value={String(itemsPerPage)} onValueChange={(value) => { setItemsPerPage(Number(value)); setPage(1); }}>
-              <SelectTrigger className="w-[140px]">
+              <SelectTrigger aria-label="Resultados por página" className="w-[140px]">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -510,7 +492,7 @@ export default function AdminReviewPage() {
                 
                 {/* Navigation buttons */}
                 <div className="flex items-center gap-1">
-                  <Button
+                  <Button aria-label="Página anterior"
                     variant="outline"
                     size="sm"
                     onClick={() => goToPage(Math.max(1, page - 1))}
@@ -520,7 +502,7 @@ export default function AdminReviewPage() {
                     <ChevronLeft className="w-4 h-4" />
                   </Button>
                   
-                  <Button
+                  <Button aria-label="Página seguinte"
                     variant="outline" 
                     size="sm"
                     onClick={() => goToPage(Math.min(totalPages, page + 1))}
@@ -545,7 +527,11 @@ export default function AdminReviewPage() {
       )}
 
       {/* Submissions Grid */}
-      {!loading && (
+      {!loading && loadFailed && (
+        <ErrorState title="Não foi possível carregar as submissões" onRetry={() => void fetchSubmissions()} />
+      )}
+
+      {!loading && !loadFailed && (
         <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
           {submissions.map((submission) => (
             <Card key={submission.id} className="hover:shadow-md transition-shadow">
@@ -601,7 +587,7 @@ export default function AdminReviewPage() {
                 
                 {submission.status === "PENDING" && (
                   <>
-                    <Button 
+                    <Button aria-label="Aprovar submissão" 
                       onClick={() => handleApprove(submission.id)}
                       disabled={loadingActions[submission.id]}
                       variant="default"
@@ -615,7 +601,7 @@ export default function AdminReviewPage() {
                       )}
                     </Button>
                     
-                    <Button 
+                    <Button aria-label="Rejeitar submissão" 
                       onClick={() => openRejectDialog(submission.id)}
                       variant="destructive"
                       size="sm"
@@ -631,7 +617,7 @@ export default function AdminReviewPage() {
       )}
 
       {/* Empty State */}
-      {!loading && submissions.length === 0 && (
+      {!loading && !loadFailed && submissions.length === 0 && (
         <div className="text-center py-12">
           <Music className="w-12 h-12 text-muted-foreground mx-auto mb-4" />
           <h3 className="text-lg font-semibold mb-2">Nenhuma submissão encontrada</h3>

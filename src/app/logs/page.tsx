@@ -1,5 +1,6 @@
 'use client';
 
+import { ErrorState } from '@/components/ErrorState';
 import { useState, useEffect, useCallback } from 'react';
 import { useSession } from '@/hooks/useClerkSession';
 import { useRouter } from 'next/navigation';
@@ -9,25 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
-import { 
-  AlertCircle, 
-  Info, 
-  AlertTriangle, 
-  Bug, 
-  Skull,
-  Shield,
-  Clock,
-  User,
-  Globe,
-  Search,
-  Filter,
-  Download,
-  Trash2,
-  Archive,
-  Eye,
-  RefreshCw
-} from 'lucide-react';
-import { useLogger } from '@/hooks/useLogger';
+import { AlertCircle, Info, AlertTriangle, Bug, Skull, Shield, Clock, User, Globe, Search, Filter, Download, Eye, RefreshCw } from 'lucide-react';
 
 // ================================================
 // INTERFACES E TIPOS
@@ -104,12 +87,12 @@ const STATUS_COLORS = {
 export default function LogsPage() {
   const { data: session, status } = useSession();
   const router = useRouter();
-  const logger = useLogger();
   
   // Estado
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [stats, setStats] = useState({
     total: 0,
     errors: 0,
@@ -145,12 +128,6 @@ export default function LogsPage() {
       router.push('/');
       return;
     }
-
-    // Log de acesso ao sistema de logs
-    // logger.adminLog('Acesso ao sistema de logs', 'logs-dashboard', {
-    //   userRole: session.user.role,
-    //   timestamp: new Date().toISOString()
-    // });
   }, [session, status, router]);
 
   // ================================================
@@ -192,20 +169,15 @@ export default function LogsPage() {
           ).length
         };
         setStats(newStats);
+        setLoadFailed(false);
         
       } else {
+        setLoadFailed(true);
         console.error('Erro ao carregar logs:', data.error);
-        // logger.error('SYSTEM', 'Erro ao carregar logs', { 
-        //   error: data.error, 
-        //   filters 
-        // });
       }
     } catch (error) {
+      setLoadFailed(true);
       console.error('Erro ao carregar logs:', error);
-      // logger.error('SYSTEM', 'Erro ao carregar logs', { 
-      //   error: error instanceof Error ? error.message : 'Erro desconhecido',
-      //   filters 
-      // });
     } finally {
       setLoading(false);
     }
@@ -215,11 +187,6 @@ export default function LogsPage() {
     setRefreshing(true);
     await fetchLogs();
     setRefreshing(false);
-    
-    // logger.info('ADMIN', 'Logs atualizados manualmente', {
-    //   totalCount,
-    //   filters
-    // });
   };
 
   // ================================================
@@ -273,17 +240,9 @@ export default function LogsPage() {
       if (response.ok) {
         const csv = convertToCSV(data.logs);
         downloadCSV(csv, `logs-${new Date().toISOString().split('T')[0]}.csv`);
-        
-        // logger.adminLog('Exportação de logs', 'export', {
-        //   recordCount: data.logs.length,
-        //   filters
-        // });
       }
     } catch (error) {
       console.error('Erro ao exportar logs:', error);
-      // logger.error('ADMIN', 'Erro ao exportar logs', { 
-      //   error: error instanceof Error ? error.message : 'Erro desconhecido' 
-      // });
     }
   };
 
@@ -444,7 +403,7 @@ export default function LogsPage() {
         <CardContent>
           <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-4">
             <div className="md:col-span-2">
-              <Input
+              <Input aria-label="Pesquisar logs"
                 placeholder="Pesquisar mensagens, emails ou URLs..."
                 value={filters.search}
                 onChange={(e) => handleFilterChange('search', e.target.value)}
@@ -453,7 +412,7 @@ export default function LogsPage() {
             </div>
             
             <Select value={filters.level} onValueChange={(value) => handleFilterChange('level', value)}>
-              <SelectTrigger>
+              <SelectTrigger aria-label="Nível">
                 <SelectValue placeholder="Nível" />
               </SelectTrigger>
               <SelectContent>
@@ -468,7 +427,7 @@ export default function LogsPage() {
             </Select>
             
             <Select value={filters.category} onValueChange={(value) => handleFilterChange('category', value)}>
-              <SelectTrigger>
+              <SelectTrigger aria-label="Categoria">
                 <SelectValue placeholder="Categoria" />
               </SelectTrigger>
               <SelectContent>
@@ -485,21 +444,21 @@ export default function LogsPage() {
               </SelectContent>
             </Select>
             
-            <Input
+            <Input aria-label="Data de início"
               type="datetime-local"
               placeholder="Data início"
               value={filters.startDate}
               onChange={(e) => handleFilterChange('startDate', e.target.value)}
             />
             
-            <Input
+            <Input aria-label="Data de fim"
               type="datetime-local"
               placeholder="Data fim"
               value={filters.endDate}
               onChange={(e) => handleFilterChange('endDate', e.target.value)}
             />
             
-            <Input
+            <Input aria-label="Endereço IP"
               placeholder="IP Address"
               value={filters.ip}
               onChange={(e) => handleFilterChange('ip', e.target.value)}
@@ -533,6 +492,8 @@ export default function LogsPage() {
                 A carregar as  logs...
               </div>
             </div>
+          ) : loadFailed ? (
+            <ErrorState title="Não foi possível carregar os logs" onRetry={() => void refreshLogs()} className="m-4" />
           ) : logs.length === 0 ? (
             <div className="p-8 text-center text-gray-500">
               <Clock className="h-12 w-12 mx-auto mb-4 text-gray-300" />
@@ -613,11 +574,11 @@ export default function LogsPage() {
                       </div>
                       
                       <div className="flex items-center space-x-2">
-                        <Link href={`/logs/${log.id}`}>
-                          <Button variant="ghost" size="sm">
-                            <Eye className="h-4 w-4" />
-                          </Button>
-                        </Link>
+                        <Button variant="ghost" size="sm" asChild>
+                          <Link href={`/logs/${log.id}`} aria-label="Ver detalhes do log">
+                            <Eye className="h-4 w-4" aria-hidden="true" />
+                          </Link>
+                        </Button>
                       </div>
                     </div>
                   </div>

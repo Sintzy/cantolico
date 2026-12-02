@@ -14,7 +14,7 @@ test('cleans chords, editor markers and markdown without joining lyrics', () => 
 });
 
 test('removes an unfinished chord marker on its own line', () => {
-  assert.equal(stripSongMarkup('#mic#\n[C\nMagnificat anima mea'), '\nMagnificat anima mea');
+  assert.equal(stripSongMarkup('#mic#\n[C\nMagnificat anima mea'), 'Magnificat anima mea');
 });
 
 test('wraps a long lyric line at word boundaries', () => {

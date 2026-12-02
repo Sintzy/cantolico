@@ -1,9 +1,8 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState } from 'react';
 import { useSession } from '@/hooks/useClerkSession';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import {
   Dialog,
@@ -12,15 +11,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import {
-  GripVertical,
-  Trash2,
-  Edit2,
-  Save,
-  X,
-  Loader2,
-} from 'lucide-react';
+import { GripVertical, Trash2, Edit2, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { confirmAction } from '@/components/ui/confirm';
 import { cn } from '@/lib/utils';
 
 interface PlaylistItem {
@@ -53,7 +46,6 @@ export default function PlaylistEditComponent({
   const [draggedItem, setDraggedItem] = useState<string | null>(null);
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [editingNote, setEditingNote] = useState<string>('');
-  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [noteDialogOpen, setNoteDialogOpen] = useState(false);
 
@@ -192,7 +184,6 @@ export default function PlaylistEditComponent({
         }));
 
       setItems(updatedItems);
-      setDeleteConfirmId(null);
       toast.success('Música removida da playlist');
       onItemsChange?.(updatedItems);
     } catch (error) {
@@ -200,6 +191,17 @@ export default function PlaylistEditComponent({
       toast.error('Erro ao remover música');
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const requestDelete = async (itemId: string) => {
+    if (await confirmAction({
+      title: 'Remover música da playlist?',
+      description: 'Esta ação não pode ser desfeita. A música será removida permanentemente da playlist.',
+      confirmText: 'Remover',
+      destructive: true,
+    })) {
+      await deleteItem(itemId);
     }
   };
 
@@ -237,7 +239,7 @@ export default function PlaylistEditComponent({
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              <Button
+              <Button aria-label="Editar nota"
                 variant="ghost"
                 size="sm"
                 onClick={() => handleEditNote(item)}
@@ -247,10 +249,10 @@ export default function PlaylistEditComponent({
                 <Edit2 className="w-4 h-4" />
               </Button>
 
-              <Button
+              <Button aria-label="Remover música"
                 variant="ghost"
                 size="sm"
-                onClick={() => setDeleteConfirmId(item.id)}
+                onClick={() => void requestDelete(item.id)}
                 disabled={isLoading}
                 className="text-red-600 hover:text-red-700 hover:bg-red-50"
                 title="Remover música"
@@ -273,7 +275,7 @@ export default function PlaylistEditComponent({
           </DialogHeader>
 
           <div className="space-y-4">
-            <Textarea
+            <Textarea aria-label="Nota"
               value={editingNote}
               onChange={(e) => setEditingNote(e.target.value.slice(0, 500))}
               placeholder="Digite sua nota aqui..."
@@ -302,35 +304,6 @@ export default function PlaylistEditComponent({
                 Guardar
               </Button>
             </div>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* Alert Dialog para confirmar exclusão */}
-      <Dialog open={!!deleteConfirmId} onOpenChange={() => setDeleteConfirmId(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Remover música da playlist?</DialogTitle>
-            <DialogDescription>
-              Esta ação não pode ser desfeita. A música será removida permanentemente da playlist.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex gap-3 justify-end">
-            <Button
-              variant="outline"
-              onClick={() => setDeleteConfirmId(null)}
-              disabled={isLoading}
-            >
-              Cancelar
-            </Button>
-            <Button
-              onClick={() => deleteItem(deleteConfirmId!)}
-              disabled={isLoading}
-              className="bg-red-600 hover:bg-red-700"
-            >
-              {isLoading && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-              Remover
-            </Button>
           </div>
         </DialogContent>
       </Dialog>

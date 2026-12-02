@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useSession } from '@/hooks/useClerkSession';
 import { useRouter } from 'next/navigation';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -28,8 +28,9 @@ import {
   RefreshCw
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { confirmAction } from '@/components/ui/confirm';
 import Link from 'next/link';
-import { useDebounce, useStableData, useWindowFocus } from '@/hooks/useOptimization';
+import { useDebounce, useStableData } from '@/hooks/useOptimization';
 
 interface Playlist {
   id: string;
@@ -56,7 +57,7 @@ interface PlaylistsResponse {
 }
 
 export default function PlaylistsManagement() {
-  const { data: session } = useSession();
+  const { data: session, status } = useSession();
   const router = useRouter();
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [loading, setLoading] = useState(true);
@@ -78,10 +79,7 @@ export default function PlaylistsManagement() {
 
   // Use optimization hooks
   const debouncedSearchTerm = useDebounce(searchTerm, 400);
-  
-  // Create a stable cache key for the current search params
-  const cacheKey = `playlists-${currentPage}-${debouncedSearchTerm}-${visibilityFilter}`;
-  
+    
   // Define the fetch function for useStableData
   const fetchPlaylistsData = useCallback(async (): Promise<PlaylistsResponse> => {
     const params = new URLSearchParams({
@@ -102,14 +100,12 @@ export default function PlaylistsManagement() {
 
   const { data: cachedData, loading: dataLoading, error: dataError, refresh: refreshData } = useStableData<PlaylistsResponse>(
     fetchPlaylistsData,
-    [currentPage, debouncedSearchTerm, visibilityFilter],
-    cacheKey
+    [currentPage, debouncedSearchTerm, visibilityFilter]
   );
   
-  // Get window focus state but don't use it for auto-refresh
-  const isWindowFocused = useWindowFocus();
-
   useEffect(() => {
+    if (status === 'loading') return;
+
     if (!session || session.user.role !== 'ADMIN') {
       router.push('/');
       return;
@@ -134,7 +130,7 @@ export default function PlaylistsManagement() {
     if (dataError) {
       setError(dataError);
     }
-  }, [session, cachedData, dataLoading, dataError]);
+  }, [session, status, cachedData, dataLoading, dataError]);
 
   const fetchPlaylists = async (forceFetch = false) => {
     try {
@@ -200,7 +196,12 @@ export default function PlaylistsManagement() {
   }
 
   const handleDeletePlaylist = async (playlistId: string, playlistName: string) => {
-    if (!confirm(`Tem a certeza que pretende eliminar a playlist "${playlistName}"? Esta ação é irreversível.`)) {
+    if (!(await confirmAction({
+      title: 'Eliminar playlist?',
+      description: `Tem a certeza que pretende eliminar a playlist "${playlistName}"? Esta ação é irreversível.`,
+      confirmText: 'Eliminar',
+      destructive: true,
+    }))) {
       return;
     }
 
@@ -328,7 +329,7 @@ export default function PlaylistsManagement() {
             <div className="flex-1">
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
-                <Input
+                <Input aria-label="Pesquisar playlists"
                   placeholder="Pesquisar por nome ou descrição..."
                   value={searchTerm}
                   onChange={(e) => handleSearch(e.target.value)}
@@ -338,7 +339,7 @@ export default function PlaylistsManagement() {
             </div>
             <div className="w-full lg:w-48">
               <Select value={visibilityFilter} onValueChange={handleVisibilityFilter}>
-                <SelectTrigger>
+                <SelectTrigger aria-label="Visibilidade">
                   <SelectValue placeholder="Visibilidade" />
                 </SelectTrigger>
                 <SelectContent>
@@ -432,14 +433,14 @@ export default function PlaylistsManagement() {
             <DialogDescription>Altere os dados da playlist abaixo:</DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
-            <Input
+            <Input aria-label="Nome da playlist"
               placeholder="Nome da playlist"
               value={editName}
               onChange={e => setEditName(e.target.value)}
               maxLength={100}
               required
             />
-            <Input
+            <Input aria-label="Descrição"
               placeholder="Descrição"
               value={editDescription}
               onChange={e => setEditDescription(e.target.value)}
@@ -491,7 +492,7 @@ export default function PlaylistsManagement() {
                 
                 <Dialog>
                   <DialogTrigger asChild>
-                    <Button
+                    <Button aria-label={`Eliminar a playlist ${playlist.name}`}
                       variant="destructive"
                       size="sm"
                       disabled={deletingPlaylist === playlist.id}

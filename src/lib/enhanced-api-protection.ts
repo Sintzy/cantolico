@@ -1,39 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAuthenticatedUser } from '@/lib/clerk-auth';
 import { withPerformanceMonitoring, logUnauthorizedAccess, logCriticalAction } from '@/lib/enhanced-logging';
+import { getClerkSession, type ClerkSession } from '@/lib/api-middleware';
+import { hasRole } from '@/lib/auth/roles';
 
-// Sessão compatível com formato antigo
-export interface ClerkSession {
-  user: {
-    id: number;
-    clerkUserId: string;
-    role: 'USER' | 'TRUSTED' | 'REVIEWER' | 'ADMIN' | 'SUPER_ADMIN';
-    email?: string;
-    name?: string;
-  };
-}
-
-// ================================================
-// HELPER: Obter sessão Clerk formatada
-// ================================================
-
-async function getClerkSession(): Promise<ClerkSession | null> {
-  const user = await getAuthenticatedUser();
-
-  if (!user) {
-    return null;
-  }
-
-  return {
-    user: {
-      id: user.supabaseUserId,
-      clerkUserId: user.clerkUserId,
-      role: user.role,
-      email: user.email,
-      name: user.name || undefined,
-    }
-  };
-}
+export type { ClerkSession };
 
 // ================================================
 // WRAPPER DE PROTEÇÃO PARA APIs ADMIN
@@ -67,7 +37,7 @@ export function withAdminProtection<T = any>(
 
         // Verificar autorização
         const requiredRole = options?.requiredRole || 'ADMIN';
-        if (session.user.role !== requiredRole && session.user.role !== 'ADMIN') {
+        if (!hasRole(session.user.role, requiredRole)) {
           await logUnauthorizedAccess(
             req,
             req.url,
@@ -99,7 +69,7 @@ export function withAdminProtection<T = any>(
         return await handler(req, session, ...args);
 
       } catch (error) {
-        console.error('Erro na API protegida:', error);
+        console.error('Erro na API protegida:', error instanceof Error ? error.message : 'unknown error');
         return NextResponse.json(
           { error: 'Erro interno do servidor' },
           { status: 500 }
@@ -156,7 +126,7 @@ export function withUserProtection<T = any>(
         return await handler(req, session!, ...args);
 
       } catch (error) {
-        console.error('Erro na API de utilizador:', error);
+        console.error('Erro na API de utilizador:', error instanceof Error ? error.message : 'unknown error');
         return NextResponse.json(
           { error: 'Erro interno do servidor' },
           { status: 500 }
@@ -185,7 +155,7 @@ export function withPublicMonitoring<T = any>(
       try {
         return await handler(req, ...args);
       } catch (error) {
-        console.error('Erro na API pública:', error);
+        console.error('Erro na API pública:', error instanceof Error ? error.message : 'unknown error');
         return NextResponse.json(
           { error: 'Erro interno do servidor' },
           { status: 500 }
@@ -198,28 +168,6 @@ export function withPublicMonitoring<T = any>(
 // ================================================
 // HELPERS PARA LOGGING DE AÇÕES ESPECÍFICAS
 // ================================================
-
-export async function logMusicAction(
-  action: 'create' | 'update' | 'delete' | 'publish' | 'unpublish',
-  musicId: string,
-  musicTitle: string,
-  session: ClerkSession | null,
-  req: NextRequest,
-  additionalDetails?: Record<string, any>
-) {
-  await logCriticalAction(
-    `music_${action}`,
-    `Música ${action === 'create' ? 'criada' : action === 'update' ? 'atualizada' : action === 'delete' ? 'eliminada' : action === 'publish' ? 'publicada' : 'despublicada'}: ${musicTitle}`,
-    {
-      musicId,
-      musicTitle,
-      action,
-      ...additionalDetails
-    },
-    session,
-    req
-  );
-}
 
 export async function logPlaylistAction(
   action: 'create' | 'update' | 'delete',
@@ -246,7 +194,6 @@ export async function logPlaylistAction(
 export async function logUserModerationAction(
   action: 'ban' | 'unban' | 'suspend' | 'warn' | 'promote' | 'demote',
   targetUserId: string,
-  targetUserEmail: string,
   reason: string,
   session: ClerkSession | null,
   req: NextRequest,
@@ -254,38 +201,12 @@ export async function logUserModerationAction(
 ) {
   await logCriticalAction(
     `user_moderation_${action}`,
-    `Ação de moderação (${action}) aplicada ao utilizador ${targetUserEmail}: ${reason}`,
+    `Ação de moderação (${action}) aplicada ao utilizador ${targetUserId}: ${reason}`,
     {
       targetUserId,
-      targetUserEmail,
       action,
       reason,
       moderatorId: session?.user.id,
-      moderatorEmail: session?.user.email,
-      ...additionalDetails
-    },
-    session,
-    req
-  );
-}
-
-export async function logSubmissionAction(
-  action: 'approve' | 'reject' | 'review',
-  submissionId: string,
-  songTitle: string,
-  session: ClerkSession | null,
-  req: NextRequest,
-  additionalDetails?: Record<string, any>
-) {
-  await logCriticalAction(
-    `submission_${action}`,
-    `Submissão ${action === 'approve' ? 'aprovada' : action === 'reject' ? 'rejeitada' : 'em review'}: ${songTitle}`,
-    {
-      submissionId,
-      songTitle,
-      action,
-      reviewerId: session?.user.id,
-      reviewerEmail: session?.user.email,
       ...additionalDetails
     },
     session,

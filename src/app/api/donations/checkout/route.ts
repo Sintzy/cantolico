@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAppUrl, stripeRequest } from '@/lib/stripe';
+import { clientAddress, enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 
 interface StripeCheckoutSession {
   id: string;
@@ -26,6 +27,9 @@ function parseDonationAmount(value: unknown) {
 }
 
 export async function POST(request: NextRequest) {
+  const limited = await enforceRateLimit(RATE_LIMITS.donation, clientAddress(request.headers));
+  if (limited) return limited;
+
   const body = await request.json().catch(() => ({}));
   const amountCents = parseDonationAmount(body?.amount);
 
@@ -69,10 +73,10 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ url: session.url });
   } catch (error) {
-    console.error('[STRIPE DONATION] Erro ao criar checkout:', error);
+    console.error('[STRIPE DONATION] Erro ao criar checkout:', { message: (error as { message?: string })?.message });
 
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Não foi possível iniciar o donativo.' },
+      { error: 'Não foi possível iniciar o donativo.' },
       { status: 500 }
     );
   }

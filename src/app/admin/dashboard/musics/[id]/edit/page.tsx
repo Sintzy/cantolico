@@ -1,191 +1,24 @@
 'use client';
 
-import "easymde/dist/easymde.min.css";
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect } from 'react';
 import { useSession } from '@/hooks/useClerkSession';
 import { useRouter, useParams } from 'next/navigation';
-import dynamic from "next/dynamic";
-import MarkdownIt from "markdown-it";
-import chords from "markdown-it-chords";
-import { 
-  processChordHtml, 
-  detectChordFormat, 
-  processChords,
-  processMixedChords,
-  processSimpleInline,
-  ChordFormat 
-} from "@/lib/chord-processor";
+import { SongEditor } from "@/components/music/SongEditor";
+import { SongPreview } from "@/components/music/SongPreview";
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { parseTagsFromPostgreSQL, formatTagsForPostgreSQL } from '@/lib/utils';
 import { Separator } from '@/components/ui/separator';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ChordGuideButton } from "@/components/ChordGuidePopup";
-import { ArrowLeft, Save, Music, Edit3, Tag, Clock, Settings, Eye, Search as SearchIcon, FileText, Upload } from 'lucide-react';
+import { ArrowLeft, Save, Music, Settings, Eye, FileText, Upload } from 'lucide-react';
 import { toast } from 'sonner';
-import Link from 'next/link';
 import { LiturgicalMoment, Instrument, SongType } from '@/lib/constants';
 import { FileManager } from '@/components/FileManager';
-import { FileType, FileUploadData } from '@/types/song-files';
-
-const SimpleMDE = dynamic(() => import("react-simplemde-editor"), { ssr: false });
-
-// Estilos CSS para acordes — sincronizados com public/styles/chords.css
-const chordsCSS = `
-:root {
-  --chord-color: hsl(221.2 83.2% 53.3%);
-  --text-color: hsl(222.2 84% 4.9%);
-}
-
-/* === SISTEMA INLINE: flex-column (acorde em cima, letra em baixo) === */
-.chord-container-inline {
-  font-family: ui-sans-serif, system-ui, sans-serif;
-  color: var(--text-color);
-  line-height: 1.6;
-}
-
-.chord-container-inline p {
-  margin: 0.3em 0;
-  padding: 0;
-}
-
-/* Linha com acordes: flex-row para alinhar grupos side-by-side */
-.chord-container-inline p.cl {
-  display: flex !important;
-  flex-wrap: wrap !important;
-  align-items: flex-end !important;
-  line-height: normal !important;
-  margin: 0.5em 0 !important;
-}
-
-/* Grupo acorde + sílaba/palavra */
-.chord-container-inline .cw {
-  display: inline-flex !important;
-  flex-direction: column !important;
-  align-items: flex-start !important;
-}
-
-/* O acorde (aparece por cima da letra) */
-.chord-container-inline .ch {
-  color: var(--chord-color) !important;
-  font-weight: 600 !important;
-  font-size: 0.82em !important;
-  font-family: ui-monospace, monospace !important;
-  line-height: 1.3 !important;
-  white-space: nowrap !important;
-  display: block !important;
-  padding-bottom: 2px !important;
-}
-
-/* Parênteses dentro de grupos inline */
-.chord-container-inline .ch-paren {
-  color: var(--text-color) !important;
-  font-family: ui-monospace, monospace !important;
-  font-weight: 600 !important;
-}
-
-/* === SISTEMA ABOVE: acorde na linha de cima, letra na linha de baixo === */
-.chord-container-above {
-  font-family: ui-sans-serif, system-ui, sans-serif;
-  color: var(--text-color);
-  line-height: 1.6;
-}
-
-.chord-container-above .chord-section {
-  margin-bottom: 0.8em;
-}
-
-.chord-container-above .chord-line {
-  display: flex;
-  gap: 6px;
-  margin-bottom: -3px;
-  min-height: 1em;
-  align-items: flex-end;
-  flex-wrap: wrap;
-}
-
-.chord-container-above .text-line {
-  line-height: 1.35;
-  color: var(--text-color);
-}
-
-.chord-container-above .above-chord {
-  display: inline-block;
-  margin-right: 8px;
-  vertical-align: baseline;
-}
-
-.chord-container-above .above-chord .inner {
-  color: var(--chord-color) !important;
-  background: transparent !important;
-  font-family: ui-monospace, monospace !important;
-  font-weight: 600 !important;
-  font-size: 0.875em !important;
-  display: inline-block !important;
-  white-space: nowrap !important;
-  padding: 0 !important;
-}
-
-/* Intro/ponte sections */
-.chord-container-above .intro-section,
-.chord-container-inline .intro-section {
-  margin: 1.5em 0;
-}
-
-.chord-container-above .intro-label,
-.chord-container-inline .intro-label {
-  font-weight: 600;
-  color: var(--chord-color);
-  font-size: 0.875em;
-  margin-bottom: 0.5em;
-}
-
-.chord-container-above .intro-line,
-.chord-container-inline .intro-line {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  align-items: center;
-}
-
-.chord-container-above .intro-chord .inner,
-.chord-container-inline .intro-chord .inner {
-  color: var(--chord-color) !important;
-  font-family: ui-monospace, monospace !important;
-  font-weight: 600 !important;
-  font-size: 0.875em !important;
-  display: inline-block !important;
-}
-`;
-
-// Função para gerar preview do markdown com background branco
-const generatePreview = (markdownText: string): string => {
-  if (!markdownText) return '';
-  
-  const originalFormat = detectChordFormat(markdownText);
-  let processedHtml: string;
-  let wrapperClass: string;
-  
-  if (originalFormat === 'inline') {
-    if (/^(Intro|Ponte|Solo|Bridge|Instrumental|Interlude):?\s*$/im.test(markdownText)) {
-      processedHtml = processMixedChords(markdownText);
-      wrapperClass = 'chord-container-inline';
-    } else {
-      processedHtml = processSimpleInline(markdownText);
-      wrapperClass = 'chord-container-inline';
-    }
-  } else {
-    processedHtml = processChords(markdownText, 'above');
-    wrapperClass = 'chord-container-above';
-  }
-  
-  return `<div class="${wrapperClass}" style="color: #000; background: #fff;">${processedHtml}</div>`;
-};
 
 const allInstruments = ["ORGAO", "GUITARRA", "PIANO", "CORO", "OUTRO"];
 const allMoments = [
@@ -271,21 +104,6 @@ const songTypeLabels: Record<SongType, string> = {
 };
 
 export default function EditMusicPage() {
-  // O objeto options precisa ser estável para evitar perder o foco no SimpleMDE
-  const simpleMDEOptions = useMemo(() => ({
-    spellChecker: false,
-    placeholder: "Escreva a letra da música com acordes...",
-    toolbar: [
-      "bold",
-      "italic",
-      "|",
-      "unordered-list",
-      "ordered-list",
-      "|",
-      "preview",
-      "guide"
-    ] as const,
-  }), []);
 
   const { data: session, status } = useSession();
   const router = useRouter();
@@ -296,7 +114,6 @@ export default function EditMusicPage() {
   const [isLoadingSong, setIsLoadingSong] = useState(true);
   const [songData, setSongData] = useState<SongData | null>(null);
   const [newTag, setNewTag] = useState('');
-  const [preview, setPreview] = useState("");
   const [form, setForm] = useState<EditForm>({
     title: '',
     type: SongType.ACORDES,
@@ -312,11 +129,6 @@ export default function EditMusicPage() {
     spotifyLink: '',
     youtubeLink: ''
   });
-
-  // Atualiza o preview quando o sourceText muda
-  useEffect(() => {
-    setPreview(generatePreview(form.sourceText));
-  }, [form.sourceText]);
 
   // Verificar autenticação
   useEffect(() => {
@@ -496,7 +308,6 @@ export default function EditMusicPage() {
 
   return (
     <div className="min-h-screen   ">
-      <style dangerouslySetInnerHTML={{ __html: chordsCSS }} />
       <div className="max-w-7xl mx-auto py-6 px-4 space-y-6">
         {/* Header */}
         <div className="bg-white rounded-lg shadow-sm p-6">
@@ -561,7 +372,7 @@ export default function EditMusicPage() {
                 <div>
                   <Label className="flex items-center gap-2">Título</Label>
                   <div className="flex gap-2 items-center">
-                    <Input
+                    <Input aria-label="Título"
                       value={form.title}
                       onChange={(e) => setForm({ ...form, title: e.target.value })}
                       placeholder="Nome da música..."
@@ -575,7 +386,7 @@ export default function EditMusicPage() {
                     <FileText className="h-4 w-4" />
                     Autor (opcional)
                   </Label>
-                  <Input
+                  <Input aria-label="Autor"
                     value={form.author}
                     onChange={(e) => setForm({ ...form, author: e.target.value })}
                     placeholder="Nome do autor do cântico..."
@@ -590,7 +401,7 @@ export default function EditMusicPage() {
                   <div>
                     <Label>Tipo</Label>
                     <Select value={form.type} onValueChange={(value) => setForm({ ...form, type: value as SongType })}>
-                      <SelectTrigger className="bg-white">
+                      <SelectTrigger aria-label="Tipo" className="bg-white">
                         <SelectValue placeholder="Escolher tipo" />
                       </SelectTrigger>
                       <SelectContent>
@@ -604,7 +415,7 @@ export default function EditMusicPage() {
                   <div>
                     <Label>Instrumento Principal</Label>
                     <Select value={form.mainInstrument} onValueChange={(value) => setForm({ ...form, mainInstrument: value as Instrument })}>
-                      <SelectTrigger className="bg-white">
+                      <SelectTrigger aria-label="Instrumento principal" className="bg-white">
                         <SelectValue placeholder="Escolher instrumento" />
                       </SelectTrigger>
                       <SelectContent>
@@ -617,7 +428,7 @@ export default function EditMusicPage() {
 
                   <div>
                     <Label>Tom Original</Label>
-                    <Input
+                    <Input aria-label="Tom original"
                       value={form.keyOriginal}
                       onChange={(e) => setForm({ ...form, keyOriginal: e.target.value })}
                       placeholder="Ex: C, Am, F#m"
@@ -631,7 +442,7 @@ export default function EditMusicPage() {
                   <div className="max-w-xs">
                     <Label>Capo (Traste)</Label>
                     <Select value={form.capo.toString()} onValueChange={(v) => setForm({ ...form, capo: parseInt(v) })}>
-                      <SelectTrigger className="bg-white">
+                      <SelectTrigger aria-label="Capo" className="bg-white">
                         <SelectValue placeholder="Sem capo" />
                       </SelectTrigger>
                       <SelectContent>
@@ -653,7 +464,7 @@ export default function EditMusicPage() {
                     Tags carregadas: {form.tags.length > 0 ? form.tags.join(', ') : 'Nenhuma tag encontrada'}
                   </p>
                   <div className="flex gap-2 mb-2">
-                    <Input
+                    <Input aria-label="Nova tag"
                       value={newTag}
                       onChange={(e) => setNewTag(e.target.value)}
                       placeholder="Adicionar nova tag..."
@@ -709,7 +520,7 @@ export default function EditMusicPage() {
                 <div className="grid md:grid-cols-2 gap-4">
                   <div>
                     <Label>Spotify Link</Label>
-                    <Input
+                    <Input aria-label="Link do Spotify"
                       value={form.spotifyLink}
                       onChange={(e) => setForm({ ...form, spotifyLink: e.target.value })}
                       placeholder="https://open.spotify.com/..."
@@ -719,7 +530,7 @@ export default function EditMusicPage() {
 
                   <div>
                     <Label>YouTube Link</Label>
-                    <Input
+                    <Input aria-label="Link do YouTube"
                       value={form.youtubeLink}
                       onChange={(e) => setForm({ ...form, youtubeLink: e.target.value })}
                       placeholder="https://www.youtube.com/..."
@@ -755,35 +566,11 @@ export default function EditMusicPage() {
                     </div>
                   </div>
                   <CardDescription>
-                    Edite a letra da música com acordes usando markdown
+                    Escreve a letra e põe cada acorde entre parênteses retos
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
-                  <div className="mb-4 p-4 bg-blue-50 border border-blue-200 rounded-lg">
-                    <h4 className="font-semibold text-sm mb-2 text-blue-900">Formatos de acordes suportados:</h4>
-                    <ul className="text-xs space-y-1 text-blue-800">
-                      <li><strong>Inline:</strong> <code>#mic#</code> seguido de <code>[C]Deus est[Am]á aqui</code></li>
-                      <li><strong>Acima da letra:</strong> <code>[C] [Am] [F]</code> numa linha e <code>Deus está aqui</code> na seguinte</li>
-                      <li><strong>Intro/Ponte:</strong> <code>Intro:</code> seguido de <code>[A] [G] [C]</code> na linha seguinte</li>
-                      <li><strong>Formato misto:</strong> Podes combinar inline com intro/ponte na mesma música!</li>
-                    </ul>
-                  </div>
-                  <div className="mb-2 p-2 bg-gray-50 border rounded-md text-xs">
-                    <strong>Formato detectado:</strong> {detectChordFormat(form.sourceText)}
-                    {detectChordFormat(form.sourceText) === 'inline' && form.sourceText.includes('#mic#') && (
-                      <span className="ml-2 text-green-600">✓ Tag #mic# encontrada</span>
-                    )}
-                    {/^(Intro|Ponte|Solo|Bridge|Instrumental|Interlude):?\s*$/im.test(form.sourceText) && (
-                      <span className="ml-2 text-blue-600">✓ Seções de intro/ponte detectadas</span>
-                    )}
-                  </div>
-                  <div className="border rounded-lg overflow-hidden bg-white">
-                    <SimpleMDE
-                      value={form.sourceText}
-                      onChange={(value) => setForm({ ...form, sourceText: value })}
-                      options={simpleMDEOptions}
-                    />
-                  </div>
+                  <SongEditor value={form.sourceText} onChange={(value) => setForm({ ...form, sourceText: value })} />
                 </CardContent>
               </Card>
               <Card>
@@ -810,15 +597,7 @@ export default function EditMusicPage() {
                         ))}
                       </div>
                     </div>
-                    <div
-                      className="prose max-w-none font-mono text-sm leading-relaxed"
-                      style={{ 
-                        lineHeight: '1.8',
-                        color: '#000',
-                        background: '#fff'
-                      }}
-                      dangerouslySetInnerHTML={{ __html: preview }}
-                    />
+                    <SongPreview source={form.sourceText} />
                   </div>
                 </CardContent>
               </Card>
@@ -851,15 +630,7 @@ export default function EditMusicPage() {
                     </div>
                   </div>
                   
-                  <div
-                    className="prose max-w-none font-mono text-sm leading-relaxed"
-                    style={{ 
-                      lineHeight: '1.8',
-                      color: '#000',
-                      background: '#fff'
-                    }}
-                    dangerouslySetInnerHTML={{ __html: preview }}
-                  />
+                  <SongPreview source={form.sourceText} />
                 </div>
               </CardContent>
             </Card>
@@ -904,7 +675,7 @@ export default function EditMusicPage() {
               <CardContent className="space-y-4">
                 <div>
                   <Label>URL de Mídia/Áudio</Label>
-                  <Input
+                  <Input aria-label="URL de áudio ou vídeo"
                     value={form.mediaUrl}
                     onChange={(e) => setForm({ ...form, mediaUrl: e.target.value })}
                     placeholder="URL de áudio/vídeo..."

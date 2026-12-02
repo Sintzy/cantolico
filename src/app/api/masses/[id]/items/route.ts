@@ -2,7 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
 import { withUserProtection } from '@/lib/enhanced-api-protection';
 import { randomUUID } from 'crypto';
-import { LiturgicalMoment, normalizeHiddenMoments } from '@/types/mass';
+import { firstOf, isSafeId } from '@/lib/postgrest';
+import { MAX_NOTE_LENGTH, parseMassMoment, parseTranspose } from '@/lib/request-validation';
+import { parseOptionalText, ValidationError } from '@/lib/song-payload';
+import { unhideMassMoment } from '@/lib/mass-moments-store';
 import { canEditMass as canEditMassForMembership, findMembershipByEmail } from '@/lib/mass-collaboration';
 
 import { getClerkSession } from '@/lib/api-middleware';
@@ -33,33 +36,17 @@ async function canEditMass(massId: string, userId: number, userEmail: string | u
 export const POST = withUserProtection<any>(async (request: NextRequest, session: any, context: RouteParams) => {
   try {
     const { id: massId } = await context.params;
-    const body = await request.json();
-
-    const {
-      songId,
-      moment,
-      note,
-      transpose = 0
-    }: {
-      songId: string;
-      moment: LiturgicalMoment;
-      note?: string;
-      transpose?: number;
-    } = body;
-
-    if (!songId || !moment) {
+    const body = await request.json().catch(() => null);
+    const songId = body?.songId;
+    if (!isSafeId(songId) || !body?.moment) {
       return NextResponse.json(
         { error: 'songId e moment são obrigatórios' },
         { status: 400 }
       );
     }
-
-    if (!Number.isInteger(transpose) || transpose < -11 || transpose > 11) {
-      return NextResponse.json(
-        { error: 'A transposição deve estar entre -11 e +11 semitons' },
-        { status: 400 }
-      );
-    }
+    const moment = parseMassMoment(body.moment);
+    const transpose = parseTranspose(body.transpose ?? 0);
+    const note = parseOptionalText(body.note, 'Nota', MAX_NOTE_LENGTH);
 
     // Check permissions
     const canEdit = await canEditMass(massId, session.user.id, session.user.email, session.user.role);
@@ -105,7 +92,7 @@ export const POST = withUserProtection<any>(async (request: NextRequest, session
         songId,
         moment,
         order: nextOrder,
-        note: note?.trim() || null,
+        note,
         transpose,
         addedById: session.user.id
       })
@@ -125,7 +112,7 @@ export const POST = withUserProtection<any>(async (request: NextRequest, session
           tags,
           author,
           capo,
-          SongVersion!SongVersion_songId_fkey (
+          SongVersion!Song_currentVersionId_fkey (
             sourceText,
             keyOriginal
           )
@@ -141,33 +128,26 @@ export const POST = withUserProtection<any>(async (request: NextRequest, session
           { status: 409 }
         );
       }
-      console.error('Error adding song to mass:', insertError);
       throw new Error(`Supabase error: ${insertError.message}`);
     }
 
     // Adding a song makes the moment visible again, including for API callers
     // that bypass the page's selector.
-    const { data: massWithHiddenMoments } = await supabase
-      .from('Mass')
-      .select('hiddenMoments')
-      .eq('id', massId)
-      .single();
-    const nextHiddenMoments = normalizeHiddenMoments(massWithHiddenMoments?.hiddenMoments)
-      .filter((hiddenMoment) => hiddenMoment !== moment);
-    if (nextHiddenMoments.length !== normalizeHiddenMoments(massWithHiddenMoments?.hiddenMoments).length) {
-      await supabase.from('Mass').update({ hiddenMoments: nextHiddenMoments }).eq('id', massId);
-    }
+    await unhideMassMoment(massId, moment);
 
     return NextResponse.json({
       ...newItem,
       song: newItem.Song ? {
         ...newItem.Song,
-        currentVersion: (newItem.Song as any).SongVersion?.[0] || null
+        currentVersion: firstOf((newItem.Song as any).SongVersion)
       } : null
     }, { status: 201 });
 
   } catch (error) {
-    console.error('Error adding song to mass:', error);
+    if (error instanceof ValidationError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
+    console.error('Error adding song to mass:', { message: (error as { message?: string })?.message });
     return NextResponse.json(
       { error: 'Failed to add song to mass' },
       { status: 500 }
@@ -233,7 +213,7 @@ export const GET = async (request: NextRequest, context: RouteParams) => {
           tags,
           author,
           capo,
-          SongVersion!SongVersion_songId_fkey (
+          SongVersion!Song_currentVersionId_fkey (
             sourceText,
             keyOriginal
           )
@@ -243,7 +223,6 @@ export const GET = async (request: NextRequest, context: RouteParams) => {
       .order('order', { ascending: true });
 
     if (error) {
-      console.error('Error fetching mass items:', error);
       throw new Error(`Supabase error: ${error.message}`);
     }
 
@@ -251,14 +230,14 @@ export const GET = async (request: NextRequest, context: RouteParams) => {
       ...item,
       song: item.Song ? {
         ...item.Song,
-        currentVersion: (item.Song as any).SongVersion?.[0] || null
+        currentVersion: firstOf((item.Song as any).SongVersion)
       } : null
     }));
 
     return NextResponse.json(formattedItems);
 
   } catch (error) {
-    console.error('Error fetching mass items:', error);
+    console.error('Error fetching mass items:', { message: (error as { message?: string })?.message });
     return NextResponse.json(
       { error: 'Internal server error' },
       { status: 500 }

@@ -9,6 +9,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { FileText, Music, Download, Check, Trash2, Loader2, AlertCircle, Save, Upload, ExternalLink } from 'lucide-react';
 import { formatFileSize } from '@/types/song-files';
 import { toast } from 'sonner';
+import { ErrorState } from '@/components/ErrorState';
 
 interface ManagedFile {
   id: string;
@@ -37,6 +38,8 @@ export function MediaManager({ submissionId, onDescriptionChange }: MediaManager
   const [files, setFiles] = useState<ManagedFile[]>([]);
   const [drafts, setDrafts] = useState<Record<string, FileDraft>>({});
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -64,7 +67,9 @@ export function MediaManager({ submissionId, onDescriptionChange }: MediaManager
             if (f.description) onDescriptionChange(storageKey(f), f.description, f.fileName);
           });
         }
+        setLoadFailed(false);
       } catch {
+        setLoadFailed(true);
         toast.error('Erro ao carregar ficheiros');
       } finally {
         setLoading(false);
@@ -72,7 +77,7 @@ export function MediaManager({ submissionId, onDescriptionChange }: MediaManager
     };
     load();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [submissionId]);
+  }, [submissionId, loadAttempt]);
 
   const isDirty = files.some(f => {
     const d = drafts[f.id];
@@ -169,7 +174,11 @@ export function MediaManager({ submissionId, onDescriptionChange }: MediaManager
   };
 
   if (loading) return (
-    <div className="flex justify-center py-10"><Loader2 className="w-6 h-6 animate-spin text-stone-400" /></div>
+    <div className="flex justify-center py-10"><Loader2 className="w-6 h-6 animate-spin text-stone-500" /></div>
+  );
+
+  if (loadFailed) return (
+    <ErrorState title="Não foi possível carregar os ficheiros" onRetry={() => { setLoading(true); setLoadAttempt(value => value + 1); }} />
   );
 
   if (files.length === 0) return (
@@ -177,7 +186,7 @@ export function MediaManager({ submissionId, onDescriptionChange }: MediaManager
       <CardContent className="flex flex-col items-center py-10 text-center">
         <AlertCircle className="w-10 h-10 text-stone-300 mb-3" />
         <p className="text-stone-600 font-medium">Nenhum ficheiro</p>
-        <p className="text-stone-400 text-sm mt-1">Esta submissão não tem ficheiros anexados</p>
+        <p className="text-stone-500 text-sm mt-1">Esta submissão não tem ficheiros anexados</p>
         <Button size="sm" variant="outline" className="mt-4 gap-1.5" onClick={() => fileInputRef.current?.click()}>
           <Upload className="w-3.5 h-3.5" />Adicionar ficheiros
         </Button>
@@ -206,7 +215,7 @@ export function MediaManager({ submissionId, onDescriptionChange }: MediaManager
               }
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-xs text-stone-400">{formatFileSize(file.fileSize)}</p>
+              <p className="text-xs text-stone-500">{formatFileSize(file.fileSize)}</p>
             </div>
             <div className="flex flex-wrap gap-1.5 shrink-0 justify-end">
               {isPdf && (
@@ -216,15 +225,15 @@ export function MediaManager({ submissionId, onDescriptionChange }: MediaManager
               )}
               {isPdf && file.signedUrl && (
                 <Button size="icon" variant="outline" className="h-8 w-8" asChild>
-                  <a href={file.signedUrl} target="_blank" rel="noopener noreferrer"><ExternalLink className="w-3.5 h-3.5" /></a>
+                  <a aria-label={`Abrir ${file.fileName}`} href={file.signedUrl} target="_blank" rel="noopener noreferrer"><ExternalLink className="w-3.5 h-3.5" /></a>
                 </Button>
               )}
               {file.signedUrl && (
-                <Button size="icon" variant="ghost" className="h-8 w-8 text-stone-400" asChild>
-                  <a href={file.signedUrl} download={file.fileName}><Download className="w-3.5 h-3.5" /></a>
+                <Button size="icon" variant="ghost" className="h-8 w-8 text-stone-500" asChild>
+                  <a aria-label={`Descarregar ${file.fileName}`} href={file.signedUrl} download={file.fileName}><Download className="w-3.5 h-3.5" /></a>
                 </Button>
               )}
-              <Button size="icon" variant="ghost" className="h-8 w-8 text-stone-400 hover:text-red-600" onClick={() => handleDelete(file)} disabled={deletingId === file.id}>
+              <Button aria-label={`Eliminar ${file.fileName}`} size="icon" variant="ghost" className="h-8 w-8 text-stone-500 hover:text-red-600" onClick={() => handleDelete(file)} disabled={deletingId === file.id}>
                 {deletingId === file.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
               </Button>
             </div>
@@ -248,11 +257,11 @@ export function MediaManager({ submissionId, onDescriptionChange }: MediaManager
           <div className="grid sm:grid-cols-2 gap-2">
             <div className="space-y-1">
               <Label className="text-xs text-stone-500">Nome</Label>
-              <Input value={d.fileName} onChange={e => setDraft({ fileName: e.target.value })} placeholder="Nome do ficheiro..." className="h-8 text-sm" />
+              <Input aria-label="Nome do ficheiro" value={d.fileName} onChange={e => setDraft({ fileName: e.target.value })} placeholder="Nome do ficheiro..." className="h-8 text-sm" />
             </div>
             <div className="space-y-1">
               <Label className="text-xs text-stone-500">Descrição</Label>
-              <Input value={d.description} onChange={e => setDraft({ description: e.target.value })} placeholder="Ex: Versão simplificada..." className="h-8 text-sm" />
+              <Input aria-label="Descrição do ficheiro" value={d.description} onChange={e => setDraft({ description: e.target.value })} placeholder="Ex: Versão simplificada..." className="h-8 text-sm" />
             </div>
           </div>
         </CardContent>

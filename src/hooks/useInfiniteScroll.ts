@@ -1,5 +1,4 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
-import { useIntersectionObserver } from './useOptimization';
 
 interface InfiniteScrollData<T> {
   items: T[];

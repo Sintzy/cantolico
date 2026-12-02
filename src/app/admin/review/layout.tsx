@@ -1,6 +1,5 @@
 import { buildMetadata } from "@/lib/seo";
-import { getAuthenticatedUser } from "@/lib/clerk-auth";
-import { redirect } from "next/navigation";
+import { requirePageRole } from "@/lib/auth/page-guard";
 
 export const metadata = buildMetadata({
   title: "Admin | Revisão",
@@ -14,9 +13,6 @@ export default async function ReviewLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const user = await getAuthenticatedUser();
-  if (!user || (user.role !== "ADMIN" && user.role !== "REVIEWER")) {
-    redirect("/");
-  }
+  await requirePageRole("REVIEWER", "/admin/review");
   return children;
 }

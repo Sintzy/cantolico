@@ -1,5 +1,6 @@
+import { isAuthorizedCronRequest } from '@/lib/secret-compare';
 import { NextRequest, NextResponse } from 'next/server';
-import { cleanupExpiredFiles, findAndMarkOrphanedFiles } from '@/lib/file-cleanup';
+import { cleanupExpiredFiles, findAndMarkOrphanedFiles, purgeRejectedSubmissionFiles } from '@/lib/file-cleanup';
 import { logger } from '@/lib/logger';
 import { LogCategory, LogLevel } from '@/types/logging';
 import { getClientIP } from '@/lib/utils';
@@ -21,7 +22,7 @@ export async function GET(request: NextRequest) {
   
   try {
     // Verificar autenticação (admin ou cron)
-    const isCronJob = request.headers.get('authorization') === `Bearer ${process.env.CRON_SECRET}`;
+    const isCronJob = isAuthorizedCronRequest(request.headers);
     
     if (!isCronJob) {
       const session = await getClerkSession();
@@ -78,6 +79,7 @@ export async function GET(request: NextRequest) {
 
     // Executar limpeza
     const result = await cleanupExpiredFiles();
+    const rejectedSubmissions = await purgeRejectedSubmissionFiles();
 
     const duration = Date.now() - startTime;
 
@@ -104,7 +106,8 @@ export async function GET(request: NextRequest) {
         successfullyDeleted: result.successfullyDeleted,
         failedDeletions: result.failedDeletions,
         totalSizeCleanedMB: (result.totalSizeCleaned / (1024 * 1024)).toFixed(2),
-        errors: result.errors,
+        errorCount: result.errors.length,
+        rejectedSubmissions,
         deletedFiles: result.deletedFiles.map(f => ({
           fileName: f.fileName,
           fileSizeKB: (f.fileSize / 1024).toFixed(2),
@@ -132,10 +135,7 @@ export async function GET(request: NextRequest) {
     });
 
     return NextResponse.json(
-      { 
-        error: 'Internal server error during cleanup',
-        details: error instanceof Error ? error.message : String(error)
-      },
+      { error: 'Internal server error during cleanup' },
       { status: 500 }
     );
   }
@@ -237,7 +237,7 @@ export async function POST(request: NextRequest) {
           successfullyDeleted: cleanupResult.successfullyDeleted,
           failedDeletions: cleanupResult.failedDeletions,
           totalSizeCleanedMB: (cleanupResult.totalSizeCleaned / (1024 * 1024)).toFixed(2),
-          errors: cleanupResult.errors
+          errorCount: cleanupResult.errors.length
         },
         durationMs: duration
       }
@@ -261,10 +261,7 @@ export async function POST(request: NextRequest) {
     });
 
     return NextResponse.json(
-      { 
-        error: 'Internal server error during orphan scan and cleanup',
-        details: error instanceof Error ? error.message : String(error)
-      },
+      { error: 'Internal server error during orphan scan and cleanup' },
       { status: 500 }
     );
   }

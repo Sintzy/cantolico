@@ -99,7 +99,7 @@ export default function CreateMassPage() {
           <div className="flex items-center gap-3 mb-3">
             <span className="text-rose-700 text-sm">✝</span>
             <span className="h-px w-6 bg-stone-300" />
-            <span className="text-xs font-medium tracking-[0.18em] text-stone-400 uppercase">Nova Missa</span>
+            <span className="text-xs font-medium tracking-[0.18em] text-stone-500 uppercase">Nova Missa</span>
           </div>
           <h1 className="font-display text-4xl text-stone-900 leading-tight">Criar Missa</h1>
         </div>
@@ -123,7 +123,7 @@ export default function CreateMassPage() {
                   value={formData.name}
                   onChange={(e) => setFormData(prev => ({ ...prev, name: e.target.value }))}
                   required
-                  className="border-stone-200 bg-white rounded-lg text-stone-900 focus:border-stone-400 focus-visible:ring-0 placeholder:text-stone-400"
+                  className="border-stone-200 bg-white rounded-lg text-stone-900 focus:border-stone-400 focus-visible:ring-0 placeholder:text-stone-500"
                 />
               </div>
 
@@ -139,7 +139,7 @@ export default function CreateMassPage() {
                     type="date"
                     value={formData.date}
                     onChange={(e) => setFormData(prev => ({ ...prev, date: e.target.value }))}
-                    className="border-stone-200 bg-white rounded-lg text-stone-900 focus:border-stone-400 focus-visible:ring-0 placeholder:text-stone-400"
+                    className="border-stone-200 bg-white rounded-lg text-stone-900 focus:border-stone-400 focus-visible:ring-0 placeholder:text-stone-500"
                   />
                 </div>
                 <div className="space-y-2">
@@ -149,7 +149,7 @@ export default function CreateMassPage() {
                     type="time"
                     value={formData.time}
                     onChange={(e) => setFormData(prev => ({ ...prev, time: e.target.value }))}
-                    className="border-stone-200 bg-white rounded-lg text-stone-900 focus:border-stone-400 focus-visible:ring-0 placeholder:text-stone-400"
+                    className="border-stone-200 bg-white rounded-lg text-stone-900 focus:border-stone-400 focus-visible:ring-0 placeholder:text-stone-500"
                   />
                 </div>
               </div>
@@ -162,7 +162,7 @@ export default function CreateMassPage() {
                   placeholder="Ex: 1º Domingo do Advento"
                   value={formData.celebration}
                   onChange={(e) => setFormData(prev => ({ ...prev, celebration: e.target.value }))}
-                  className="border-stone-200 bg-white rounded-lg text-stone-900 focus:border-stone-400 focus-visible:ring-0 placeholder:text-stone-400"
+                  className="border-stone-200 bg-white rounded-lg text-stone-900 focus:border-stone-400 focus-visible:ring-0 placeholder:text-stone-500"
                 />
               </div>
 
@@ -176,7 +176,7 @@ export default function CreateMassPage() {
                     liturgicalColor: value as LiturgicalColor
                   }))}
                 >
-                  <SelectTrigger className="border-stone-200 bg-white rounded-lg text-stone-900 focus:ring-0 h-9">
+                  <SelectTrigger aria-label="Cor litúrgica" className="border-stone-200 bg-white rounded-lg text-stone-900 focus:ring-0 h-9">
                     <SelectValue placeholder="Selecionar cor" />
                   </SelectTrigger>
                   <SelectContent>
@@ -211,7 +211,7 @@ export default function CreateMassPage() {
                   placeholder="Ex: Paróquia de São João"
                   value={formData.parish}
                   onChange={(e) => setFormData(prev => ({ ...prev, parish: e.target.value }))}
-                  className="border-stone-200 bg-white rounded-lg text-stone-900 focus:border-stone-400 focus-visible:ring-0 placeholder:text-stone-400"
+                  className="border-stone-200 bg-white rounded-lg text-stone-900 focus:border-stone-400 focus-visible:ring-0 placeholder:text-stone-500"
                 />
               </div>
 
@@ -226,7 +226,7 @@ export default function CreateMassPage() {
                   placeholder="Ex: Padre António"
                   value={formData.celebrant}
                   onChange={(e) => setFormData(prev => ({ ...prev, celebrant: e.target.value }))}
-                  className="border-stone-200 bg-white rounded-lg text-stone-900 focus:border-stone-400 focus-visible:ring-0 placeholder:text-stone-400"
+                  className="border-stone-200 bg-white rounded-lg text-stone-900 focus:border-stone-400 focus-visible:ring-0 placeholder:text-stone-500"
                 />
               </div>
 
@@ -239,7 +239,7 @@ export default function CreateMassPage() {
                   value={formData.description}
                   onChange={(e) => setFormData(prev => ({ ...prev, description: e.target.value }))}
                   rows={3}
-                  className="border-stone-200 bg-white rounded-lg text-stone-900 focus:border-stone-400 focus-visible:ring-0 placeholder:text-stone-400"
+                  className="border-stone-200 bg-white rounded-lg text-stone-900 focus:border-stone-400 focus-visible:ring-0 placeholder:text-stone-500"
                 />
               </div>
 
@@ -253,7 +253,7 @@ export default function CreateMassPage() {
                     visibility: value as MassVisibility
                   }))}
                 >
-                  <SelectTrigger className="border-stone-200 bg-white rounded-lg text-stone-900 focus:ring-0 h-9">
+                  <SelectTrigger aria-label="Visibilidade" className="border-stone-200 bg-white rounded-lg text-stone-900 focus:ring-0 h-9">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>

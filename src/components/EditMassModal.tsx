@@ -40,6 +40,8 @@ import {
   EyeOff,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { confirmAction } from '@/components/ui/confirm';
+import { ErrorState } from '@/components/ErrorState';
 import {
   Mass,
   MassVisibility,
@@ -89,6 +91,7 @@ export default function EditMassModal({ mass, isOpen, onClose, onUpdate, onDelet
   const [isMomentOptionsOpen, setIsMomentOptionsOpen] = useState(false);
   const [inviteEmail, setInviteEmail] = useState('');
   const [members, setMembers] = useState<MassMember[]>([]);
+  const [membersFailed, setMembersFailed] = useState(false);
 
   // Reset form when mass changes
   useEffect(() => {
@@ -135,14 +138,18 @@ export default function EditMassModal({ mass, isOpen, onClose, onUpdate, onDelet
   const fetchMembers = async () => {
     if (!mass?.id) return;
 
+    setMembersFailed(false);
     try {
       const response = await fetch(`/api/masses/${mass.id}/members`);
       if (response.ok) {
         const data = await response.json();
         setMembers(data.members || []);
+      } else {
+        setMembersFailed(true);
       }
     } catch (error) {
       console.error('Error fetching members:', error);
+      setMembersFailed(true);
     }
   };
 
@@ -196,7 +203,12 @@ export default function EditMassModal({ mass, isOpen, onClose, onUpdate, onDelet
   };
 
   const handleDelete = async () => {
-    if (!mass?.id || !confirm('Tens a certeza que queres apagar esta missa? Esta ação não pode ser desfeita.')) return;
+    if (!mass?.id || !(await confirmAction({
+      title: 'Apagar missa?',
+      description: 'Tens a certeza que queres apagar esta missa? Esta ação não pode ser desfeita.',
+      confirmText: 'Apagar',
+      destructive: true,
+    }))) return;
 
     setLoading(true);
     try {
@@ -260,7 +272,13 @@ export default function EditMassModal({ mass, isOpen, onClose, onUpdate, onDelet
       ? 'Tens a certeza que queres cancelar este convite?'
       : 'Tens a certeza que queres remover este membro?';
     
-    if (!confirm(confirmMessage)) return;
+    if (!(await confirmAction({
+      title: memberStatus === 'PENDING' ? 'Cancelar convite?' : 'Remover membro?',
+      description: confirmMessage,
+      confirmText: memberStatus === 'PENDING' ? 'Cancelar convite' : 'Remover',
+      cancelText: 'Voltar',
+      destructive: true,
+    }))) return;
 
     try {
       const response = await fetch(`/api/masses/${mass.id}/members/${memberId}`, {
@@ -408,7 +426,7 @@ export default function EditMassModal({ mass, isOpen, onClose, onUpdate, onDelet
                 onValueChange={(value) => setLiturgicalColor(value === "NONE" ? "" : value as LiturgicalColor)}
                 disabled={!canEditSettings}
               >
-                <SelectTrigger>
+                <SelectTrigger id="liturgicalColor">
                   <SelectValue placeholder="Selecionar cor" />
                 </SelectTrigger>
                 <SelectContent>
@@ -479,7 +497,7 @@ export default function EditMassModal({ mass, isOpen, onClose, onUpdate, onDelet
                 onValueChange={(value) => setVisibility(value as MassVisibility)}
                 disabled={!canEditSettings || !(isOwner || isAdmin)}
               >
-                <SelectTrigger>
+                <SelectTrigger id="visibility">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -581,7 +599,7 @@ export default function EditMassModal({ mass, isOpen, onClose, onUpdate, onDelet
 
                 {/* Invite Form */}
                 <div className="flex gap-2">
-                  <Input
+                  <Input aria-label="Email do membro"
                     type="email"
                     placeholder="Email do membro..."
                     value={inviteEmail}
@@ -635,7 +653,7 @@ export default function EditMassModal({ mass, isOpen, onClose, onUpdate, onDelet
                             {member.status === 'PENDING' ? 'Pendente' : member.role === 'OWNER' ? 'Dono' : 'Editor'}
                           </Badge>
                           {member.role !== 'OWNER' && (
-                            <Button
+                            <Button aria-label="Remover membro"
                               variant="ghost"
                               size="sm"
                               onClick={() => handleRemoveMember(member.id, member.status)}
@@ -650,7 +668,11 @@ export default function EditMassModal({ mass, isOpen, onClose, onUpdate, onDelet
                   </div>
                 )}
 
-                {members.length === 0 && (
+                {membersFailed && (
+                  <ErrorState title="Não foi possível carregar os membros" className="py-6" onRetry={() => void fetchMembers()} />
+                )}
+
+                {!membersFailed && members.length === 0 && (
                   <p className="text-sm text-muted-foreground text-center py-4">
                     Nenhum membro ainda. Convida alguém para colaborar!
                   </p>

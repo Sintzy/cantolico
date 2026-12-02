@@ -25,6 +25,7 @@ import {
   logSlowRequest,
 } from './logging-helpers';
 import { UserContext, NetworkContext, DomainContext } from '@/types/logging';
+import { redactSensitive, redactUrl } from '@/lib/log-redaction';
 
 /**
  * Tipo para handler de API route
@@ -98,7 +99,7 @@ function extractNetworkContext(request: NextRequest): NetworkContext {
   return {
     ip_address: getIpAddress(request),
     user_agent: request.headers.get('user-agent') || undefined,
-    referer: request.headers.get('referer') || undefined,
+    referer: request.headers.get('referer') ? redactUrl(request.headers.get('referer')!) : undefined,
     origin: request.headers.get('origin') || undefined,
   };
 }
@@ -135,40 +136,7 @@ function extractQueryParams(request: NextRequest): Record<string, any> {
     params[key] = value;
   });
 
-  return params;
-}
-
-/**
- * Sanitizar corpo da request para logging (remover dados sensíveis)
- */
-function sanitizeBody(body: any): any {
-  if (!body || typeof body !== 'object') {
-    return body;
-  }
-
-  const sanitized = { ...body };
-  
-  // Lista de campos sensíveis para remover
-  const sensitiveFields = [
-    'password',
-    'token',
-    'secret',
-    'api_key',
-    'apiKey',
-    'authorization',
-    'credit_card',
-    'creditCard',
-    'ssn',
-    'cvv',
-  ];
-
-  for (const field of sensitiveFields) {
-    if (field in sanitized) {
-      sanitized[field] = '[REDACTED]';
-    }
-  }
-
-  return sanitized;
+  return redactSensitive(params) as Record<string, any>;
 }
 
 /**
@@ -194,7 +162,7 @@ export function withLogging(
     // Executar handler dentro do contexto de correlação
     return runWithCorrelationContextAsync(correlationContext, async () => {
       const method = request.method;
-      const url = request.url;
+      const url = redactUrl(request.url);
       const path = request.nextUrl.pathname;
 
       // Extrair contextos
@@ -229,7 +197,7 @@ export function withLogging(
           
           if (contentType?.includes('application/json')) {
             bodyParams = await clonedRequest.json();
-            bodyParams = sanitizeBody(bodyParams);
+            bodyParams = redactSensitive(bodyParams);
           }
         } catch (error) {
           // Ignorar erros ao tentar ler body

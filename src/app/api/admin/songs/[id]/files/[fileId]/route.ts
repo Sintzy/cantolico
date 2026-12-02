@@ -5,6 +5,8 @@ import { LogCategory } from '@/types/logging';
 import { getClientIP } from '@/lib/utils';
 
 import { getClerkSession } from '@/lib/api-middleware';
+import { isSafeId, isUuid } from '@/lib/postgrest';
+import { MAX_DESCRIPTION_LENGTH } from '@/lib/song-payload';
 /**
  * PATCH /api/admin/songs/[id]/files/[fileId]
  * Atualiza informações de um ficheiro (ex: descrição)
@@ -29,15 +31,21 @@ export async function PATCH(
     }
 
     const { id: songId, fileId } = await params;
-    const body = await req.json();
-    const { description } = body;
+    if (!isSafeId(songId) || !isUuid(fileId)) {
+      return NextResponse.json({ error: 'Ficheiro não encontrado' }, { status: 404 });
+    }
+    const body = await req.json().catch(() => null);
+    const description = body?.description;
+    if (description !== undefined && (typeof description !== 'string' || description.length > MAX_DESCRIPTION_LENGTH)) {
+      return NextResponse.json({ error: 'Descrição inválida' }, { status: 400 });
+    }
 
     logger.info('Updating song file', {
       category: LogCategory.UPLOAD,
-      user: { user_id: session.user.id, user_email: session.user.email },
+      user: { user_id: session.user.id },
       network: { ip_address: clientIp },
       domain: { song_id: songId },
-      details: { file_id: fileId, new_description: description }
+      details: { file_id: fileId }
     });
 
     // Verificar se o ficheiro existe e pertence à música
@@ -91,7 +99,7 @@ export async function PATCH(
     const duration = Date.now() - startTime;
     logger.success('Song file updated successfully', {
       category: LogCategory.UPLOAD,
-      user: { user_id: session.user.id, user_email: session.user.email },
+      user: { user_id: session.user.id },
       network: { ip_address: clientIp },
       domain: { song_id: songId },
       details: { file_id: fileId },
@@ -134,10 +142,13 @@ export async function DELETE(
     }
 
     const { id: songId, fileId } = await params;
+    if (!isSafeId(songId) || !isUuid(fileId)) {
+      return NextResponse.json({ error: 'Ficheiro não encontrado' }, { status: 404 });
+    }
 
     logger.info('Deleting song file', {
       category: LogCategory.UPLOAD,
-      user: { user_id: session.user.id, user_email: session.user.email },
+      user: { user_id: session.user.id },
       network: { ip_address: clientIp },
       domain: { song_id: songId },
       details: { file_id: fileId }
@@ -165,19 +176,7 @@ export async function DELETE(
       return NextResponse.json({ error: 'Ficheiro não pertence a esta música' }, { status: 400 });
     }
 
-    // Remover do Storage
-    if (file.fileKey) {
-      const { error: storageError } = await supabase.storage
-        .from('songs')
-        .remove([file.fileKey]);
-
-      if (storageError) {
-        console.warn('Erro ao remover ficheiro do storage:', storageError);
-        // Continua mesmo assim para remover do banco de dados
-      }
-    }
-
-    // Remover do banco de dados
+    // Row first: a failure must never leave a row pointing at a removed object.
     const { error: deleteError } = await supabase
       .from('SongFile')
       .delete()
@@ -194,10 +193,22 @@ export async function DELETE(
       return NextResponse.json({ error: 'Erro ao eliminar ficheiro' }, { status: 500 });
     }
 
+    if (file.fileKey) {
+      const { error: storageError } = await supabase.storage.from('songs').remove([file.fileKey]);
+      if (storageError) {
+        logger.warn('Storage object left behind after file deletion', {
+          category: LogCategory.UPLOAD,
+          domain: { song_id: songId },
+          details: { file_id: fileId, file_key: file.fileKey },
+          error: { error_message: storageError.message }
+        });
+      }
+    }
+
     const duration = Date.now() - startTime;
     logger.success('Song file deleted successfully', {
       category: LogCategory.UPLOAD,
-      user: { user_id: session.user.id, user_email: session.user.email },
+      user: { user_id: session.user.id },
       network: { ip_address: clientIp },
       domain: { song_id: songId },
       details: { file_id: fileId, file_key: file.fileKey },

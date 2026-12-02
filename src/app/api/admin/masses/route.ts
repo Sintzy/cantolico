@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/admin-auth';
 import { adminSupabase } from '@/lib/supabase-admin';
+import { escapeLikePattern } from '@/lib/mass-collaboration';
 
 const DEFAULT_LIMIT = 12;
 const MAX_LIMIT = 50;
@@ -51,12 +52,12 @@ export async function GET(request: NextRequest) {
       .order('createdAt', { ascending: false })
       .range((page - 1) * limit, page * limit - 1);
 
-    if (search) query = query.ilike('name', `%${search}%`);
+    if (search) query = query.ilike('name', `%${escapeLikePattern(search.slice(0, 100))}%`);
     if (validVisibility) query = query.eq('visibility', validVisibility);
 
     const { data: masses, error, count } = await query;
     if (error) {
-      console.error('Error fetching admin masses:', error);
+      console.error('Error fetching admin masses:', { code: error.code });
       return NextResponse.json({ error: 'Erro ao carregar missas' }, { status: 500 });
     }
 
@@ -72,7 +73,7 @@ export async function GET(request: NextRequest) {
       currentPage: page,
     });
   } catch (error) {
-    console.error('Error in admin masses API:', error);
+    console.error('Error in admin masses API:', error instanceof Error ? error.message : 'unknown error');
     return NextResponse.json({ error: 'Erro interno do servidor' }, { status: 500 });
   }
 }

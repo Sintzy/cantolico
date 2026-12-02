@@ -9,6 +9,8 @@ export const metadata: Metadata = buildMetadata({
   path: '/missas/explore',
 });
 
+export const dynamic = 'force-dynamic';
+
 async function getPublicMasses() {
   const { data: masses, error } = await supabase
     .from('Mass')
@@ -28,7 +30,6 @@ async function getPublicMasses() {
       User!Mass_userId_fkey (
         id,
         name,
-        email,
         image
       ),
       MassItem (
@@ -40,8 +41,7 @@ async function getPublicMasses() {
     .limit(50);
 
   if (error) {
-    console.error('Error fetching public masses:', error);
-    return [];
+    throw new Error(`Public masses lookup failed: ${error.message}`);
   }
 
   return (masses || []).map(mass => ({

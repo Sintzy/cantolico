@@ -1,12 +1,14 @@
+import { isAuthorizedCronRequest } from '@/lib/secret-compare';
 import { NextRequest, NextResponse } from 'next/server';
-import { getClerkSession } from '@/lib/api-middleware';
+import { requireAdmin } from '@/lib/admin-auth';
 import { syncLiturgicalCalendar } from '@/lib/liturgical-calendar-store';
 
 async function authorized(request: NextRequest) {
-  const cronSecret = process.env.CRON_SECRET;
-  if (cronSecret && request.headers.get('authorization') === `Bearer ${cronSecret}`) return true;
-  const session = await getClerkSession();
-  return session?.user?.role === 'ADMIN';
+  if (isAuthorizedCronRequest(request.headers)) return true;
+  // Signed-in administrators must use POST: a link must not be able to start a sync.
+  if (request.method !== 'POST') return false;
+  const { error } = await requireAdmin();
+  return !error;
 }
 
 async function sync(request: NextRequest) {
@@ -16,7 +18,7 @@ async function sync(request: NextRequest) {
     const result = await syncLiturgicalCalendar();
     return NextResponse.json({ success: true, ...result });
   } catch (error) {
-    console.error('Erro ao sincronizar calendário litúrgico:', error);
+    console.error('Erro ao sincronizar calendário litúrgico:', error instanceof Error ? error.message : 'unknown error');
     return NextResponse.json({ error: 'Não foi possível sincronizar o calendário litúrgico.' }, { status: 500 });
   }
 }

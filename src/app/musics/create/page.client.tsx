@@ -1,13 +1,12 @@
 "use client";
 
-import "easymde/dist/easymde.min.css";
-import "../../../../public/styles/chords.css";
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect } from "react";
 import { useSession } from "@/hooks/useClerkSession";
 import { useRouter } from "next/navigation";
 import { TurnstileCaptcha } from "@/components/TurnstileCaptcha";
 import { MediaUploader } from "@/components/media";
-import MarkdownEditor from "@/components/MarkdownEditor";
+import { SongEditor } from "@/components/music/SongEditor";
+import { SongPreview } from "@/components/music/SongPreview";
 import { FileUploadData } from "@/types/song-files";
 
 import { ChordGuideButton } from "@/components/ChordGuidePopup";
@@ -19,21 +18,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
-import { Plus, Music, FileText, Upload, Youtube, ChevronRight, ChevronLeft, Info, Clock, Eye, AlertCircle } from "lucide-react";
-import { FaSpotify } from "react-icons/fa";
+import { Plus, Music, FileText, Upload, Youtube, ChevronRight, ChevronLeft, Info, Clock, Eye } from "lucide-react";
+import { SpotifyIcon } from "@/components/SpotifyIcon";
 import Link from "next/link";
 import { trackEvent } from "@/lib/umami";
-import {
-  detectChordFormat,
-  processChords as processAboveChords,
-  processMixedChords,
-  processSimpleInline,
-} from "@/lib/chord-processor";
 
 export default function CreateNewMusicPage() {
   const { data: session, status } = useSession();
   const router = useRouter();
-  const editorRef = useRef<any>(null);
   const [currentStep, setCurrentStep] = useState(1);
   const [isCheckingModeration, setIsCheckingModeration] = useState(true);
   const [moderationStatus, setModerationStatus] = useState<any>(null);
@@ -61,12 +53,6 @@ export default function CreateNewMusicPage() {
       .catch(() => { setIsCheckingModeration(false); });
   }, [session, status, router]);
 
-  const simpleMDEOptions = useMemo(() => ({
-    spellChecker: false,
-    placeholder: "Escreve a letra da música com acordes...",
-    toolbar: ["bold", "italic", "|", "unordered-list", "ordered-list", "|", "preview", "guide"] as const,
-  }), []);
-
   const [form, setForm] = useState({
     title: "",
     author: "",
@@ -82,43 +68,8 @@ export default function CreateNewMusicPage() {
   });
 
   const [files, setFiles] = useState<FileUploadData[]>([]);
-  const [preview, setPreview] = useState("");
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-
-  useEffect(() => {
-    if (!form.markdown) { setPreview(''); return; }
-    let src = form.markdown.replace(/^#mic#\s*\n?/, '').trim();
-    const originalFormat = detectChordFormat(form.markdown);
-    let processedHtml = '';
-    let wrapperClass = '';
-    if (originalFormat === 'inline') {
-      if (/^(Intro|Ponte|Solo|Bridge|Instrumental|Interlude):?\s*$/im.test(form.markdown)) {
-        processedHtml = processMixedChords(form.markdown);
-        wrapperClass = 'chord-container-inline';
-      } else {
-        processedHtml = processSimpleInline(src);
-        wrapperClass = 'chord-container-inline';
-      }
-    } else {
-      processedHtml = processAboveChords(src, 'above');
-      wrapperClass = 'chord-container-above';
-    }
-    if (processedHtml.trim().startsWith(`<div class="${wrapperClass}`)) {
-      setPreview(processedHtml);
-    } else {
-      setPreview(`<div class="${wrapperClass}">${processedHtml}</div>`);
-    }
-  }, [form.markdown]);
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      if (editorRef.current && editorRef.current.codemirror) {
-        editorRef.current.codemirror.refresh();
-      }
-    }, 500);
-    return () => clearInterval(interval);
-  }, []);
 
   const handleAddTag = () => {
     const trimmed = form.tagsInput.trim();
@@ -222,7 +173,7 @@ export default function CreateNewMusicPage() {
 
   if (!session) {
     return (
-      <main className="min-h-screen bg-white">
+      <div className="min-h-screen bg-white">
         <div className="border-b border-stone-100 bg-white pt-20 pb-8">
           <div className="mx-auto max-w-screen-xl px-5">
             <h1 className="font-display text-4xl text-stone-900">Criar Nova Música</h1>
@@ -237,7 +188,7 @@ export default function CreateNewMusicPage() {
             Fazer Login
           </button>
         </div>
-      </main>
+      </div>
     );
   }
 
@@ -249,7 +200,7 @@ export default function CreateNewMusicPage() {
   ];
 
   return (
-    <main className="min-h-screen bg-white">
+    <div className="min-h-screen bg-white">
       {/* Loading state */}
       {isCheckingModeration && (
         <div className="min-h-screen flex items-center justify-center bg-white pt-20">
@@ -271,7 +222,7 @@ export default function CreateNewMusicPage() {
                 <ChevronLeft className="h-3.5 w-3.5" />
                 Voltar
               </Link>
-              <div className="flex items-center gap-2 text-xs font-medium tracking-widest text-stone-400 uppercase mb-3">
+              <div className="flex items-center gap-2 text-xs font-medium tracking-widest text-stone-500 uppercase mb-3">
                 <span className="text-rose-700">✝</span>
                 <span>Nova Música</span>
               </div>
@@ -294,12 +245,12 @@ export default function CreateNewMusicPage() {
                         <div className={`flex h-7 w-7 items-center justify-center rounded-full border-2 transition-colors ${
                           isCompleted ? "border-stone-900 bg-stone-900 text-white" :
                           isActive ? "border-rose-700 bg-white text-rose-700" :
-                          "border-stone-200 bg-white text-stone-400"
+                          "border-stone-200 bg-white text-stone-500"
                         }`}>
                           <Icon className="h-3.5 w-3.5" />
                         </div>
                         <span className={`text-sm font-medium hidden sm:block ${
-                          isActive || isCompleted ? "text-stone-900" : "text-stone-400"
+                          isActive || isCompleted ? "text-stone-900" : "text-stone-500"
                         }`}>{step.title}</span>
                       </div>
                       {index < steps.length - 1 && (
@@ -341,7 +292,7 @@ export default function CreateNewMusicPage() {
                       <div className="space-y-2">
                         <Label htmlFor="type" className="text-sm font-medium text-stone-700">Tipo de Música *</Label>
                         <Select value={form.type} onValueChange={(value) => setForm({ ...form, type: value as SongType })}>
-                          <SelectTrigger><SelectValue placeholder="Selecionar tipo..." /></SelectTrigger>
+                          <SelectTrigger id="type"><SelectValue placeholder="Selecionar tipo..." /></SelectTrigger>
                           <SelectContent>
                             <SelectItem value={SongType.ACORDES}>Acordes (com letra e acordes)</SelectItem>
                             <SelectItem value={SongType.PARTITURA}>Partitura (apenas PDF)</SelectItem>
@@ -354,7 +305,7 @@ export default function CreateNewMusicPage() {
                       <div className="space-y-2">
                         <Label htmlFor="instrument" className="text-sm font-medium text-stone-700">Instrumento Principal *</Label>
                         <Select value={form.instrument} onValueChange={(value) => setForm({ ...form, instrument: value as Instrument })}>
-                          <SelectTrigger><SelectValue placeholder="Selecionar instrumento..." /></SelectTrigger>
+                          <SelectTrigger id="instrument"><SelectValue placeholder="Selecionar instrumento..." /></SelectTrigger>
                           <SelectContent>
                             {Object.values(Instrument).map((i) => (
                               <SelectItem key={i} value={i}>{InstrumentLabels[i]}</SelectItem>
@@ -366,7 +317,7 @@ export default function CreateNewMusicPage() {
                         <div className="space-y-2">
                           <Label htmlFor="capo" className="text-sm font-medium text-stone-700">Capo (Traste)</Label>
                           <Select value={form.capo.toString()} onValueChange={(value) => setForm({ ...form, capo: parseInt(value) })}>
-                            <SelectTrigger><SelectValue placeholder="Sem capo" /></SelectTrigger>
+                            <SelectTrigger id="capo"><SelectValue placeholder="Sem capo" /></SelectTrigger>
                             <SelectContent>
                               <SelectItem value="0">Sem capo</SelectItem>
                               {[1,2,3,4,5,6,7,8,9,10,11,12].map((n) => (
@@ -508,37 +459,35 @@ export default function CreateNewMusicPage() {
                   <div className="rounded-xl border border-stone-200 bg-white overflow-hidden dark:border-border dark:bg-card">
                     <div className="border-b border-stone-100 bg-stone-50/50 px-5 py-4 dark:border-border dark:bg-muted/40">
                       <h3 className="text-sm font-semibold text-stone-900">Conteúdo Musical</h3>
-                      <p className="text-xs text-stone-500 mt-0.5">Usa o editor Markdown para escrever a letra com acordes</p>
+                      <p className="text-xs text-stone-500 mt-0.5">Escreve a letra e põe os acordes entre parênteses retos</p>
                     </div>
                     <div className="p-5 space-y-6">
                       <div className="grid gap-6 lg:grid-cols-2">
                         <div className="space-y-4">
                           <div className="flex items-center justify-between">
-                            <Label htmlFor="markdown" className="text-sm font-medium text-stone-700">Editor Markdown *</Label>
+                            <Label htmlFor="markdown" className="text-sm font-medium text-stone-700">Letra e acordes *</Label>
                             <ChordGuideButton />
                           </div>
                           <div className="rounded-lg border border-stone-200 bg-stone-50 p-3 text-xs text-stone-600 space-y-2 dark:border-border dark:bg-muted/40 dark:text-muted-foreground">
-                            <p className="font-medium text-stone-700">Formatos suportados:</p>
+                            <p className="font-medium text-stone-700">Cada acorde entre parênteses retos:</p>
                             <ul className="space-y-1.5">
                               <li className="flex items-start gap-2">
-                                <span className="font-semibold text-rose-700 shrink-0">Acordes:</span>
-                                <span><code className="bg-white px-1.5 py-0.5 rounded border border-stone-200 dark:border-border dark:bg-background dark:text-foreground">[C][Am][F][G]</code> numa linha e a letra na seguinte</span>
+                                <span className="font-semibold text-rose-700 shrink-0">Juntos:</span>
+                                <span><code className="bg-white px-1.5 py-0.5 rounded border border-stone-200 dark:border-border dark:bg-background dark:text-foreground">[C][Am][F][G]</code> pertencem à linha de letra por baixo</span>
                               </li>
                               <li className="flex items-start gap-2">
-                                <span className="font-semibold text-rose-700 shrink-0">Intro/Bridge:</span>
-                                <span><code className="bg-white px-1.5 py-0.5 rounded border border-stone-200 dark:border-border dark:bg-background dark:text-foreground">Intro:</code> seguido de <code className="bg-white px-1.5 py-0.5 rounded border border-stone-200 dark:border-border dark:bg-background dark:text-foreground">[A][Em][G][C]</code></span>
+                                <span className="font-semibold text-rose-700 shrink-0">Posição exata:</span>
+                                <span><code className="bg-white px-1.5 py-0.5 rounded border border-stone-200 dark:border-border dark:bg-background dark:text-foreground">Gló[D]ria</code> o acorde fica por cima daquele ponto</span>
+                              </li>
+                              <li className="flex items-start gap-2">
+                                <span className="font-semibold text-rose-700 shrink-0">Passagem:</span>
+                                <span><code className="bg-white px-1.5 py-0.5 rounded border border-stone-200 dark:border-border dark:bg-background dark:text-foreground">[C] [G] [E]</code> separados por espaços: introdução, interlúdio ou final</span>
                               </li>
                             </ul>
                             <p className="text-stone-500">Usa o preview em tempo real para ver como fica o resultado.</p>
                           </div>
                           <div className="border border-stone-200 rounded-lg overflow-hidden dark:border-border">
-                            <MarkdownEditor
-                              id="markdown"
-                              value={form.markdown}
-                              onChange={(val) => setForm({ ...form, markdown: val })}
-                              getMdeInstance={(instance) => (editorRef.current = instance)}
-                              options={simpleMDEOptions}
-                            />
+                            <SongEditor id="markdown" value={form.markdown} onChange={(val) => setForm({ ...form, markdown: val })} />
                           </div>
                         </div>
                         <div className="space-y-4">
@@ -547,15 +496,7 @@ export default function CreateNewMusicPage() {
                             Preview em Tempo Real
                           </Label>
                           <div className="rounded-xl border border-stone-200 bg-white overflow-auto max-h-[500px] p-4 dark:border-border dark:bg-card">
-                            {form.markdown.trim() ? (
-                              <div className="font-mono text-sm" style={{ lineHeight: '1.8' }} dangerouslySetInnerHTML={{ __html: preview }} />
-                            ) : (
-                              <div className="flex flex-col items-center justify-center py-8 text-center text-stone-400">
-                                <Music className="w-12 h-12 mb-3 opacity-40" />
-                                <p className="text-sm">O preview aparecerá aqui conforme escreves</p>
-                                <p className="text-xs mt-1">Começa a escrever no editor para ver o resultado</p>
-                              </div>
-                            )}
+                            <SongPreview source={form.markdown} />
                           </div>
                         </div>
                       </div>
@@ -657,7 +598,7 @@ export default function CreateNewMusicPage() {
                       </div>
                       <div className="space-y-2">
                         <Label htmlFor="spotify" className="text-sm font-medium text-stone-700 flex items-center gap-2">
-                          <FaSpotify className="w-4 h-4 text-stone-400" />
+                          <SpotifyIcon className="w-4 h-4 text-stone-400" />
                           Link do Spotify (opcional)
                         </Label>
                         <Input
@@ -801,6 +742,6 @@ export default function CreateNewMusicPage() {
           </div>
         </>
       )}
-    </main>
+    </div>
   );
 }

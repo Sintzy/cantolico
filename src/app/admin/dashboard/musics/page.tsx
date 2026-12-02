@@ -1,7 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
-import { useRef } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import React from 'react';
 import { useSession } from '@/hooks/useClerkSession';
 import { useRouter } from 'next/navigation';
@@ -11,32 +10,11 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Spinner, type SpinnerProps } from '@/components/ui/shadcn-io/spinner';
+import { Spinner } from '@/components/ui/shadcn-io/spinner';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { ConfirmationDialog } from '@/components/ui/confirmation-dialog';
 import { TableSkeleton } from '@/components/ui/skeleton';
-import { 
-  Music, 
-  Search, 
-  Filter, 
-  ChevronLeft, 
-  ChevronRight, 
-  Eye, 
-  Trash2, 
-  AlertCircle,
-  User,
-  Calendar,
-  FileText,
-  ExternalLink,
-  ChevronUp,
-  UserX,
-  Mail,
-  Shield,
-  Crown,
-  UserCheck,
-  Edit3,
-  RefreshCw
-} from 'lucide-react';
+import { Music, Search, Filter, Eye, Trash2, AlertCircle, User, Calendar, FileText, ExternalLink, ChevronUp, UserX, Mail, Shield, Crown, UserCheck, Edit3, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import UserAvatar from '@/components/ui/user-avatar';
 import UserHoverCard from '@/components/UserHoverCard';
@@ -377,7 +355,7 @@ export default function MusicsManagement() {
             <div className="flex-1">
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
-                <Input
+                <Input aria-label="Pesquisar músicas"
                   placeholder="Pesquisar por título ou artista..."
                   value={searchTerm}
                   onChange={(e) => handleSearch(e.target.value)}
@@ -387,7 +365,7 @@ export default function MusicsManagement() {
             </div>
             <div className="w-full md:w-48">
               <Select value={typeFilter} onValueChange={handleTypeFilter}>
-                <SelectTrigger>
+                <SelectTrigger aria-label="Filtrar por tipo">
                   <SelectValue placeholder="Filtrar por tipo" />
                 </SelectTrigger>
                 <SelectContent>

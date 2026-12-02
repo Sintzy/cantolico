@@ -5,6 +5,8 @@
  * always one slide, using columns only when the lyric density needs them.
  */
 
+import { toLyricsText } from './music';
+
 export const MASS_MOMENT_ORDER: Record<string, number> = {
   ENTRADA: 1,
   ATO_PENITENCIAL: 2,
@@ -39,30 +41,21 @@ export const MASS_MOMENT_LABELS: Record<string, string> = {
   OUTRO: 'Outro',
 };
 
-const CHORD_TOKEN = /\[(?:[A-G](?:#|b)?(?:maj|min|m|sus|dim|aug|add)?\d*(?:\/[A-G](?:#|b)?)?|N\.?C\.?)\]/gi;
-const UNFINISHED_CHORD_LINE = /^\s*\[(?:[A-G](?:#|b)?(?:maj|min|m|sus|dim|aug|add)?\d*(?:\/[A-G](?:#|b)?)?|N\.?C\.?)\s*$/gim;
 const MARKDOWN_MARKERS = /\*\*|__|~~/g;
 
 export function getMassMomentLabel(moment: string): string {
   return MASS_MOMENT_LABELS[moment] || moment.replaceAll('_', ' ').toLowerCase();
 }
 
+/** A chord left unclosed on its own line, e.g. "[C", which must not be projected. */
+const UNFINISHED_CHORD_LINE = /^[ \t]*\[[A-G][#b]?[\w/#]{0,8}[ \t]*$/gm;
+
 export function stripSongMarkup(value: string): string {
-  return value
-    .replace(/^\s*#mic#\s*\r?\n?/i, '')
-    .replace(CHORD_TOKEN, '')
-    .replace(UNFINISHED_CHORD_LINE, '')
-    .replace(MARKDOWN_MARKERS, '')
-    .replace(/\r\n?/g, '\n');
+  return toLyricsText(value.replace(/\r\n?/g, '\n').replace(UNFINISHED_CHORD_LINE, ''));
 }
 
 export function normaliseLyricLine(value: string): string {
-  return value
-    .replace(CHORD_TOKEN, '')
-    .replace(UNFINISHED_CHORD_LINE, '')
-    .replace(MARKDOWN_MARKERS, '')
-    .replace(/\s+/g, ' ')
-    .trim();
+  return value.replace(MARKDOWN_MARKERS, '').replace(/\s+/g, ' ').trim();
 }
 
 /** Word-wraps a line before pagination so no line needs a tiny font. */

@@ -8,7 +8,7 @@ import {
   formatMassTime,
   LiturgicalMoment 
 } from '@/types/mass';
-import { extractChords, transposeText } from '@/lib/chord-processor';
+import { extractChords, toLyricsText, transposeSource } from '@/lib/music';
 import { findMembershipByEmail } from '@/lib/mass-collaboration';
 
 interface RouteParams {
@@ -66,7 +66,7 @@ export const GET = async (request: NextRequest, context: RouteParams) => {
             title,
             author,
             capo,
-            SongVersion!SongVersion_songId_fkey (
+            SongVersion!Song_currentVersionId_fkey (
               sourceText,
               lyricsPlain,
               keyOriginal
@@ -134,11 +134,11 @@ export const GET = async (request: NextRequest, context: RouteParams) => {
         const song = item.Song;
         if (!song) continue;
 
-        const version = song.SongVersion?.[0];
+        const version = Array.isArray(song.SongVersion) ? song.SongVersion[0] : song.SongVersion;
         const sourceText = version?.sourceText || '';
-        const lyricsPlain = version?.lyricsPlain || '';
+        const lyricsPlain = toLyricsText(sourceText || version?.lyricsPlain || '');
         const transpose = item.transpose || 0;
-        const lyricsWithChords = transpose !== 0 ? transposeText(sourceText, transpose) : sourceText;
+        const lyricsWithChords = transposeSource(sourceText, transpose);
         const chords = extractChords(lyricsWithChords);
 
         momentData.songs.push({

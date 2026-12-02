@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useDeferredValue, useEffect, useMemo, useState, useTransition } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -10,19 +11,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { LiturgicalMoment, getInstrumentLabel, getLiturgicalMomentLabel } from '@/lib/constants';
+import { getInstrumentLabel, getLiturgicalMomentLabel } from '@/lib/constants';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import Fuse from 'fuse.js';
 import Link from 'next/link';
-import { Search, Tags, Music, ChevronLeft, ChevronRight, X, SlidersHorizontal, RefreshCw } from 'lucide-react';
+import { Search, Tags, Music, X, SlidersHorizontal, RefreshCw } from 'lucide-react';
 import StarButton from '@/components/StarButton';
 import AddToPlaylistButton from '@/components/AddToPlaylistButton';
-import { MusicListSkeleton } from '@/components/MusicListSkeleton';
-import { toast } from 'sonner';
-import { usePageState } from '@/hooks/usePageState';
-import { useBatchStars } from '@/hooks/useBatchStars';
-import { useSession } from '@/hooks/useClerkSession';
 import { trackEvent } from '@/lib/umami';
+import { scrollToTop } from '@/components/scroll';
 import {
   Pagination,
   PaginationContent,
@@ -116,256 +113,122 @@ type Song = {
   tags: string[];
   mainInstrument: string;
   starCount?: number;
-  isStarred?: boolean;
 };
 
 type SortOrder = 'title-asc' | 'title-desc' | 'created-desc' | 'created-asc' | 'stars-desc';
 
-interface MusicsPageClientProps {
-  initialSongs: Song[];
+interface Filters {
+  searchTerm: string;
+  selectedMoment: string | null;
+  tagFilter: string;
+  sortOrder: SortOrder;
+  page: number;
 }
 
-export default function MusicsPageClient({ initialSongs }: MusicsPageClientProps) {
-  // Ensure initialSongs is always an array and normalize data
-  const normalizedInitialSongs = (Array.isArray(initialSongs) ? initialSongs : []).map(song => ({
-    ...song,
-    moments: Array.isArray(song.moments) ? song.moments : [],
-    tags: Array.isArray(song.tags) ? song.tags : [],
-  }));
+/** The address is the only place filters are kept, so results can be shared and "Voltar" restores them. */
+const readFilters = (params: { get(name: string): string | null }): Filters => {
+  const moment = params.get('momento');
+  const page = Number(params.get('pagina') ?? 1);
+  return {
+    searchTerm: params.get('q') ?? '',
+    selectedMoment: moment && allMoments.includes(moment) ? moment : null,
+    tagFilter: params.get('tag') ?? '',
+    sortOrder: normalizeSortOrder(params.get('ordem')),
+    page: Number.isInteger(page) && page > 0 ? page : 1,
+  };
+};
 
-  // Estados principais
-  const [songs, setSongs] = useState<Song[]>(normalizedInitialSongs);
-  const [loading, setLoading] = useState(false);
-  const [filteredSongs, setFilteredSongs] = useState<Song[]>([]);
+const toQueryString = (filters: Filters) => {
+  const params = new URLSearchParams();
+  if (filters.searchTerm) params.set('q', filters.searchTerm);
+  if (filters.selectedMoment) params.set('momento', filters.selectedMoment);
+  if (filters.tagFilter) params.set('tag', filters.tagFilter);
+  if (filters.sortOrder !== 'title-asc') params.set('ordem', filters.sortOrder);
+  if (filters.page > 1) params.set('pagina', String(filters.page));
+  return params.toString();
+};
+
+const itemsPerPage = 12;
+
+interface MusicsPageClientProps {
+  songs: Song[];
+}
+
+export default function MusicsPageClient({ songs }: MusicsPageClientProps) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const [isRefreshing, startRefresh] = useTransition();
   const [isMobileFiltersOpen, setIsMobileFiltersOpen] = useState(false);
-  const [dataLoaded, setDataLoaded] = useState(normalizedInitialSongs.length > 0); // Já temos dados do servidor
-  const { status: sessionStatus } = useSession();
-
-  // Use page state hook para manter estado entre navegações
-  const { state, saveState, restoreScrollPosition, saveScrollPosition, isInitialized } = usePageState('musics');
-
-  const [searchTerm, setSearchTerm] = useState('');
-  const [selectedMoment, setSelectedMoment] = useState<string | null>(null);
-  const [tagFilter, setTagFilter] = useState('');
-  const [sortOrder, setSortOrder] = useState<SortOrder>('title-asc');
-  const [currentPage, setCurrentPage] = useState(1);
-  const [jumpPageInput, setJumpPageInput] = useState('');
+  const [filters, setFilters] = useState<Filters>(() => readFilters(searchParams));
+  const { searchTerm, selectedMoment, tagFilter, sortOrder } = filters;
 
   useEffect(() => {
-    trackEvent('musics_list_view', { initialCount: normalizedInitialSongs.length });
+    trackEvent('musics_list_view', { initialCount: songs.length });
   }, []);
 
-  const itemsPerPage = 12;
-  const totalPages = Math.ceil((filteredSongs || []).length / itemsPerPage);
+  // Follow back/forward and links to /musics. The live address is read because it is never behind.
+  useEffect(() => {
+    const next = readFilters(new URLSearchParams(window.location.search));
+    setFilters(current => toQueryString(current) === toQueryString(next) ? current : next);
+  }, [searchParams]);
 
-  // Função para carregar dados diretamente da API (sem cache local)
-  const loadMusicData = async () => {
-    // Evitar múltiplas cargas simultâneas apenas se já temos dados
-    if (loading && dataLoaded) {
-      return;
-    }
-
-    try {
-      setLoading(true);
-
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 15000); // 15 segundos timeout
-
-      const response = await fetch('/api/musics/getmusics', {
-        signal: controller.signal
-      });
-
-      clearTimeout(timeoutId);
-
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-
-      const data = await response.json();
-
-      if (!data || !Array.isArray(data.songs)) {
-        throw new Error('Formato de dados inválido');
-      }
-
-      setSongs(data.songs);
-      setDataLoaded(true);
-
-    } catch (error) {
-      console.error('Erro ao carregar músicas:', error);
-
-      if (error instanceof Error && error.name === 'AbortError') {
-        toast.error('Timeout: A requisição demorou muito tempo. Tente novamente.');
-      } else {
-        toast.error('Erro ao carregar as músicas. Tente novamente.');
-      }
-
-      setDataLoaded(true); // Marcar como tentado mesmo com erro para evitar loops
-    } finally {
-      setLoading(false);
-    }
+  /** Any change goes back to the first page unless a page is given. */
+  const applyFilters = (patch: Partial<Filters>) => {
+    const next = { ...filters, page: 1, ...patch };
+    setFilters(next);
+    const query = toQueryString(next);
+    window.history.replaceState(null, '', query ? `${window.location.pathname}?${query}` : window.location.pathname);
   };
 
-  // Inicializar estado dos filtros quando usePageState estiver pronto
-  useEffect(() => {
-    if (isInitialized && state) {
-      setSearchTerm(state.searchTerm || '');
-      setSelectedMoment(state.selectedMoment || null);
-      setTagFilter(state.tagFilter || '');
-      setSortOrder(normalizeSortOrder(state.sortOrder));
-      setCurrentPage(state.currentPage || 1);
-    }
-  }, [isInitialized, state]);
+  const goToPage = (page: number, source: string) => {
+    trackEvent('musics_pagination_changed', { toPage: page, source });
+    applyFilters({ page });
+    scrollToTop();
+  };
 
-  // Dados já carregados do servidor - não precisa de useEffect para carregar
+  const fuse = useMemo(
+    () => new Fuse(songs, { keys: ['title'], threshold: 0.4, ignoreLocation: true, ignoreDiacritics: true }),
+    [songs],
+  );
+  const deferredSearch = useDeferredValue(searchTerm.trim());
 
-  // Restaurar posição do scroll - apenas uma vez após carregar dados
-  useEffect(() => {
-    if (isInitialized && songs.length > 0 && state?.scrollPosition > 0) {
-      const timer = setTimeout(() => {
-        window.scrollTo({ top: state.scrollPosition, behavior: 'auto' });
-      }, 300);
-      return () => clearTimeout(timer);
-    }
-  }, [isInitialized, songs.length, state?.scrollPosition]);
+  const filteredSongs = useMemo(() => {
+    // Fuzzy + accent-insensitive title search, then exact moment and tag filters.
+    const matches = deferredSearch ? fuse.search(deferredSearch).map(result => result.item) : songs;
+    const tag = tagFilter.toLowerCase();
+    return sortSongs(
+      matches.filter(song =>
+        (!selectedMoment || song.moments.includes(selectedMoment)) &&
+        (!tag || song.tags.some(value => value.toLowerCase().includes(tag))),
+      ),
+      sortOrder,
+    );
+  }, [songs, fuse, deferredSearch, selectedMoment, tagFilter, sortOrder]);
 
-  // Salvar posição do scroll periodicamente
-  useEffect(() => {
-    if (!isInitialized) return;
-
-    let scrollTimer: NodeJS.Timeout;
-
-    const handleScroll = () => {
-      clearTimeout(scrollTimer);
-      scrollTimer = setTimeout(() => {
-        const scrollY = window.scrollY;
-        if (scrollY > 100) {
-          saveState({
-            ...state,
-            scrollPosition: scrollY,
-            searchTerm,
-            selectedMoment,
-            tagFilter,
-            sortOrder,
-            currentPage
-          });
-        }
-      }, 500); // Aumentar debounce para evitar muitas chamadas
-    };
-
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => {
-      window.removeEventListener('scroll', handleScroll);
-      clearTimeout(scrollTimer);
-    };
-  }, [isInitialized, state, searchTerm, selectedMoment, tagFilter, sortOrder, currentPage, saveState]);
-
-  useEffect(() => {
-    // First apply moment and tag filters (exact)
-    const preFiltered = songs.filter((song: Song) => {
-      const momentMatch = selectedMoment ? (song.moments || []).includes(selectedMoment) : true;
-      const tagMatch = tagFilter
-        ? (song.tags || []).some((tag: string) => tag.toLowerCase().includes(tagFilter.toLowerCase()))
-        : true;
-      return momentMatch && tagMatch;
-    });
-
-    // Then apply fuzzy + accent-insensitive title search via Fuse.js
-    let filtered: Song[];
-    if (searchTerm.trim()) {
-      const fuse = new Fuse(preFiltered, {
-        keys: ['title'],
-        threshold: 0.4,
-        includeScore: true,
-        ignoreLocation: true,
-      });
-      const results = fuse.search(searchTerm);
-      filtered = results.length
-        ? results.map(r => r.item)
-        : preFiltered; // fallback to unfiltered if Fuse returns empty
-    } else {
-      filtered = preFiltered;
-    }
-
-    filtered = sortSongs(filtered, sortOrder);
-
-    setFilteredSongs(filtered);
-    // Only reset to page 1 on initial loads. If we're restoring state (isInitialized === true)
-    // we keep the restored currentPage so the "return from song" flow works.
-    if (!isInitialized) {
-      setCurrentPage(1);
-    }
-  }, [searchTerm, selectedMoment, tagFilter, sortOrder, songs]);
-
-  // Função para navegar para música individual
-  const handleNavigateToSong = useCallback((songSlug: string) => {
-    trackEvent('musics_song_opened', { songSlug });
-    // Salvar estado atual antes de navegar
-    if (saveState) {
-      saveState({
-        scrollPosition: window.scrollY,
-        currentPage,
-        searchTerm,
-        selectedMoment,
-        tagFilter,
-        sortOrder
-      });
-      // Also write synchronously to localStorage to ensure restore works even if React state update is async
-      try {
-        const syncState = JSON.parse(localStorage.getItem('pageState_musics') || '{}');
-        const updated = { ...syncState, scrollPosition: window.scrollY, currentPage, searchTerm, selectedMoment, tagFilter, sortOrder };
-        localStorage.setItem('pageState_musics', JSON.stringify(updated));
-      } catch (err) {
-        // ignore
-      }
-    }
-
-    // Marcar que vamos navegar para uma página individual
-    sessionStorage.setItem('navigatingToSong', 'true');
-  }, [currentPage, searchTerm, selectedMoment, tagFilter, sortOrder]);
+  const totalPages = Math.ceil(filteredSongs.length / itemsPerPage);
+  const currentPage = Math.min(filters.page, Math.max(totalPages, 1));
+  const paginatedSongs = filteredSongs.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
 
   const clearFilters = () => {
     trackEvent('musics_filters_cleared');
-    setSearchTerm('');
-    setSelectedMoment(null);
-    setTagFilter('');
-    setCurrentPage(1);
+    applyFilters({ searchTerm: '', selectedMoment: null, tagFilter: '' });
     setIsMobileFiltersOpen(false);
-
-    // Salvar estado limpo
-    if (saveState) {
-      saveState({
-        searchTerm: '',
-        selectedMoment: null,
-        tagFilter: '',
-        currentPage: 1,
-        scrollPosition: 0,
-        sortOrder: 'title-asc'
-      });
-    }
   };
 
-  const renderFilterContent = () => (
+  const renderFilterContent = (idPrefix: string) => (
     <div className="space-y-4">
       {/* Momento Litúrgico */}
       <div className="space-y-2">
-        <Label className="text-sm font-medium text-stone-700">Momento Litúrgico</Label>
+        <Label htmlFor={`${idPrefix}-moment`} className="text-sm font-medium text-stone-700">Momento Litúrgico</Label>
         <Select
           onValueChange={(v) => {
             const newValue = v === 'ALL' ? null : v;
             trackEvent('musics_filter_moment_changed', { moment: newValue || 'ALL' });
-            setSelectedMoment(newValue);
-            if (saveState) {
-              saveState({
-                ...state,
-                selectedMoment: newValue,
-                currentPage: 1,
-                scrollPosition: 0
-              });
-            }
+            applyFilters({ selectedMoment: newValue });
           }}
           value={selectedMoment ?? 'ALL'}
         >
-          <SelectTrigger className="h-9">
+          <SelectTrigger id={`${idPrefix}-moment`} className="h-9">
             <SelectValue placeholder="Todos os momentos" />
           </SelectTrigger>
           <SelectContent>
@@ -381,23 +244,13 @@ export default function MusicsPageClient({ initialSongs }: MusicsPageClientProps
 
       {/* Tags */}
       <div className="space-y-2">
-        <Label className="text-sm font-medium text-stone-700">Tags</Label>
+        <Label htmlFor={`${idPrefix}-tag`} className="text-sm font-medium text-stone-700">Tags</Label>
         <div className="relative">
           <Tags className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-stone-400" />
           <Input
+            id={`${idPrefix}-tag`}
             value={tagFilter}
-            onChange={(e) => {
-              const newValue = e.target.value;
-              setTagFilter(newValue);
-              if (saveState) {
-                saveState({
-                  ...state,
-                  tagFilter: newValue,
-                  currentPage: 1,
-                  scrollPosition: 0
-                });
-              }
-            }}
+            onChange={(e) => applyFilters({ tagFilter: e.target.value })}
             placeholder="Ex: amor, paz..."
             className="pl-10 h-9"
           />
@@ -406,25 +259,16 @@ export default function MusicsPageClient({ initialSongs }: MusicsPageClientProps
 
       {/* Ordenação */}
       <div className="space-y-2">
-        <Label className="text-sm font-medium text-stone-700">Ordenação</Label>
+        <Label htmlFor={`${idPrefix}-sort`} className="text-sm font-medium text-stone-700">Ordenação</Label>
         <Select
           onValueChange={(v) => {
             const newValue = normalizeSortOrder(v);
             trackEvent('musics_sort_changed', { value: newValue });
-            setSortOrder(newValue);
-            setCurrentPage(1);
-            if (saveState) {
-              saveState({
-                ...state,
-                sortOrder: newValue,
-                currentPage: 1,
-                scrollPosition: 0
-              });
-            }
+            applyFilters({ sortOrder: newValue });
           }}
           value={sortOrder}
         >
-          <SelectTrigger className="h-9">
+          <SelectTrigger id={`${idPrefix}-sort`} className="h-9">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -439,7 +283,7 @@ export default function MusicsPageClient({ initialSongs }: MusicsPageClientProps
 
       {/* Clear Filters */}
       {(searchTerm || selectedMoment || tagFilter) && (
-        <button onClick={clearFilters} className="w-full flex items-center justify-center gap-2 h-9 rounded-lg border border-stone-200 text-sm text-stone-600 hover:bg-stone-50 transition-colors">
+        <button type="button" onClick={clearFilters} className="w-full flex items-center justify-center gap-2 h-9 rounded-lg border border-stone-200 text-sm text-stone-600 hover:bg-stone-50 transition-colors">
           <X className="h-4 w-4" />
           Limpar filtros
         </button>
@@ -448,32 +292,19 @@ export default function MusicsPageClient({ initialSongs }: MusicsPageClientProps
       {/* Results Count */}
       <div className="pt-3 border-t border-stone-100 text-center">
         <p className="text-sm text-stone-500">
-          {loading ? (
-            <><span className="sr-only">A carregar...</span><span aria-hidden data-nosnippet>A carregar...</span></>
-          ) : (
-            <>
-              <span className="font-medium text-stone-900">{filteredSongs.length}</span>
-              {' '}cânticos
-            </>
-          )}
+          <span className="font-medium text-stone-900">{filteredSongs.length}</span>
+          {' '}cânticos
         </p>
       </div>
     </div>
   );
 
-  const paginatedSongs = (filteredSongs || []).slice(
-    (currentPage - 1) * itemsPerPage,
-    currentPage * itemsPerPage
-  );
-  const paginatedSongIds = paginatedSongs.map((song) => song.id);
-  const { starsData } = useBatchStars(sessionStatus === 'authenticated' ? paginatedSongIds : []);
-
   return (
-    <main className="flex-1 bg-white">
+    <div className="flex-1 bg-white">
       {/* Page header */}
       <div className="border-b border-stone-100 bg-white pt-20 pb-8">
         <div className="mx-auto max-w-screen-xl px-5">
-          <div className="flex items-center gap-2 text-xs font-medium tracking-widest text-stone-400 uppercase mb-3">
+          <div className="flex items-center gap-2 text-xs font-medium tracking-widest text-stone-500 uppercase mb-3">
             <span className="text-rose-700">✝</span>
             <span>Cânticos Católicos</span>
           </div>
@@ -482,16 +313,16 @@ export default function MusicsPageClient({ initialSongs }: MusicsPageClientProps
           {/* Refresh Button */}
           <div className="mt-4">
             <button
+              type="button"
               onClick={() => {
                 trackEvent('musics_list_refresh_clicked');
-                loadMusicData();
-                toast.success('Dados atualizados!');
+                startRefresh(() => router.refresh());
               }}
-              disabled={loading}
-              className="inline-flex items-center gap-2 rounded-lg border border-stone-200 px-3 py-1.5 text-sm text-stone-600 hover:bg-stone-50 transition-colors disabled:opacity-50"
+              disabled={isRefreshing}
+              className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-stone-200 px-3 py-1.5 text-sm text-stone-600 hover:bg-stone-50 transition-colors disabled:opacity-50"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-              {loading ? 'Atualizando...' : 'Atualizar'}
+              <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
+              {isRefreshing ? 'A atualizar...' : 'Atualizar'}
             </button>
           </div>
         </div>
@@ -504,19 +335,10 @@ export default function MusicsPageClient({ initialSongs }: MusicsPageClientProps
           <div className="relative">
             <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-stone-400" />
             <Input
+              type="search"
+              aria-label="Pesquisar cântico"
               value={searchTerm}
-              onChange={(e) => {
-                const newValue = e.target.value;
-                setSearchTerm(newValue);
-                if (saveState) {
-                  saveState({
-                    ...state,
-                    searchTerm: newValue,
-                    currentPage: 1,
-                    scrollPosition: 0
-                  });
-                }
-              }}
+              onChange={(e) => applyFilters({ searchTerm: e.target.value })}
               placeholder="Pesquisar cântico..."
               className="pl-10 h-10 w-full"
             />
@@ -528,7 +350,7 @@ export default function MusicsPageClient({ initialSongs }: MusicsPageClientProps
           <Dialog open={isMobileFiltersOpen} onOpenChange={setIsMobileFiltersOpen}>
             <DialogTrigger asChild>
               <button
-                onClick={() => setIsMobileFiltersOpen(true)}
+                type="button"
                 className="w-full flex items-center justify-start gap-2 h-9 rounded-lg border border-stone-200 px-3 text-sm text-stone-700 hover:bg-stone-50 transition-colors"
               >
                 <SlidersHorizontal className="h-4 w-4 text-stone-400" />
@@ -540,7 +362,7 @@ export default function MusicsPageClient({ initialSongs }: MusicsPageClientProps
                 )}
               </button>
             </DialogTrigger>
-            <DialogContent className="w-full max-w-sm mx-auto">
+            <DialogContent className="w-full max-w-sm mx-auto" aria-describedby={undefined}>
               <DialogHeader>
                 <DialogTitle className="flex items-center gap-2">
                   <SlidersHorizontal className="h-4 w-4" />
@@ -548,7 +370,7 @@ export default function MusicsPageClient({ initialSongs }: MusicsPageClientProps
                 </DialogTitle>
               </DialogHeader>
               <div className="mt-6">
-                {renderFilterContent()}
+                {renderFilterContent('mobile')}
               </div>
             </DialogContent>
           </Dialog>
@@ -562,19 +384,10 @@ export default function MusicsPageClient({ initialSongs }: MusicsPageClientProps
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-stone-400" />
                 <Input
+                  type="search"
+                  aria-label="Pesquisar cântico"
                   value={searchTerm}
-                  onChange={(e) => {
-                    const newValue = e.target.value;
-                    setSearchTerm(newValue);
-                    if (saveState) {
-                      saveState({
-                        ...state,
-                        searchTerm: newValue,
-                        currentPage: 1,
-                        scrollPosition: 0
-                      });
-                    }
-                  }}
+                  onChange={(e) => applyFilters({ searchTerm: e.target.value })}
                   placeholder="Pesquisar cântico..."
                   className="pl-10 h-10 w-full"
                 />
@@ -586,7 +399,7 @@ export default function MusicsPageClient({ initialSongs }: MusicsPageClientProps
                   <span className="text-sm font-medium text-stone-700">Filtros</span>
                 </div>
                 <div className="p-4 space-y-4">
-                  {renderFilterContent()}
+                  {renderFilterContent('desktop')}
                 </div>
               </div>
             </div>
@@ -594,15 +407,21 @@ export default function MusicsPageClient({ initialSongs }: MusicsPageClientProps
 
           {/* Content */}
           <div className="flex-1 min-w-0">
-            {loading ? (
-              <MusicListSkeleton />
-            ) : paginatedSongs.length === 0 ? (
+            <p className="sr-only" aria-live="polite">
+              {filteredSongs.length === 0 ? 'Nenhum cântico encontrado' : `${filteredSongs.length} cânticos encontrados`}
+            </p>
+            {paginatedSongs.length === 0 ? (
               <div className="text-center py-16 rounded-xl border border-stone-200 bg-white">
                 <div className="w-12 h-12 bg-stone-100 rounded-full flex items-center justify-center mx-auto mb-4">
                   <Music className="h-6 w-6 text-stone-400" />
                 </div>
                 <p className="text-stone-900 font-medium text-lg mb-1">Nenhum cântico encontrado</p>
                 <p className="text-stone-500 text-sm">Tenta ajustar os filtros ou procurar por outros termos.</p>
+                {(searchTerm || selectedMoment || tagFilter) && (
+                  <button type="button" onClick={clearFilters} className="mt-4 inline-flex min-h-11 items-center rounded-lg border border-stone-200 px-4 text-sm text-stone-700 hover:bg-stone-50">
+                    Limpar filtros
+                  </button>
+                )}
               </div>
             ) : (
               <>
@@ -626,26 +445,21 @@ export default function MusicsPageClient({ initialSongs }: MusicsPageClientProps
                           {/* Header */}
                           <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between mb-3 gap-2">
                             <div className="flex-1 min-w-0">
-                              <h3 className="text-base sm:text-lg font-semibold text-stone-900 group-hover:text-rose-700 transition-colors leading-tight">
+                              <h2 className="text-base sm:text-lg font-semibold text-stone-900 group-hover:text-rose-700 transition-colors leading-tight">
                                 <Link
                                   href={`/musics/${song.slug || song.id}`}
                                   className="hover:underline"
-                                  onClick={() => handleNavigateToSong(song.slug || song.id)}
+                                  onClick={() => trackEvent('musics_song_opened', { songSlug: song.slug || song.id })}
                                 >
                                   {song.title}
                                 </Link>
-                              </h3>
+                              </h2>
                               <p className="text-xs text-stone-500 mt-1">{getInstrumentLabel(song.mainInstrument)}</p>
                             </div>
 
                             {/* Actions */}
                             <div className="flex items-center gap-1.5 sm:gap-2 sm:ml-4">
-                              <StarButton
-                                songId={song.id}
-                                size="sm"
-                                initialStarCount={starsData.get(song.id)?.starCount ?? song.starCount ?? 0}
-                                initialIsStarred={sessionStatus === 'authenticated' ? starsData.get(song.id)?.isStarred ?? false : false}
-                              />
+                              <StarButton songId={song.id} size="sm" initialStarCount={song.starCount} />
                               <AddToPlaylistButton songId={song.id} size="sm" />
                             </div>
                           </div>
@@ -722,12 +536,7 @@ export default function MusicsPageClient({ initialSongs }: MusicsPageClientProps
                             <PaginationItem>
                               <PaginationPrevious
                                 onClick={() => {
-                                  if (currentPage === 1) return; // guard: do nothing when already at first page
-                                  const newPage = Math.max(currentPage - 1, 1);
-                                  trackEvent('musics_pagination_changed', { toPage: newPage, source: 'previous' });
-                                  setCurrentPage(newPage);
-                                  if (saveState) saveState({ ...state, currentPage: newPage, scrollPosition: 0 });
-                                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                                  if (currentPage > 1) goToPage(currentPage - 1, 'previous');
                                 }}
                                 aria-disabled={currentPage === 1}
                               />
@@ -754,12 +563,7 @@ export default function MusicsPageClient({ initialSongs }: MusicsPageClientProps
                                   return (
                                     <PaginationItem key={`ellipsis-${idx}`}>
                                       <PaginationEllipsis
-                                        onClick={() => {
-                                          trackEvent('musics_pagination_changed', { toPage: target, source: isLeft ? 'ellipsis_left' : 'ellipsis_right' });
-                                          setCurrentPage(target);
-                                          if (saveState) saveState({ ...state, currentPage: target, scrollPosition: 0 });
-                                          window.scrollTo({ top: 0, behavior: 'smooth' });
-                                        }}
+                                        onClick={() => goToPage(target, isLeft ? 'ellipsis_left' : 'ellipsis_right')}
                                       />
                                     </PaginationItem>
                                   );
@@ -771,12 +575,7 @@ export default function MusicsPageClient({ initialSongs }: MusicsPageClientProps
                                     <PaginationItem key={`page-${p}`}>
                                       <PaginationLink
                                         isActive={isActive}
-                                        onClick={() => {
-                                          trackEvent('musics_pagination_changed', { toPage: pageNum, source: 'page_number' });
-                                          setCurrentPage(pageNum);
-                                          if (saveState) saveState({ ...state, currentPage: pageNum, scrollPosition: 0 });
-                                          window.scrollTo({ top: 0, behavior: 'smooth' });
-                                        }}
+                                        onClick={() => goToPage(pageNum, 'page_number')}
                                       >
                                         {pageNum}
                                       </PaginationLink>
@@ -790,12 +589,7 @@ export default function MusicsPageClient({ initialSongs }: MusicsPageClientProps
                             <PaginationItem>
                               <PaginationNext
                                 onClick={() => {
-                                  if (currentPage === totalPages) return; // guard: do nothing when already at last page
-                                  const newPage = Math.min(currentPage + 1, totalPages);
-                                  trackEvent('musics_pagination_changed', { toPage: newPage, source: 'next' });
-                                  setCurrentPage(newPage);
-                                  if (saveState) saveState({ ...state, currentPage: newPage, scrollPosition: 0 });
-                                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                                  if (currentPage < totalPages) goToPage(currentPage + 1, 'next');
                                 }}
                                 aria-disabled={currentPage === totalPages}
                               />
@@ -815,6 +609,6 @@ export default function MusicsPageClient({ initialSongs }: MusicsPageClientProps
           </div>
         </div>
       </div>
-    </main>
+    </div>
   );
 }

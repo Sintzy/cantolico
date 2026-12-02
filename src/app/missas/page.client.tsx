@@ -5,6 +5,7 @@ import { useSession } from '@/hooks/useClerkSession';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { toast } from 'sonner';
+import { confirmAction } from '@/components/ui/confirm';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -81,7 +82,12 @@ export default function MassesPageClient({ initialMasses }: MassesClientProps) {
   };
 
   const handleDelete = async (massId: string) => {
-    if (!confirm('Tens a certeza que queres apagar esta missa? Esta ação não pode ser desfeita.')) {
+    if (!(await confirmAction({
+      title: 'Apagar missa?',
+      description: 'Tens a certeza que queres apagar esta missa? Esta ação não pode ser desfeita.',
+      confirmText: 'Apagar',
+      destructive: true,
+    }))) {
       return;
     }
 
@@ -162,7 +168,7 @@ export default function MassesPageClient({ initialMasses }: MassesClientProps) {
       <div className="space-y-2">
         <Label className="text-stone-700 text-sm font-medium">Visibilidade</Label>
         <Select value={filterVisibility} onValueChange={setFilterVisibility}>
-          <SelectTrigger className="h-9">
+          <SelectTrigger aria-label="Visibilidade" className="h-9">
             <SelectValue placeholder="Todas" />
           </SelectTrigger>
           <SelectContent>
@@ -242,8 +248,8 @@ export default function MassesPageClient({ initialMasses }: MassesClientProps) {
               <div className="flex items-center gap-1.5 sm:gap-2 sm:ml-4">
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
-                      <MoreVertical className="h-4 w-4" />
+                    <Button variant="ghost" size="sm" className="h-9 w-9 p-0" aria-label={`Opções da missa ${mass.name}`}>
+                      <MoreVertical className="h-4 w-4" aria-hidden="true" />
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
@@ -301,7 +307,7 @@ export default function MassesPageClient({ initialMasses }: MassesClientProps) {
                     <Calendar className="w-3.5 h-3.5" />
                     <span>{formatMassDate(mass.date)}</span>
                     {formatMassTime(mass.date) && (
-                      <span className="text-stone-500/60">• {formatMassTime(mass.date)}</span>
+                      <span className="text-stone-500">• {formatMassTime(mass.date)}</span>
                     )}
                   </div>
                 )}
@@ -327,7 +333,7 @@ export default function MassesPageClient({ initialMasses }: MassesClientProps) {
           <div className="flex items-center gap-3 mb-3">
             <span className="text-rose-700 text-sm">✝</span>
             <span className="h-px w-6 bg-stone-300" />
-            <span className="text-xs font-medium tracking-[0.18em] text-stone-400 uppercase">Organização Litúrgica</span>
+            <span className="text-xs font-medium tracking-[0.18em] text-stone-500 uppercase">Organização Litúrgica</span>
           </div>
           <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
             <div>
@@ -357,8 +363,9 @@ export default function MassesPageClient({ initialMasses }: MassesClientProps) {
             <Input
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
+              aria-label="Pesquisar missa"
               placeholder="Pesquisar missa..."
-              className="pl-10 h-10 w-full border-stone-200 bg-white rounded-lg text-stone-900 placeholder:text-stone-400"
+              className="pl-10 h-10 w-full border-stone-200 bg-white rounded-lg text-stone-900 placeholder:text-stone-500"
             />
           </div>
         </div>
@@ -399,8 +406,9 @@ export default function MassesPageClient({ initialMasses }: MassesClientProps) {
                 <Input
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="Pesquisar missa..."
-                  className="pl-10 h-10 w-full border-stone-200 bg-white rounded-lg text-stone-900 placeholder:text-stone-400"
+                  aria-label="Pesquisar missa"
+              placeholder="Pesquisar missa..."
+                  className="pl-10 h-10 w-full border-stone-200 bg-white rounded-lg text-stone-900 placeholder:text-stone-500"
                 />
               </div>
 
@@ -408,7 +416,7 @@ export default function MassesPageClient({ initialMasses }: MassesClientProps) {
               <div className="rounded-xl border border-stone-200 overflow-hidden">
                 <div className="px-4 py-3 border-b border-stone-100 bg-stone-50/50">
                   <p className="text-sm font-semibold text-stone-900 flex items-center gap-2">
-                    <SlidersHorizontal className="h-3.5 w-3.5 text-stone-400" />Filtros
+                    <SlidersHorizontal className="h-3.5 w-3.5 text-stone-500" />Filtros
                   </p>
                 </div>
                 <div className="px-4 py-4 space-y-4">

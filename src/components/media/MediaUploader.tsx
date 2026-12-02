@@ -121,7 +121,7 @@ export function MediaUploader({ onChange, onlyPdf = false, maxPdfs = 20, maxAudi
         <p className="text-sm font-medium text-stone-700">
           {active ? 'Solte aqui' : `Arraste ${isPdf ? 'PDFs' : 'áudios'} ou clique`}
         </p>
-        <p className="text-xs text-stone-400 mt-1">
+        <p className="text-xs text-stone-500 mt-1">
           {isPdf ? 'PDF • máx 50MB' : 'MP3/WAV/OGG • máx 20MB'}
         </p>
       </div>
@@ -150,18 +150,18 @@ export function MediaUploader({ onChange, onlyPdf = false, maxPdfs = 20, maxAudi
                   <div className="p-2 rounded-lg bg-red-50 shrink-0"><FileText className="w-4 h-4 text-red-600" /></div>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium text-stone-900 truncate">{f.fileName}</p>
-                    <p className="text-xs text-stone-400">{formatFileSize(f.fileSize || 0)}</p>
+                    <p className="text-xs text-stone-500">{formatFileSize(f.fileSize || 0)}</p>
                   </div>
-                  <Button size="icon" variant="ghost" onClick={() => togglePrincipal(globalIdx)} className={`h-8 w-8 ${f.isMainPdf ? 'text-rose-700' : 'text-stone-400'}`} title={f.isMainPdf ? 'Principal' : 'Marcar como principal'}>
+                  <Button aria-label="Marcar como principal" size="icon" variant="ghost" onClick={() => togglePrincipal(globalIdx)} className={`h-8 w-8 ${f.isMainPdf ? 'text-rose-700' : 'text-stone-500'}`} title={f.isMainPdf ? 'Principal' : 'Marcar como principal'}>
                     <Star className={`w-4 h-4 ${f.isMainPdf ? 'fill-current' : ''}`} />
                   </Button>
-                  <Button size="icon" variant="ghost" onClick={() => remove(globalIdx)} className="h-8 w-8 text-stone-400 hover:text-red-600">
+                  <Button aria-label="Remover ficheiro" size="icon" variant="ghost" onClick={() => remove(globalIdx)} className="h-8 w-8 text-stone-500 hover:text-red-600">
                     <Trash2 className="w-4 h-4" />
                   </Button>
                 </div>
                 <div className="space-y-1">
                   <Label className="text-xs text-stone-500">Descrição <span className="text-red-500">*</span></Label>
-                  <Input
+                  <Input aria-label="Descrição do ficheiro"
                     value={f.description}
                     onChange={e => updateDesc(globalIdx, e.target.value)}
                     placeholder="Ex: Versão coral, arranjo simplificado..."
@@ -195,15 +195,15 @@ export function MediaUploader({ onChange, onlyPdf = false, maxPdfs = 20, maxAudi
                     <div className="p-2 rounded-lg bg-blue-50 shrink-0"><Music className="w-4 h-4 text-blue-600" /></div>
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium text-stone-900 truncate">{f.fileName}</p>
-                      <p className="text-xs text-stone-400">{formatFileSize(f.fileSize || 0)}</p>
+                      <p className="text-xs text-stone-500">{formatFileSize(f.fileSize || 0)}</p>
                     </div>
-                    <Button size="icon" variant="ghost" onClick={() => remove(globalIdx)} className="h-8 w-8 text-stone-400 hover:text-red-600">
+                    <Button aria-label="Remover ficheiro" size="icon" variant="ghost" onClick={() => remove(globalIdx)} className="h-8 w-8 text-stone-500 hover:text-red-600">
                       <Trash2 className="w-4 h-4" />
                     </Button>
                   </div>
                   <div className="space-y-1">
                     <Label className="text-xs text-stone-500">Descrição <span className="text-red-500">*</span></Label>
-                    <Input
+                    <Input aria-label="Descrição do ficheiro"
                       value={f.description}
                       onChange={e => updateDesc(globalIdx, e.target.value)}
                       placeholder="Ex: Versão instrumental, demo..."

@@ -32,7 +32,7 @@ export const GET = withAdminProtection<any>(async () => {
     .order('createdAt', { ascending: false });
 
   if (error) {
-    console.error('[ADMIN_PARTNER_API_KEYS_LIST]', error);
+    console.error('[ADMIN_PARTNER_API_KEYS_LIST]', { code: error?.code });
     return NextResponse.json({ error: 'Não foi possível carregar as credenciais da API.' }, { status: 500 });
   }
 
@@ -74,7 +74,7 @@ export const POST = withAdminProtection<any>(async (request: NextRequest, sessio
     .single();
 
   if (error || !data) {
-    console.error('[ADMIN_PARTNER_API_KEYS_CREATE]', error);
+    console.error('[ADMIN_PARTNER_API_KEYS_CREATE]', { code: error?.code });
     return NextResponse.json({ error: 'Não foi possível criar a credencial.' }, { status: 500 });
   }
 

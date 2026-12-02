@@ -1,62 +1,18 @@
 import { Metadata } from "next";
-import { cache } from "react";
-import { adminSupabase } from "@/lib/supabase-admin";
-import { buildMetadata, absoluteUrl } from "@/lib/seo";
+import { getPublicSong } from "@/lib/data/songs";
+import { toLyricsText } from "@/lib/music";
+import { buildMetadata, absoluteUrl, serializeJsonLd } from "@/lib/seo";
 import { getLiturgicalMomentLabel } from "@/lib/constants";
-import { isLikelySongId, normalizeSongIdentifier } from "@/lib/song-identifier";
 
 interface MusicLayoutProps {
   children: React.ReactNode;
   params: Promise<{ id: string }>;
 }
 
-const getSongForLayout = cache(async (id: string) => {
-  const songSelect = `
-    id,
-    title,
-    slug,
-    tags,
-    moments,
-    author,
-    createdAt,
-    SongVersion!Song_currentVersionId_fkey (
-      sourceText
-    )
-  `;
-  const songIdOrSlug = normalizeSongIdentifier(id);
+/** Missing songs and lookup failures both fall back to generic metadata. */
+const getSongForLayout = (id: string) => getPublicSong(id).catch(() => null);
 
-  if (isLikelySongId(songIdOrSlug)) {
-    const { data: songs } = await adminSupabase
-      .from('Song')
-      .select(songSelect)
-      .eq('id', songIdOrSlug)
-      .limit(1);
-
-    if (songs?.[0]) return songs[0];
-  }
-
-  const { data: songs } = await adminSupabase
-    .from('Song')
-    .select(songSelect)
-    .eq('slug', songIdOrSlug)
-    .limit(1);
-
-  return songs?.[0] || null;
-});
-
-function stripChordsForSeo(text?: string | null) {
-  if (!text) return "";
-
-  return text
-    .replace(/^#mic#\s*/i, "")
-    .split(/\r?\n/)
-    .map(line => line.trim())
-    .filter(line => line && !/^(?:\s*\[?[A-G][#b]?[^\]\s]*\]?\s*)+$/.test(line))
-    .join(" ")
-    .replace(/\[[^\]]+\]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
+const seoText = (source?: string | null) => toLyricsText(source ?? '').replace(/\s+/g, ' ').trim();
 
 function truncateDescription(text: string, maxLength = 155) {
   if (text.length <= maxLength) return text;
@@ -83,11 +39,11 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
     const moments = Array.isArray(song.moments) ? song.moments : [];
     const momentLabels = moments.map(m => getLiturgicalMomentLabel(m)).filter(Boolean);
-    const songVersion = song.SongVersion as { sourceText?: string | null } | { sourceText?: string | null }[] | null;
+    const songVersion = song.currentVersion as { sourceText?: string | null } | { sourceText?: string | null }[] | null;
     const sourceText = Array.isArray(songVersion)
       ? songVersion[0]?.sourceText
       : songVersion?.sourceText;
-    const lyricExcerpt = truncateDescription(stripChordsForSeo(sourceText), 120);
+    const lyricExcerpt = truncateDescription(seoText(sourceText), 120);
 
     const descParts = [`${song.title} com letra e acordes`];
     if (song.author) descParts.push(`por ${song.author}`);
@@ -117,7 +73,7 @@ export default async function MusicLayout({ children, params }: MusicLayoutProps
   const song = await getSongForLayout(id);
 
   const jsonLd = song?.slug
-    ? JSON.stringify({
+    ? serializeJsonLd({
         "@context": "https://schema.org",
         "@type": "MusicComposition",
         name: song.title,

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
 
 import { getClerkSession } from '@/lib/api-middleware';
+import { ilikeAnyFilter, parsePagination } from '@/lib/postgrest';
 // ================================================
 // API PRINCIPAL DE LOGS - GET (Listar logs)
 // ================================================
@@ -18,9 +19,8 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     
     // Parâmetros de query
-    const page = parseInt(searchParams.get('page') || '1', 10);
-    const limit = parseInt(searchParams.get('limit') || '50', 10);
-    const search = searchParams.get('search') || '';
+    const { page, limit, offset } = parsePagination(searchParams.get('page'), searchParams.get('limit'), { defaultLimit: 50, maxLimit: 1000 });
+    const search = (searchParams.get('search') || '').slice(0, 100);
     const level = searchParams.get('level') || '';
     const category = searchParams.get('category') || '';
     const userId = searchParams.get('userId') || '';
@@ -28,8 +28,7 @@ export async function GET(req: NextRequest) {
     const endDate = searchParams.get('endDate') || '';
     const ip = searchParams.get('ip') || '';
     const correlationId = searchParams.get('correlationId') || '';
-    
-    const offset = (page - 1) * limit;
+
 
     // Construir query
     let query = supabase
@@ -40,7 +39,7 @@ export async function GET(req: NextRequest) {
 
     // Aplicar filtros
     if (search) {
-      query = query.or(`message.ilike.%${search}%,user_email.ilike.%${search}%,url.ilike.%${search}%`);
+      query = query.or(ilikeAnyFilter(['message', 'user_email', 'url'], search));
     }
 
     if (level && level !== 'all') {
@@ -74,7 +73,7 @@ export async function GET(req: NextRequest) {
     const { data: logs, error, count } = await query;
 
     if (error) {
-      console.error('Erro ao buscar logs:', error);
+      console.error('Erro ao buscar logs:', { code: error.code });
       return NextResponse.json({ error: 'Erro ao buscar logs' }, { status: 500 });
     }
 
@@ -99,87 +98,6 @@ export async function GET(req: NextRequest) {
 }
 
 // ================================================
-// POST - Criar novo log (sistema)
-// ================================================
-
-export async function POST(req: NextRequest) {
-  try {
-    const session = await getClerkSession();
-    const logData = await req.json();
-
-    // Validações básicas
-    if (!logData.level || !logData.category || !logData.message) {
-      return NextResponse.json(
-        { error: 'level, category e message são obrigatórios' },
-        { status: 400 }
-      );
-    }
-
-    // Obter informações do request
-    const forwarded = req.headers.get('x-forwarded-for');
-    const realIp = req.headers.get('x-real-ip');
-    const clientIp = forwarded?.split(',')[0] || realIp || 'unknown';
-    const userAgent = req.headers.get('user-agent') || '';
-
-    // Preparar dados completos do log
-    const completeLogData = {
-      level: logData.level,
-      category: logData.category,
-      status: logData.status || 'SUCCESS',
-      message: logData.message,
-      details: logData.details || {},
-      stack_trace: logData.stackTrace || null,
-      
-      // Informações do utilizador
-      user_id: session?.user?.id || logData.userId || null,
-      user_email: session?.user?.email || logData.userEmail || null,
-      user_role: session?.user?.role || logData.userRole || null,
-      
-      // Informações da requisição
-      session_id: logData.sessionId || null,
-      ip_address: clientIp,
-      user_agent: userAgent,
-      url: logData.url || null,
-      method: logData.method || null,
-      status_code: logData.statusCode || null,
-      response_time_ms: logData.responseTimeMs || null,
-      
-      // Informações técnicas
-      server_instance: logData.serverInstance || 'cantolico-main',
-      environment: logData.environment || process.env.NODE_ENV || 'production',
-      version: logData.version || process.env.APP_VERSION || '1.0.0',
-      
-      // Metadados
-      tags: logData.tags || [],
-      correlation_id: logData.correlationId || null,
-      parent_log_id: logData.parentLogId || null
-    };
-
-    // Inserir log
-    const { data, error } = await supabase
-      .from('logs')
-      .insert([completeLogData])
-      .select()
-      .single();
-
-    if (error) {
-      console.error('Erro ao inserir log:', error);
-      return NextResponse.json({ error: 'Erro ao criar log' }, { status: 500 });
-    }
-
-    return NextResponse.json({
-      success: true,
-      logId: data.id,
-      message: 'Log criado com sucesso'
-    });
-
-  } catch (error) {
-    console.error('Erro ao criar log:', error);
-    return NextResponse.json({ error: 'Erro interno do servidor' }, { status: 500 });
-  }
-}
-
-// ================================================
 // DELETE - Apagar logs antigos (apenas admins)
 // ================================================
 
@@ -197,7 +115,7 @@ export async function DELETE(req: NextRequest) {
     const level = searchParams.get('level'); // Nível específico
     const dryRun = searchParams.get('dryRun') === 'true'; // Apenas contar
 
-    if (!olderThan) {
+    if (!olderThan || Number.isNaN(Date.parse(olderThan))) {
       return NextResponse.json(
         { error: 'Parâmetro olderThan é obrigatório' },
         { status: 400 }

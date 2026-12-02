@@ -1,63 +1,52 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireReviewer } from '@/lib/admin-auth';
 import { adminSupabase } from '@/lib/supabase-admin';
+import { parseUserId } from '@/lib/auth/admins';
+import { errorResponse } from '@/lib/auth/http';
+import { hasRole } from '@/lib/auth/roles';
 
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { error: authError } = await requireReviewer();
+    const { error: authError, session } = await requireReviewer();
     if (authError) return authError;
 
-    const { id: userId } = await params;
+    const userId = parseUserId((await params).id);
+    const isAdmin = hasRole(session!.user.role, 'ADMIN');
 
-    // Get moderation history for user
     const { data: history, error } = await adminSupabase
       .from('ModerationHistory')
-      .select(`
-        id,
-        status,
-        type,
-        reason,
-        moderatorNote,
-        moderatedAt,
-        expiresAt,
-        ipAddress,
-        moderatedById
-      `)
+      .select('id, status, type, reason, moderatorNote, moderatedAt, expiresAt, ipAddress, moderatedById')
       .eq('userId', userId)
-      .order('moderatedAt', { ascending: false });
+      .order('moderatedAt', { ascending: false })
+      .limit(200);
 
-    if (error) {
-      console.error('Error fetching moderation history:', error);
-      return NextResponse.json({ error: 'Erro ao carregar histórico' }, { status: 500 });
-    }
+    if (error) throw new Error(`History lookup failed: ${error.message}`);
 
-    // Bulk fetch moderator names to avoid N+1
     const moderatorIds = Array.from(new Set(
-      (history || []).map((h: any) => h.moderatedById).filter(Boolean)
+      (history || []).map((item: any) => item.moderatedById).filter(Boolean)
     ));
-    
-    const { data: moderators } = await adminSupabase
-      .from('User')
-      .select('id, name, email')
-      .in('id', moderatorIds);
 
-    const moderatorMap = new Map(moderators?.map((m: any) => [m.id, m]) || []);
+    const { data: moderators } = moderatorIds.length
+      ? await adminSupabase.from('User').select('id, name, email').in('id', moderatorIds)
+      : { data: [] as any[] };
 
-    // Enrich history with moderator info
-    const historyWithModerators = (history || []).map((item: any) => ({
-      ...item,
-      moderatedBy: item.moderatedById ? moderatorMap.get(item.moderatedById) || null : null
-    }));
+    const moderatorMap = new Map((moderators || []).map((moderator: any) => [moderator.id, moderator]));
 
     return NextResponse.json({
-      history: historyWithModerators
+      history: (history || []).map((item: any) => {
+        const moderator = item.moderatedById ? moderatorMap.get(item.moderatedById) : null;
+        return {
+          ...item,
+          // IP addresses and moderator emails are for administrators only.
+          ipAddress: isAdmin ? item.ipAddress : null,
+          moderatedBy: moderator ? { ...moderator, email: isAdmin ? moderator.email : null } : null,
+        };
+      }),
     });
-
   } catch (error) {
-    console.error('Error fetching moderation history:', error);
-    return NextResponse.json({ error: 'Erro interno do servidor' }, { status: 500 });
+    return errorResponse(error, 'MODERATION_HISTORY', 'Erro ao carregar histórico');
   }
 }

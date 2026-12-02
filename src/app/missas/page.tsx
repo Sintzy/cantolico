@@ -29,7 +29,6 @@ const MASS_SELECT = `
   User!Mass_userId_fkey (
     id,
     name,
-    email,
     image
   ),
   MassItem (
@@ -46,15 +45,17 @@ async function getMasses(userId: number, userEmail: string) {
     .order('date', { ascending: false, nullsFirst: false });
 
   if (error) {
-    console.error('Error fetching masses:', error);
-    return [];
+    throw new Error(`Masses lookup failed: ${error.message}`);
   }
 
   // Masses where the user is an accepted collaborator
-  const { data: memberships } = await supabase
+  const { data: memberships, error: membershipError } = await supabase
     .from('MassMember')
     .select('massId, userEmail, status')
     .ilike('userEmail', escapeLikePattern(userEmail));
+  if (membershipError) {
+    throw new Error(`Mass memberships lookup failed: ${membershipError.message}`);
+  }
 
   const collaboratedIds = (memberships || [])
     .filter(membership => findMembershipByEmail([membership], userEmail)?.status === 'ACCEPTED')
@@ -63,11 +64,14 @@ async function getMasses(userId: number, userEmail: string) {
 
   let collaboratedMasses: typeof ownedMasses = [];
   if (collaboratedIds.length > 0) {
-    const { data } = await supabase
+    const { data, error: collaboratedError } = await supabase
       .from('Mass')
       .select(MASS_SELECT)
       .in('id', collaboratedIds)
       .order('date', { ascending: false, nullsFirst: false });
+    if (collaboratedError) {
+      throw new Error(`Collaborative masses lookup failed: ${collaboratedError.message}`);
+    }
     collaboratedMasses = data || [];
   }
 
@@ -86,6 +90,8 @@ async function getMasses(userId: number, userEmail: string) {
       return new Date(b.date).getTime() - new Date(a.date).getTime();
     });
 }
+
+export const dynamic = 'force-dynamic';
 
 export default async function MassesPage() {
   const user = await getAuthenticatedUser();

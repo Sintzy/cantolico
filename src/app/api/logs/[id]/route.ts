@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
 
 import { getClerkSession } from '@/lib/api-middleware';
+import { isSafeId } from '@/lib/postgrest';
 // ================================================
 // API PARA LOG ESPECÍFICO - GET
 // ================================================
@@ -20,6 +21,9 @@ export async function GET(
     }
 
     const logId = id;
+    if (!isSafeId(logId)) {
+      return NextResponse.json({ error: 'Log não encontrado' }, { status: 404 });
+    }
 
     // Buscar log específico
     const { data: log, error } = await supabase
@@ -51,12 +55,20 @@ export async function GET(
     }
 
     // Buscar alertas de segurança associados (agora armazenados como logs com tag 'security')
-    const { data: securityAlerts } = await supabase
+    const alertsBy = (column: 'parent_log_id' | 'correlation_id', value: string) => supabase
       .from('logs')
       .select('*')
-      .or(`parent_log_id.eq.${logId},correlation_id.eq.${log.correlation_id}`)
+      .eq(column, value)
       .contains('tags', ['security'])
-      .order('created_at', { ascending: false });
+      .order('created_at', { ascending: false })
+      .limit(50);
+    const alertResults = await Promise.all([
+      alertsBy('parent_log_id', logId),
+      ...(log.correlation_id ? [alertsBy('correlation_id', log.correlation_id)] : []),
+    ]);
+    const securityAlerts = [...new Map(
+      alertResults.flatMap((result) => result.data || []).map((alert: any) => [alert.id, alert]),
+    ).values()];
 
     // Log da visualização
     await supabase.from('logs').insert([{
@@ -66,7 +78,7 @@ export async function GET(
       details: {
         viewedLogLevel: log.level,
         viewedLogCategory: log.category,
-        hasSecurityAlerts: (securityAlerts?.length || 0) > 0
+        hasSecurityAlerts: securityAlerts.length > 0
       },
       user_id: session.user.id,
       user_email: session.user.email || undefined,
@@ -76,7 +88,7 @@ export async function GET(
     return NextResponse.json({
       log,
       relatedLogs,
-      securityAlerts: securityAlerts || []
+      securityAlerts
     });
 
   } catch (error) {
@@ -103,7 +115,20 @@ export async function PATCH(
     }
 
     const logId = id;
-    const updates = await req.json();
+    const updates = await req.json().catch(() => null);
+    if (!isSafeId(logId) || !updates || typeof updates !== 'object') {
+      return NextResponse.json({ error: 'Pedido inválido' }, { status: 400 });
+    }
+    if (
+      updates.tags !== undefined
+      && (!Array.isArray(updates.tags) || updates.tags.length > 20
+        || updates.tags.some((tag: unknown) => typeof tag !== 'string' || tag.length > 60))
+    ) {
+      return NextResponse.json({ error: 'Etiquetas inválidas' }, { status: 400 });
+    }
+    if (updates.archived !== undefined && typeof updates.archived !== 'boolean') {
+      return NextResponse.json({ error: 'Valor inválido' }, { status: 400 });
+    }
 
     // Apenas permitir campos específicos para atualização
     const allowedFields = ['archived', 'tags'];

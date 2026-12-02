@@ -15,11 +15,11 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
+import { ErrorState } from '@/components/ErrorState';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
-import { getVisibilityLabel, getVisibilityFlags } from '@/types/playlist';
+import { getVisibilityLabel } from '@/types/playlist';
 import { trackEvent } from '@/lib/umami';
 
 interface AddToPlaylistButtonProps {
@@ -57,6 +57,8 @@ export default function AddToPlaylistButton({
   const [newPlaylistVisibility, setNewPlaylistVisibility] = useState<'PUBLIC' | 'PRIVATE' | 'NOT_LISTED'>('PRIVATE');
   const [isLoading, setIsLoading] = useState(false);
   const [playlistsLoading, setPlaylistsLoading] = useState(false);
+  const [playlistsFailed, setPlaylistsFailed] = useState(false);
+  const [playlistsAttempt, setPlaylistsAttempt] = useState(0);
 
   // Carregar playlists do usuário (próprias e colaborativas)
   useEffect(() => {
@@ -64,6 +66,7 @@ export default function AddToPlaylistButton({
 
     const fetchPlaylists = async () => {
       setPlaylistsLoading(true);
+      setPlaylistsFailed(false);
       try {
         const response = await fetch('/api/user/playlists');
         if (response.ok) {
@@ -81,16 +84,19 @@ export default function AddToPlaylistButton({
             }
           }));
           setPlaylists(formattedPlaylists);
+        } else {
+          setPlaylistsFailed(true);
         }
       } catch (error) {
         console.error('Error fetching playlists:', error);
+        setPlaylistsFailed(true);
       } finally {
         setPlaylistsLoading(false);
       }
     };
 
     fetchPlaylists();
-  }, [session?.user?.id, isOpen]);
+  }, [session?.user?.id, isOpen, playlistsAttempt]);
 
   const handleCreatePlaylist = async () => {
     if (!newPlaylistName.trim()) {
@@ -245,7 +251,13 @@ export default function AddToPlaylistButton({
               )}
 
               {/* Lista de Playlists Existentes */}
-              {!playlistsLoading && playlists.length > 0 ? (
+              {!playlistsLoading && playlistsFailed ? (
+                <ErrorState
+                  title="Não foi possível carregar as tuas playlists"
+                  className="py-6"
+                  onRetry={() => setPlaylistsAttempt(value => value + 1)}
+                />
+              ) : !playlistsLoading && playlists.length > 0 ? (
                 <div className="space-y-3">
                   <Label className="text-sm font-medium">Suas Playlists ({playlists.length})</Label>
                   
@@ -254,6 +266,7 @@ export default function AddToPlaylistButton({
                       <button
                         key={playlist.id}
                         type="button"
+                        aria-pressed={selectedPlaylist === playlist.id}
                         onClick={() => setSelectedPlaylist(playlist.id)}
                         className={`w-full flex items-center space-x-3 p-3 border rounded-lg text-left transition-colors hover:bg-accent ${
                           selectedPlaylist === playlist.id
@@ -323,7 +336,7 @@ export default function AddToPlaylistButton({
                 </div>
               )}
 
-              {!playlistsLoading && playlists.length > 0 && (
+              {!playlistsLoading && !playlistsFailed && playlists.length > 0 && (
                 <>
                   <Separator />
                   
@@ -402,11 +415,13 @@ export default function AddToPlaylistButton({
                       const isSelected = newPlaylistVisibility === visibility;
                       
                       return (
-                        <div
+                        <button
+                          type="button"
                           key={visibility}
+                          aria-pressed={isSelected}
                           onClick={() => setNewPlaylistVisibility(visibility as any)}
                           className={cn(
-                            "p-3 border-2 rounded-lg cursor-pointer transition-all",
+                            "block w-full p-3 text-left border-2 rounded-lg cursor-pointer transition-all",
                             isSelected
                               ? "border-blue-500 bg-blue-50"
                               : "border-gray-200 hover:border-gray-300 bg-white"
@@ -423,17 +438,18 @@ export default function AddToPlaylistButton({
                               )} />
                             </div>
                             <div className="flex-1">
-                              <h4 className={cn(
+                              <span className={cn(
+                                "block",
                                 "font-medium text-sm",
                                 isSelected ? "text-blue-900" : "text-gray-900"
                               )}>
                                 {getVisibilityLabel(visibility as any)}
-                              </h4>
-                              <p className="text-xs text-gray-600">
+                              </span>
+                              <span className="block text-xs text-gray-600">
                                 {visibility === 'PUBLIC' && 'Visível para todos'}
                                 {visibility === 'NOT_LISTED' && 'Apenas com link'}
                                 {visibility === 'PRIVATE' && 'Apenas para ti'}
-                              </p>
+                              </span>
                             </div>
                             <div className={cn(
                               "w-3 h-3 rounded-full border-2",
@@ -446,7 +462,7 @@ export default function AddToPlaylistButton({
                               )}
                             </div>
                           </div>
-                        </div>
+                        </button>
                       );
                     })}
                   </div>

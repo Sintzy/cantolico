@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/admin-auth';
 import { adminSupabase } from '@/lib/supabase-admin';
+import { boundedInt } from '@/lib/query-params';
+import { escapeLikePattern } from '@/lib/mass-collaboration';
 
 export async function GET(request: NextRequest) {
   try {
@@ -8,9 +10,9 @@ export async function GET(request: NextRequest) {
     if (authError) return authError;
 
     const { searchParams } = new URL(request.url);
-    const page = parseInt(searchParams.get('page') || '1');
-    const limit = parseInt(searchParams.get('limit') || '20');
-    const search = searchParams.get('search') || '';
+    const page = boundedInt(searchParams.get('page'), 1, 100_000);
+    const limit = boundedInt(searchParams.get('limit'), 20, 100);
+    const search = escapeLikePattern(searchParams.get('search')?.trim().slice(0, 100) || '');
 
     const offset = (page - 1) * limit;
 
@@ -31,8 +33,8 @@ export async function GET(request: NextRequest) {
           email,
           image
         ),
-        PlaylistItem(id)
-      `)
+        PlaylistItem(count)
+      `, { count: 'exact' })
       .range(offset, offset + limit - 1)
       .order('createdAt', { ascending: false });
 
@@ -41,27 +43,18 @@ export async function GET(request: NextRequest) {
       playlistsQuery = playlistsQuery.ilike('name', `%${search}%`);
     }
 
-    const { data: playlists, error: playlistsError } = await playlistsQuery;
+    const { data: playlists, error: playlistsError, count: totalCount } = await playlistsQuery;
 
     if (playlistsError) {
-      console.error('Error fetching playlists:', playlistsError);
+      console.error('Error fetching playlists:', { code: playlistsError.code });
       return NextResponse.json({ error: 'Erro ao carregar playlists' }, { status: 500 });
     }
 
     // Enrich playlists with counts
     const playlistsWithData = (playlists || []).map((playlist: any) => ({
       ...playlist,
-      _count: { items: playlist.PlaylistItem ? playlist.PlaylistItem.length : 0 }
+      _count: { items: playlist.PlaylistItem?.[0]?.count || 0 }
     }));
-
-    // Get total count
-    const { count: totalCount, error: countError } = await adminSupabase
-      .from('Playlist')
-      .select('id', { count: 'exact', head: true });
-
-    if (countError) {
-      console.error('Error counting playlists:', countError);
-    }
 
     const totalPages = Math.ceil((totalCount || 0) / limit);
 
@@ -73,7 +66,7 @@ export async function GET(request: NextRequest) {
     });
 
   } catch (error) {
-    console.error('Error in admin playlists API:', error);
+    console.error('Error in admin playlists API:', error instanceof Error ? error.message : 'unknown error');
     return NextResponse.json({ error: 'Erro interno do servidor' }, { status: 500 });
   }
 }
@@ -83,8 +76,8 @@ export async function DELETE(request: NextRequest) {
     const { error: authError } = await requireAdmin();
     if (authError) return authError;
 
-    const body = await request.json();
-    const { playlistId } = body;
+    const body = await request.json().catch(() => null);
+    const playlistId = body?.playlistId;
 
     if (!playlistId) {
       return NextResponse.json({ error: 'ID da playlist é obrigatório' }, { status: 400 });
@@ -97,14 +90,14 @@ export async function DELETE(request: NextRequest) {
       .eq('id', playlistId);
 
     if (error) {
-      console.error('Error deleting playlist:', error);
+      console.error('Error deleting playlist:', { code: error.code });
       return NextResponse.json({ error: 'Erro ao eliminar playlist' }, { status: 500 });
     }
 
     return NextResponse.json({ success: true });
 
   } catch (error) {
-    console.error('Error deleting playlist:', error);
+    console.error('Error deleting playlist:', error instanceof Error ? error.message : 'unknown error');
     return NextResponse.json({ error: 'Erro interno do servidor' }, { status: 500 });
   }
 }

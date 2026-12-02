@@ -13,6 +13,9 @@ export const metadata: Metadata = buildMetadata({
   path: '/liturgia',
 });
 
+// "Hoje" must be today's liturgy, so this page is never served from a page cache.
+export const dynamic = 'force-dynamic';
+
 interface Oracao {
   coleta?: string;
   oferendas?: string;

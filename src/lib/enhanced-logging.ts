@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse, after } from 'next/server';
 import { getAuthenticatedUser } from '@/lib/clerk-auth';
 import { logger } from '@/lib/logger';
-import { logUnauthorizedAccess as logUnauthorizedHelper, logForbiddenAccess, logApiRequestError, toErrorContext } from '@/lib/logging-helpers';
+import { logUnauthorizedAccess as logUnauthorizedHelper } from '@/lib/logging-helpers';
 import { LogCategory } from '@/types/logging';
 import { recordRequest } from '@/lib/otel-metrics';
+import { redactUrl } from '@/lib/log-redaction';
 
 // Threshold para logs de performance (3 segundos)
 const SLOW_REQUEST_THRESHOLD = 3000;
@@ -32,9 +33,10 @@ async function logRequestToLoki(
   } catch { /* unauthenticated route — no user */ }
 
   const networkPayload = { ip_address: ip, user_agent: userAgent.substring(0, 200) };
+  const safeUrl = redactUrl(url);
   const httpPayload = {
     method: method as any,
-    url,
+    url: safeUrl,
     path,
     status_code: statusCode,
     response_time_ms: responseTime,
@@ -75,7 +77,7 @@ async function logRequestToLoki(
     logger.warn(`VERY SLOW: ${method} ${path} (${responseTime}ms)`, {
       category: LogCategory.PERFORMANCE,
       user: userPayload,
-      http: { method: method as any, url, path },
+      http: { method: method as any, url: safeUrl, path },
       performance: { response_time_ms: responseTime, threshold_ms: VERY_SLOW_REQUEST_THRESHOLD, is_very_slow: true },
       tags: ['performance', 'slow-request', 'critical'],
     });
@@ -83,7 +85,7 @@ async function logRequestToLoki(
     logger.warn(`SLOW: ${method} ${path} (${responseTime}ms)`, {
       category: LogCategory.PERFORMANCE,
       user: userPayload,
-      http: { method: method as any, url, path },
+      http: { method: method as any, url: safeUrl, path },
       performance: { response_time_ms: responseTime, threshold_ms: SLOW_REQUEST_THRESHOLD, is_very_slow: false },
       tags: ['performance', 'slow-request'],
     });
@@ -187,8 +189,7 @@ export async function logUnauthorizedAccess(
       details: {
         attemptedResource,
         reason,
-        userId: session?.user?.id || 'anonymous',
-        userEmail: session?.user?.email || 'anonymous'
+        userId: session?.user?.id || 'anonymous'
       }
     });
   }
@@ -220,111 +221,4 @@ export async function logCriticalAction(
     tags: ['critical-action', 'security', action.toLowerCase().replace(/\s+/g, '-')],
     details: { action, description, ...details },
   });
-}
-
-// ================================================
-// LOGS DE EVENTOS DE SISTEMA
-// ================================================
-
-export async function logSystemEvent(
-  event: string,
-  description: string,
-  details: Record<string, any>,
-  level: 'INFO' | 'WARN' | 'ERROR' = 'INFO'
-) {
-  const logFn = level === 'ERROR'
-    ? (msg: string, ctx: any) => logger.error(msg, ctx)
-    : level === 'WARN'
-    ? (msg: string, ctx: any) => logger.warn(msg, ctx)
-    : (msg: string, ctx: any) => logger.info(msg, ctx);
-
-  logFn(`SYSTEM EVENT: ${event} — ${description}`, {
-    category: LogCategory.SYSTEM,
-    tags: ['system-event', event.toLowerCase().replace(/\s+/g, '-')],
-    details: { event, description, ...details },
-  });
-}
-
-// ================================================// ================================================
-// LOGS DE UPLOADS E DOWNLOADS
-// ================================================
-
-export async function logFileOperation(
-  operation: 'upload' | 'download' | 'delete',
-  fileName: string,
-  fileSize: number,
-  fileType: string,
-  session: any,
-  req?: NextRequest,
-  additionalDetails?: Record<string, any>
-) {
-  const ip = req?.headers.get('x-forwarded-for')?.split(',')[0].trim()
-    || req?.headers.get('x-real-ip')
-    || 'unknown';
-  const fileSizeMB = Math.round((fileSize / (1024 * 1024)) * 100) / 100;
-
-  logger.info(`FILE ${operation.toUpperCase()}: ${fileName} (${fileSizeMB}MB)`, {
-    category: LogCategory.SYSTEM,
-    user: session?.user ? {
-      user_id: session.user.id,
-      user_email: session.user.email || undefined,
-      user_role: session.user.role,
-    } : undefined,
-    network: { ip_address: ip },
-    tags: ['file-operation', operation],
-    details: { operation, fileName, fileSize, fileSizeMB, fileType, ...additionalDetails },
-  });
-
-  if (operation === 'upload' && fileSize > 50 * 1024 * 1024) {
-    logger.warn(`LARGE FILE UPLOAD: ${fileName} (${fileSizeMB}MB)`, {
-      category: LogCategory.SYSTEM,
-      user: session?.user ? {
-        user_id: session.user.id,
-        user_email: session.user.email || undefined,
-        user_role: session.user.role,
-      } : undefined,
-      network: { ip_address: ip },
-      tags: ['file-upload', 'large-file', 'security'],
-      details: { fileName, fileSizeMB, fileType },
-    });
-  }
-}
-
-// ================================================
-// LOGS DE ERROS DE BASE DE DADOS
-// ================================================
-
-export async function logDatabaseError(
-  operation: string,
-  table: string,
-  error: any,
-  query?: string,
-  session?: any
-) {
-  console.error(`❌ [DATABASE ERROR] ${operation} on ${table}:`, {
-    code: error?.code,
-    message: error?.message,
-    hint: error?.hint
-  });
-
-  // Log critical database errors
-  if (error?.code === '08000' || error?.code === '53300' || error?.message?.includes('connection')) {
-    logger.error('Critical database connection error', {
-      category: LogCategory.DATABASE,
-      user: session?.user ? {
-        user_id: session.user.id,
-        user_email: session.user.email || undefined,
-        user_role: session.user.role
-      } : undefined,
-      error: toErrorContext(error),
-      tags: ['database', 'connection-error', 'critical'],
-      details: {
-        operation,
-        table,
-        errorCode: error?.code,
-        errorMessage: error?.message,
-        query: query?.substring(0, 500) // Limit query length
-      }
-    });
-  }
 }

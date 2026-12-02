@@ -3,6 +3,7 @@ import { adminSupabase as supabase } from "@/lib/supabase-admin";
 import { logApiRequestError, logUnauthorizedAccess, logForbiddenAccess, toErrorContext, logUserAction } from '@/lib/logging-helpers';
 import { withAdminLogging } from '@/lib/api-route-wrapper';
 import { sendEmail, createRejectionEmailTemplate } from '@/lib/email';
+import { isUuid } from '@/lib/postgrest';
 
 import { getClerkSession } from '@/lib/api-middleware';
 async function POSTHandler(
@@ -17,10 +18,17 @@ async function POSTHandler(
     }
 
     const { id } = await params;
-    const { rejectionReason } = await req.json();
+    if (!isUuid(id)) {
+      return NextResponse.json({ error: 'Submissão não encontrada' }, { status: 404 });
+    }
+    const body = await req.json().catch(() => null);
+    const rejectionReason = body?.rejectionReason;
 
-    if (!rejectionReason?.trim()) {
+    if (typeof rejectionReason !== 'string' || !rejectionReason.trim()) {
       return NextResponse.json({ error: 'Motivo da rejeição é obrigatório' }, { status: 400 });
+    }
+    if (rejectionReason.length > 2000) {
+      return NextResponse.json({ error: 'O motivo pode ter no máximo 2000 caracteres' }, { status: 400 });
     }
 
     // Buscar a submissão com dados do utilizador
@@ -69,8 +77,8 @@ async function POSTHandler(
 
     // Log - remoção de logs desnecessários, apenas erros serão logados
 
-    // Atualizar status da submissão
-    const { error: updateError } = await supabase
+    // Conditional on PENDING, so a concurrent approval or rejection wins only once.
+    const { data: rejected, error: updateError } = await supabase
       .from('SongSubmission')
       .update({
         status: 'REJECTED',
@@ -78,7 +86,9 @@ async function POSTHandler(
         reviewedAt: new Date().toISOString(),
         reviewerId: session.user.id
       })
-      .eq('id', id);
+      .eq('id', id)
+      .eq('status', 'PENDING')
+      .select('id');
 
     if (updateError) {
       logApiRequestError({
@@ -88,16 +98,20 @@ async function POSTHandler(
         status_code: 500,
   error: toErrorContext(updateError)
       });
-      console.error('Error rejecting submission:', updateError);
+      console.error('Error rejecting submission:', { code: updateError.code });
       return NextResponse.json({ error: 'Erro ao rejeitar submissão' }, { status: 500 });
     }
 
-    // Sucesso - remoção de log de sucesso, apenas erros importantes
+    if (!rejected?.length) {
+      return NextResponse.json({ error: 'Esta submissão já foi processada' }, { status: 409 });
+    }
 
     // Enviar email de rejeição para o utilizador
-    if (submission.submitter && Array.isArray(submission.submitter) && submission.submitter[0]?.email) {
+    // The User!submitterId embed is to-one, so Supabase returns an object (older code expected an array).
+    const submitter = Array.isArray(submission.submitter) ? submission.submitter[0] : submission.submitter;
+    if (submitter?.email) {
       try {
-        const user = submission.submitter[0];
+        const user = submitter;
         const emailTemplate = createRejectionEmailTemplate(
           user.name || 'Utilizador',
           submission.title,
@@ -110,15 +124,13 @@ async function POSTHandler(
           subject: '📝 A tua submissão foi rejeitada - Cantólico',
           html: emailTemplate
         });
-
-        console.log('✅ Email de rejeição enviado para:', user.email);
       } catch (emailError) {
         console.error('❌ Erro ao enviar email de rejeição:', emailError);
         // Não falhar a operação se o email falhar
       }
     }
 
-    await logUserAction('submission.rejected', { submission_id: id, title: submission.title, reason: rejectionReason });
+    await logUserAction('submission.rejected', { submission_id: id });
     return NextResponse.json({ success: true });
 
   } catch (error) {

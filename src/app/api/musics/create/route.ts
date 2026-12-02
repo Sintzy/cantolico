@@ -1,468 +1,188 @@
 import { NextResponse, NextRequest } from "next/server";
+import { randomUUID } from "crypto";
 import { withUserProtection } from "@/lib/enhanced-api-protection";
 import { adminSupabase as supabase } from "@/lib/supabase-admin";
-import { randomUUID } from "crypto";
-import {
-  Instrument,
-  LiturgicalMoment,
-  SongType,
-  SourceType,
-} from "@/lib/constants";
-import { formatTagsForPostgreSQL, getClientIP } from "@/lib/utils";
-import { FileType } from "@/types/song-files";
 import { logger } from "@/lib/logger";
 import { LogCategory } from "@/types/logging";
+import { normalizeSongSource, toLyricsText } from "@/lib/music";
+import { enforceRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
+import {
+  MAX_AUTHOR_LENGTH, MAX_DESCRIPTION_LENGTH, ValidationError,
+  parseCapo, parseInstrument, parseMoments, parseOptionalText, parseOptionalUrl,
+  parseSongType, parseSourceText, parseTags, parseTitle,
+} from "@/lib/song-payload";
+import {
+  MAX_FILES_PER_REQUEST, MAX_TOTAL_UPLOAD_BYTES, sanitizeFileName, validateUpload,
+  type DetectedFile, type UploadKind,
+} from "@/lib/upload-validation";
 
-
-async function uploadToSupabase(
-  path: string,
-  file: Buffer | string,
-  contentType: string
-): Promise<string | null> {
-  const { error } = await supabase.storage.from("songs").upload(path, file, {
-    contentType,
-  });
-  if (error) {
-    console.error(`Erro ao enviar arquivo para o Supabase: ${error.message}`);
-    return null;
-  }
-  return path;
+interface PreparedFile {
+  bytes: Uint8Array;
+  detected: DetectedFile;
+  fileName: string;
+  description: string;
 }
 
 async function validateTurnstileToken(token: string): Promise<boolean> {
   try {
     const response = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        secret: process.env.TURNSTILE_SECRET_KEY,
-        response: token,
-      }),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ secret: process.env.TURNSTILE_SECRET_KEY, response: token }),
     });
-
     const data = await response.json();
     return data.success === true;
-  } catch (error) {
-    console.error('Erro ao validar Turnstile token:', error);
+  } catch {
     return false;
   }
 }
 
-export const POST = withUserProtection<any>(async (req: NextRequest, session: any) => {
-  const clientIp = getClientIP(req.headers);
-  const startTime = Date.now();
-  
-  console.log('🎵 Nova submissão de música iniciada');
+async function prepareFile(file: File, kind: UploadKind, description: string): Promise<PreparedFile> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const checked = validateUpload(bytes, bytes.length, kind);
+  if (!checked.ok) throw new ValidationError(`${sanitizeFileName(file.name)}: ${checked.error}`);
+  return { bytes, detected: checked.file, fileName: sanitizeFileName(file.name), description };
+}
 
-  logger.info('Music submission started', {
-    category: LogCategory.SUBMISSION,
-    user: { id: session.user.id, email: session.user.email, role: session.user.role },
-    network: { ip_address: clientIp },
-    http: { method: 'POST', url: '/api/musics/create' }
-  });
-
-  const { data: user, error: userError } = await supabase
-    .from('User')
-    .select('id, email')
-    .eq('email', session.user.email)
-    .single();
-
-  if (userError || !user) {
-    logger.error('User not found for submission', {
-      category: LogCategory.SUBMISSION,
-      user: { email: session.user.email },
-      network: { ip_address: clientIp },
-      error: { error_message: userError?.message }
-    });
-    console.error("Erro: Utilizador não encontrado.");
-    return NextResponse.json({ error: "Utilizador não encontrado" }, { status: 404 });
+/** Multipart attachments: `fileCount` plus `file_N`, `fileType_N`, `fileDescription_N`. */
+async function readFiles(formData: FormData): Promise<PreparedFile[]> {
+  const countValue = formData.get("fileCount");
+  const count = countValue === null ? 0 : Number(countValue);
+  if (!Number.isInteger(count) || count < 0 || count > MAX_FILES_PER_REQUEST) {
+    throw new ValidationError("Número de ficheiros inválido");
   }
 
-  console.log(`🎵 [SONG SUBMIT] User ${user.email} submitting new song`);
-
-    const formData = await req.formData();
-    console.log("FormData recebido:", formData);
-
-    // Validar Turnstile captcha
-    const captchaToken = formData.get("captchaToken")?.toString();
-    if (!captchaToken) {
-      return NextResponse.json({ error: "Token do captcha é obrigatório" }, { status: 400 });
+  const entries: Array<{ file: File; kind: UploadKind; description: string }> = [];
+  for (let index = 0; index < count; index++) {
+    const file = formData.get(`file_${index}`);
+    const kind = formData.get(`fileType_${index}`)?.toString();
+    const description = formData.get(`fileDescription_${index}`)?.toString().trim();
+    if (!(file instanceof File) || (kind !== 'PDF' && kind !== 'AUDIO')) {
+      throw new ValidationError(`Dados inválidos para o ficheiro ${index + 1}`);
     }
-
-    const isValidCaptcha = await validateTurnstileToken(captchaToken);
-    if (!isValidCaptcha) {
-      return NextResponse.json({ error: "Captcha inválido. Tente novamente." }, { status: 400 });
+    if (!description || description.length > MAX_DESCRIPTION_LENGTH) {
+      throw new ValidationError(`A descrição do ficheiro ${index + 1} é obrigatória e pode ter no máximo ${MAX_DESCRIPTION_LENGTH} caracteres`);
     }
+    entries.push({ file, kind, description });
+  }
+  // Legacy single-file fields, validated like any other attachment.
+  for (const [field, kind, description] of [['pdf', 'PDF', 'Partitura'], ['audio', 'AUDIO', 'Áudio']] as const) {
+    const file = formData.get(field);
+    if (file instanceof File && file.size > 0) entries.push({ file, kind, description });
+  }
 
-    const title = formData.get("title")?.toString() ?? "";
-    const author = formData.get("author")?.toString() || null;
-    // O DB usa enum 'ACORDES' | 'PARTITURA'.
-    // O frontend pode enviar labels ('Acordes'/'Partitura') ou os valores do enum legado ('ACORDES'/'PARTITURA').
-    const rawType = formData.get("type")?.toString() ?? "";
-    const typeMap: Record<string, string> = {
-      // UI labels (constants.ts)
-      [SongType.ACORDES]: "ACORDES",
-      [SongType.PARTITURA]: "PARTITURA",
-      // legacy
-      ACORDES: "ACORDES",
-      PARTITURA: "PARTITURA",
+  if (entries.length > MAX_FILES_PER_REQUEST) throw new ValidationError("Número de ficheiros inválido");
+  if (entries.reduce((total, entry) => total + entry.file.size, 0) > MAX_TOTAL_UPLOAD_BYTES) {
+    throw new ValidationError(`O tamanho total dos ficheiros excede ${MAX_TOTAL_UPLOAD_BYTES / 1024 / 1024}MB`);
+  }
+
+  const prepared: PreparedFile[] = [];
+  for (const entry of entries) prepared.push(await prepareFile(entry.file, entry.kind, entry.description));
+  return prepared;
+}
+
+export const POST = withUserProtection<any>(async (req: NextRequest, session: any) => {
+  const limited = await enforceRateLimit(RATE_LIMITS.submission, `user:${session.user.id}`);
+  if (limited) return limited as NextResponse;
+
+  const declaredLength = Number(req.headers.get('content-length') || 0);
+  if (declaredLength > MAX_TOTAL_UPLOAD_BYTES + 2 * 1024 * 1024) {
+    return NextResponse.json({ error: "Pedido demasiado grande" }, { status: 413 });
+  }
+
+  const formData = await req.formData();
+
+  const captchaToken = formData.get("captchaToken")?.toString();
+  if (!captchaToken) {
+    return NextResponse.json({ error: "Token do captcha é obrigatório" }, { status: 400 });
+  }
+  if (!(await validateTurnstileToken(captchaToken))) {
+    return NextResponse.json({ error: "Captcha inválido. Tente novamente." }, { status: 400 });
+  }
+
+  let submissionRow: Record<string, unknown>;
+  let markdown = '';
+  let files: PreparedFile[];
+  try {
+    const text = (key: string) => formData.get(key)?.toString() ?? '';
+    const type = parseSongType(text("type"));
+    const rawMarkdown = parseSourceText(text("markdown"));
+    markdown = normalizeSongSource(rawMarkdown);
+    submissionRow = {
+      title: parseTitle(text("title")),
+      author: parseOptionalText(text("author"), "Autor", MAX_AUTHOR_LENGTH),
+      moment: parseMoments(text("moments") || "[]"),
+      type,
+      mainInstrument: parseInstrument(text("instrument")),
+      capo: parseCapo(text("capo")),
+      tags: parseTags(text("tags")),
+      spotifyLink: parseOptionalUrl(text("spotifyLink"), "Spotify"),
+      youtubeLink: parseOptionalUrl(text("youtubeLink"), "YouTube"),
     };
-    const type = (typeMap[rawType] || rawType.toUpperCase()) as unknown as SongType;
-    const instrumentRaw = formData.get("instrument")?.toString() ?? "";
-    
-    // Convert instrument from Portuguese label to database enum value
-    const instrumentMap: Record<string, string> = {
-      "Guitarra": "GUITARRA",
-      "Piano": "PIANO",
-      "Órgão": "ORGAO",
-      "Coro": "CORO",
-      "Outro": "OUTRO",
-    };
-    
-    const instrument = (instrumentMap[instrumentRaw] || instrumentRaw.toUpperCase()) as Instrument;
-    
-    // Capo (traste)
-    const capoRaw = formData.get("capo")?.toString() ?? "0";
-    const capo = parseInt(capoRaw) || 0;
-    
-    const markdown = formData.get("markdown")?.toString() ?? "";
-
-    const tagString = formData.get("tags")?.toString() ?? "";
-    const momentsRaw = formData.get("moments")?.toString() ?? "[]";
-
-    // Processar tags usando a função utilitária
-    const tags = formatTagsForPostgreSQL(
-      tagString
-        .replace(/[{}]/g, '') // Remove chaves se existirem
-        .split(",")
-        .map((t) => t.trim())
-        .filter((t) => t.length > 0)
-    );
-
-    // Convert moments from Portuguese labels to database enum values
-    const momentMap: Record<string, string> = {
-      "Entrada": "ENTRADA",
-      "Ato Penitencial": "ATO_PENITENCIAL",
-      "Glória": "GLORIA",
-      "Salmo": "SALMO",
-      "Aclamação": "ACLAMACAO",
-      "Ofertório": "OFERTORIO",
-      "Santo": "SANTO",
-      "Comunhão": "COMUNHAO",
-      "Ação de Graças": "ACAO_DE_GRACAS",
-      "Final": "FINAL",
-      "Adoração": "ADORACAO",
-      "Aspersão": "ASPERSAO",
-      "Baptismo": "BAPTISMO",
-      "Bênção das Alianças": "BENCAO_DAS_ALIANCAS",
-      "Cordeiro de Deus": "CORDEIRO_DE_DEUS",
-      "Crisma": "CRISMA",
-      "Introdução da Palavra": "INTRODUCAO_DA_PALAVRA",
-      "Louvor": "LOUVOR",
-      "Pai Nosso": "PAI_NOSSO",
-      "Reflexão": "REFLEXAO",
-      "Terço Mistério": "TERCO_MISTERIO",
-      "Outros": "OUTROS",
-    };
-
-    let moments: LiturgicalMoment[] = [];
-    try {
-      const parsed = JSON.parse(momentsRaw);
-      if (Array.isArray(parsed)) {
-        moments = parsed.map(m => momentMap[m] || m) as LiturgicalMoment[];
-      }
-    } catch (error) {
-      console.error("Erro ao analisar momentos:", error);
-      return NextResponse.json({ error: "Momentos inválidos" }, { status: 400 });
+    files = await readFiles(formData);
+    if (type === 'ACORDES' && !toLyricsText(rawMarkdown) && !markdown.trim()) {
+      throw new ValidationError('Letra da música é obrigatória');
     }
-
-    const pdfFile = formData.get("pdf") as File | null;
-    const audioFile = formData.get("audio") as File | null;
-
-    // Os anexos chegam em campos multipart individuais. Evitar um JSON dentro do
-    // multipart torna este endpoint compatível com os runtimes/proxies de upload.
-    let filesData: Array<{fileType: FileType, fileName: string, description: string, file: File, fileBuffer: Buffer}> = [];
-    const fileCountValue = formData.get("fileCount");
-    const fileCount = fileCountValue === null ? 0 : Number(fileCountValue);
-
-    if (!Number.isInteger(fileCount) || fileCount < 0 || fileCount > 40) {
-      return NextResponse.json({ error: "Número de ficheiros inválido" }, { status: 400 });
+    if (type === 'PARTITURA' && !files.some((file) => file.detected.kind === 'PDF')) {
+      throw new ValidationError('Carrega pelo menos um ficheiro PDF para a partitura');
     }
+  } catch (error) {
+    if (error instanceof ValidationError) return NextResponse.json({ error: error.message }, { status: 400 });
+    throw error;
+  }
 
-    for (let index = 0; index < fileCount; index++) {
-      const file = formData.get(`file_${index}`);
-      const fileType = formData.get(`fileType_${index}`)?.toString();
-      const description = formData.get(`fileDescription_${index}`)?.toString().trim();
+  const submissionId = randomUUID();
+  const folder = `songs/${submissionId}`;
+  const uploaded: string[] = [];
+  const upload = async (path: string, body: Uint8Array | string, contentType: string) => {
+    const { error } = await supabase.storage.from("songs").upload(path, body, { contentType });
+    if (error) throw new Error(`Upload failed: ${error.message}`);
+    uploaded.push(path);
+  };
 
-      if (!(file instanceof File) || (fileType !== FileType.PDF && fileType !== FileType.AUDIO)) {
-        return NextResponse.json({ error: `Dados inválidos para o ficheiro ${index + 1}` }, { status: 400 });
-      }
-
-      if (!description || description.length > 300) {
-        return NextResponse.json({ error: `A descrição do ficheiro ${index + 1} é obrigatória e pode ter no máximo 300 caracteres` }, { status: 400 });
-      }
-
-      const maxSize = fileType === FileType.PDF ? 50 * 1024 * 1024 : 20 * 1024 * 1024;
-      if (file.size > maxSize) {
-        return NextResponse.json({ error: `${file.name} excede o tamanho máximo permitido` }, { status: 400 });
-      }
-
-      const fileBuffer = Buffer.from(await file.arrayBuffer());
-      if (fileType === FileType.PDF && fileBuffer.slice(0, 5).toString('ascii') !== '%PDF-') {
-        return NextResponse.json({ error: `${file.name} não é um PDF válido` }, { status: 400 });
-      }
-
-      if (fileType === FileType.AUDIO) {
-        const isValidAudio =
-          (fileBuffer[0] === 0x49 && fileBuffer[1] === 0x44 && fileBuffer[2] === 0x33) ||
-          (fileBuffer[0] === 0xFF && (fileBuffer[1] === 0xFB || fileBuffer[1] === 0xF3 || fileBuffer[1] === 0xF2)) ||
-          (fileBuffer[0] === 0x52 && fileBuffer[1] === 0x49 && fileBuffer[2] === 0x46 && fileBuffer[3] === 0x46) ||
-          (fileBuffer[0] === 0x4F && fileBuffer[1] === 0x67 && fileBuffer[2] === 0x67 && fileBuffer[3] === 0x53) ||
-          (fileBuffer[4] === 0x66 && fileBuffer[5] === 0x74 && fileBuffer[6] === 0x79 && fileBuffer[7] === 0x70);
-
-        if (!isValidAudio) {
-          return NextResponse.json({ error: `${file.name} não é um ficheiro de áudio válido` }, { status: 400 });
-        }
-      }
-
-      filesData.push({ fileType, fileName: file.name, description, file, fileBuffer });
-    }
-
-    const spotifyLink = formData.get("spotifyLink")?.toString() ?? null;
-    const youtubeLink = formData.get("youtubeLink")?.toString() ?? null;
-
-    const submissionId = randomUUID(); 
-    const uploaderId = user.id;
+  try {
+    const metadata: Record<string, { fileName: string; fileType: string; description: string }> = {};
     let pdfPath: string | null = null;
     let audioPath: string | null = null;
-    let markdownPath: string | null = null;
-
-    console.log("Dados recebidos:", {
-      title,
-      type,
-      instrument,
-      markdown,
-      tags,
-      moments,
-      pdfFile,
-      audioFile,
-      spotifyLink,
-      youtubeLink,
-      submissionId,
-    });
-
-  if (pdfFile) {
-    const buffer = Buffer.from(await pdfFile.arrayBuffer());
-    const path = `songs/${submissionId}/sheet.pdf`; 
-    
-    pdfPath = await uploadToSupabase(path, buffer, "application/pdf");
-    if (!pdfPath) {
-      console.error("Erro ao enviar PDF.");
-      return NextResponse.json({ error: "Erro ao enviar PDF" }, { status: 500 });
+    for (const file of files) {
+      const name = `${randomUUID()}.${file.detected.extension}`;
+      await upload(`${folder}/${name}`, file.bytes, file.detected.mimeType);
+      metadata[name] = { fileName: file.fileName, fileType: file.detected.kind, description: file.description };
+      if (file.detected.kind === 'PDF') pdfPath ??= `${folder}/${name}`;
+      else audioPath ??= `${folder}/${name}`;
     }
-  }
+    if (markdown) await upload(`${folder}/${submissionId}.md`, markdown, "text/markdown");
+    if (files.length) await upload(`${folder}/.metadata.json`, JSON.stringify(metadata, null, 2), 'application/json');
 
-  if (audioFile) {
-    const buffer = Buffer.from(await audioFile.arrayBuffer());
-    const path = `songs/${submissionId}/audio.mp3`; 
-    
-    audioPath = await uploadToSupabase(path, buffer, "audio/mpeg");
-    if (!audioPath) {
-      console.error("Erro ao enviar áudio.");
-      return NextResponse.json({ error: "Erro ao enviar áudio" }, { status: 500 });
-    }
-  }
-
-  if (markdown) {
-    const path = `songs/${submissionId}/${submissionId}.md`; 
-    markdownPath = await uploadToSupabase(path, markdown, "text/markdown");
-    if (!markdownPath) {
-      console.error("Erro ao enviar markdown.");
-      return NextResponse.json({ error: "Erro ao enviar markdown" }, { status: 500 });
-    }
-  }
-
-  const { data: submission, error: submissionError } = await supabase
-    .from('SongSubmission')
-    .insert({
+    const { error: insertError } = await supabase.from('SongSubmission').insert({
+      ...submissionRow,
       id: submissionId,
-      title,
-      author,
-      moment: moments,
-      type,
-      mainInstrument: instrument,
-      capo: capo > 0 ? capo : null,
-      tags,
-      submitterId: uploaderId,
+      submitterId: session.user.id,
       status: "PENDING",
       tempSourceType: markdown ? "MARKDOWN" : "PDF",
-      tempPdfKey: pdfPath || null,
+      tempPdfKey: pdfPath,
       tempText: markdown || null,
-      mediaUrl: audioPath || null,
-      spotifyLink,
-      youtubeLink,
-    })
-    .select()
-    .single();
-
-  if (submissionError || !submission) {
-    throw new Error(`Supabase error: ${submissionError?.message}`);
+      mediaUrl: audioPath,
+    });
+    if (insertError) throw new Error(`Supabase error: ${insertError.message}`);
+  } catch (error) {
+    if (uploaded.length) await supabase.storage.from("songs").remove(uploaded);
+    logger.error('Failed to create music submission', {
+      category: LogCategory.SUBMISSION,
+      user: { user_id: session.user.id },
+      domain: { submission_id: submissionId },
+      error: { error_message: error instanceof Error ? error.message : String(error) },
+    });
+    return NextResponse.json({ error: "Não foi possível guardar a submissão. Tenta novamente." }, { status: 500 });
   }
 
-  // Processar e guardar novos ficheiros com descrições
-  if (filesData.length > 0) {
-    console.log(`📁 Processando ${filesData.length} ficheiros validados...`);
-    
-    logger.info('Processing submission files', {
-      category: LogCategory.UPLOAD,
-      user: { id: user.id, email: user.email },
-      network: { ip_address: clientIp },
-      domain: { submission_id: submissionId },
-      details: {
-        file_count: filesData.length,
-        pdf_count: filesData.filter(f => f.fileType === FileType.PDF).length,
-        audio_count: filesData.filter(f => f.fileType === FileType.AUDIO).length
-      }
-    });
-    
-    let uploadedCount = 0;
-    let failedCount = 0;
-    const fileMetadata: Record<string, { fileName: string; fileType: string; description: string }> = {};
-    
-    for (const fileData of filesData) {
-      if (!fileData.fileBuffer) continue;
-      
-      // Usar buffer já validado
-      const fileExtension = fileData.fileName.split('.').pop();
-      const uniqueFileName = `${randomUUID()}.${fileExtension}`;
-      const storagePath = `songs/${submissionId}/${uniqueFileName}`;
-      
-      logger.info('Uploading submission file', {
-        category: LogCategory.UPLOAD,
-        user: { id: user.id, email: user.email },
-        network: { ip_address: clientIp },
-        domain: { submission_id: submissionId },
-        details: {
-          file_name: fileData.fileName,
-          file_type: fileData.fileType,
-          file_size: fileData.file.size,
-          storage_path: storagePath,
-          description: fileData.description
-        }
-      });
-      
-      // Upload para Storage usando buffer já validado
-      const uploadSuccess = await uploadToSupabase(
-        storagePath, 
-        fileData.fileBuffer, 
-        fileData.file.type
-      );
-      
-      if (uploadSuccess) {
-        uploadedCount++;
-        
-        // Guardar metadados da descrição
-        fileMetadata[uniqueFileName] = {
-          fileName: fileData.fileName,
-          fileType: fileData.fileType,
-          description: fileData.description || ''
-        };
-        
-        logger.success('Submission file uploaded', {
-          category: LogCategory.UPLOAD,
-          user: { id: user.id, email: user.email },
-          network: { ip_address: clientIp },
-          domain: { submission_id: submissionId },
-          details: {
-            file_name: fileData.fileName,
-            file_type: fileData.fileType,
-            storage_path: storagePath,
-            description: fileData.description
-          },
-          tags: ['submission-file', fileData.fileType.toLowerCase()]
-        });
-        console.log(`✅ Ficheiro guardado: ${fileData.fileName}`);
-      } else {
-        failedCount++;
-        logger.error('Failed to upload submission file', {
-          category: LogCategory.UPLOAD,
-          user: { id: user.id, email: user.email },
-          network: { ip_address: clientIp },
-          domain: { submission_id: submissionId },
-          details: {
-            file_name: fileData.fileName,
-            file_type: fileData.fileType
-          }
-        });
-        console.error(`❌ Erro ao guardar ficheiro ${fileData.fileName}`);
-      }
-    }
-    
-    // Guardar metadados das descrições como JSON
-    if (Object.keys(fileMetadata).length > 0) {
-      const metadataPath = `songs/${submissionId}/.metadata.json`;
-      const metadataJson = JSON.stringify(fileMetadata, null, 2);
-      
-      const metadataSuccess = await uploadToSupabase(
-        metadataPath,
-        metadataJson,
-        'application/json'
-      );
-      
-      if (metadataSuccess) {
-        console.log('✅ Metadados de ficheiros guardados');
-        logger.success('File metadata saved', {
-          category: LogCategory.UPLOAD,
-          domain: { submission_id: submissionId },
-          details: { metadata_file_count: Object.keys(fileMetadata).length }
-        });
-      } else {
-        console.warn('⚠️ Erro ao guardar metadados');
-        logger.warn('Failed to save file metadata', {
-          category: LogCategory.UPLOAD,
-          domain: { submission_id: submissionId }
-        });
-      }
-    }
-    
-    logger.info('Submission files processing completed', {
-      category: LogCategory.UPLOAD,
-      user: { id: user.id, email: user.email },
-      network: { ip_address: clientIp },
-      domain: { submission_id: submissionId },
-      details: {
-        total_files: filesData.length,
-        uploaded: uploadedCount,
-        failed: failedCount,
-        files_with_descriptions: Object.keys(fileMetadata).length
-      }
-    });
-  }
-
-  const duration = Date.now() - startTime;
-  
   logger.success('Music submission created successfully', {
     category: LogCategory.SUBMISSION,
-    user: { id: user.id, email: user.email, role: session.user.role },
-    network: { ip_address: clientIp },
-    http: { method: 'POST', status_code: 200 },
-    performance: { response_time_ms: duration },
+    user: { user_id: session.user.id },
     domain: { submission_id: submissionId },
-    details: {
-      title: title,
-      type: type,
-      instrument: instrument,
-      moments: moments,
-      has_files: filesData.length > 0,
-      file_count: filesData.length
-    },
-    tags: ['music-submission', 'pending-review']
+    details: { file_count: files.length },
+    tags: ['music-submission', 'pending-review'],
   });
-
-  console.log(`✅ [SONG SUBMIT] Song submitted successfully: ${title} (ID: ${submission.id})`);
-  console.log("Submissão criada com sucesso:", submission);
 
   return NextResponse.json({ success: true, submissionId });
 });

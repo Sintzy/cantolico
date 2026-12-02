@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
@@ -78,7 +78,7 @@ export default function SongExportModal({
         <div className="px-5 py-4 space-y-5">
           {/* Song info */}
           <div className="rounded-lg bg-stone-50 border border-stone-200 px-4 py-3 space-y-0.5">
-            <p className="text-xs font-medium text-stone-400 uppercase tracking-wider">Música</p>
+            <p className="text-xs font-medium text-stone-500 uppercase tracking-wider">Música</p>
             <p className="font-semibold text-stone-900 text-sm leading-snug">{songTitle}</p>
             {transposition !== 0 && (
               <p className="text-xs text-stone-500 pt-0.5">
@@ -93,7 +93,7 @@ export default function SongExportModal({
               <Label htmlFor="pdf-chords" className="text-sm font-medium text-stone-700">
                 Incluir acordes
               </Label>
-              <p className="text-xs text-stone-400">Mostra os acordes sobre as letras</p>
+              <p className="text-xs text-stone-500">Mostra os acordes sobre as letras</p>
             </div>
             <Switch id="pdf-chords" checked={withChords} onCheckedChange={setWithChords} />
           </div>
@@ -123,7 +123,7 @@ export default function SongExportModal({
               <Label htmlFor="pdf-watermark" className="text-sm font-medium text-stone-700">
                 Mostrar marca de agua
               </Label>
-              <p className="text-xs text-stone-400">
+              <p className="text-xs text-stone-500">
                 {isPremium ? 'Controla se o PDF inclui a marca Cantolico' : 'Remover a marca faz parte do Premium'}
               </p>
             </div>

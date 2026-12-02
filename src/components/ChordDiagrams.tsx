@@ -1,10 +1,7 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-
-import guitarDb from "@/lib/chords/guitar.json";
-import pianoDb from "@/lib/chords/piano.json";
-import ukuleleDb from "@/lib/chords/ukulele.json";
+import React, { useEffect, useMemo, useState } from "react";
+import { extractChords } from "@/lib/music";
 
 type Instrument = "guitar" | "ukulele" | "piano";
 type StringPosition = {
@@ -142,15 +139,46 @@ function pianoInversions(position: StringPosition): number[][] {
   });
 }
 
-function diagramData(text: string, instrument: Instrument): Diagram[] {
-  const database = (instrument === "guitar" ? guitarDb : instrument === "ukulele" ? ukuleleDb : pianoDb) as ChordDatabase;
-  const tokens = Array.from(text.matchAll(/\[([^\]]+)\]/g), (match) => match[1]);
-  const fallback = tokens.length ? tokens : text.split(/\s+/).filter((token) => /^[A-G](?:#|b)?[^\s]*$/.test(token));
-  const seen = new Set<string>();
+/** The databases are large, so each one is downloaded only when its instrument is shown. */
+const DATABASE_LOADERS: Record<Instrument, () => Promise<{ default: unknown }>> = {
+  guitar: () => import("@/lib/chords/guitar.json"),
+  ukulele: () => import("@/lib/chords/ukulele.json"),
+  piano: () => import("@/lib/chords/piano.json"),
+};
 
-  return fallback.flatMap((token) => {
-    if (seen.has(token)) return [];
-    seen.add(token);
+const loadedDatabases: Partial<Record<Instrument, ChordDatabase>> = {};
+
+function useChordDatabase(instrument: Instrument) {
+  const [state, setState] = useState<{ instrument: Instrument; failed: boolean }>({ instrument, failed: false });
+  const [attempt, setAttempt] = useState(0);
+  const [, setLoaded] = useState(0);
+
+  useEffect(() => {
+    if (loadedDatabases[instrument]) return;
+    let active = true;
+    setState({ instrument, failed: false });
+    DATABASE_LOADERS[instrument]()
+      .then((module) => {
+        loadedDatabases[instrument] = module.default as ChordDatabase;
+        if (active) setLoaded((value) => value + 1);
+      })
+      .catch(() => {
+        if (active) setState({ instrument, failed: true });
+      });
+    return () => {
+      active = false;
+    };
+  }, [instrument, attempt]);
+
+  return {
+    database: loadedDatabases[instrument],
+    failed: state.instrument === instrument && state.failed,
+    retry: () => setAttempt((value) => value + 1),
+  };
+}
+
+function diagramData(text: string, database: ChordDatabase): Diagram[] {
+  return extractChords(text).flatMap((token) => {
     const parsed = parseChordToken(token);
     if (!parsed) return [];
     const entry = matchingEntry(database, parsed);
@@ -159,8 +187,18 @@ function diagramData(text: string, instrument: Instrument): Diagram[] {
 }
 
 export default function ChordDiagrams({ text, size = 110, instrument = "guitar" }: { text: string; size?: number; instrument?: Instrument }) {
-  const chords = useMemo(() => diagramData(text, instrument), [text, instrument]);
+  const { database, failed, retry } = useChordDatabase(instrument);
+  const chords = useMemo(() => (database ? diagramData(text, database) : []), [text, database]);
   const [inversions, setInversions] = useState<Record<string, number>>({});
+  if (failed) {
+    return (
+      <p role="alert" className="text-sm text-muted-foreground">
+        Não foi possível carregar os diagramas.{" "}
+        <button type="button" onClick={retry} className="min-h-9 font-medium underline">Tentar novamente</button>
+      </p>
+    );
+  }
+  if (!database) return <p role="status" className="text-sm text-muted-foreground">A carregar diagramas…</p>;
   if (!chords.length) return null;
 
   const isPiano = instrument === "piano";

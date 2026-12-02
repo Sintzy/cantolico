@@ -5,7 +5,7 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import { useSession } from '@/hooks/useClerkSession';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Loader2, Music, CheckCircle, XCircle, AlertCircle } from 'lucide-react';
+import { Loader2, Music, CheckCircle, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import Link from 'next/link';
 

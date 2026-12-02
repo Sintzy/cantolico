@@ -1,6 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
-import { formatTagsForPostgreSQL } from '@/lib/utils';
+import { normalizeSongSource, toLyricsText } from '@/lib/music';
+import { firstFreeSlug, slugify } from '@/lib/slugs';
+import { revalidateSongs } from '@/lib/revalidate-songs';
+import { isSafeId, isUniqueViolation } from '@/lib/postgrest';
+import {
+  MAX_AUTHOR_LENGTH, ValidationError,
+  parseCapo, parseInstrument, parseMoments, parseOptionalText, parseOptionalUrl,
+  parseSongType, parseSourceText, parseTags, parseTitle,
+} from '@/lib/song-payload';
 import { logUserAction } from '@/lib/logging-helpers';
 import { withAdminLogging } from '@/lib/api-route-wrapper';
 
@@ -16,6 +24,7 @@ async function GETHandler(
     }
 
     const { id: songId } = await params;
+    if (!isSafeId(songId)) return NextResponse.json({ error: 'Música não encontrada' }, { status: 404 });
 
     // Buscar dados da música com a versão atual
     const { data: song, error } = await supabase
@@ -79,35 +88,16 @@ async function PUTHandler(
     }
 
     const { id: songId } = await params;
-    const {
-      title,
-      type,
-      mainInstrument,
-      capo,
-      moments,
-      tags,
-      author,
-      lyricsPlain,
-      sourceText,
-      keyOriginal,
-      mediaUrl,
-      spotifyLink,
-      youtubeLink
-    } = await req.json();
-
-    // Validações
-    if (!title?.trim()) {
-      return NextResponse.json({ error: 'Título é obrigatório' }, { status: 400 });
-    }
-
-    if (!moments || moments.length === 0) {
-      return NextResponse.json({ error: 'Pelo menos um momento litúrgico é obrigatório' }, { status: 400 });
+    if (!isSafeId(songId)) return NextResponse.json({ error: 'Música não encontrada' }, { status: 404 });
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Pedido inválido' }, { status: 400 });
     }
 
     // Verificar se a música existe
     const { data: existingSong, error: fetchError } = await supabase
       .from('Song')
-      .select('id, currentVersionId')
+      .select('id, slug, type, mainInstrument, moments, currentVersionId')
       .eq('id', songId)
       .single();
 
@@ -115,73 +105,59 @@ async function PUTHandler(
       return NextResponse.json({ error: 'Música não encontrada' }, { status: 404 });
     }
 
-    // Gerar slug único a partir do título
-    const baseSlug = title.toLowerCase()
-      .replace(/\s+/g, '-')
-      .replace(/[^\w-]/g, '')
-      .substring(0, 50);
+    // Only the fields present in the request are changed.
+    const has = (key: string) => body[key] !== undefined;
+    const title = parseTitle(body.title);
+    const songUpdate: Record<string, unknown> = {
+      title,
+      // Values already stored stay valid, so legacy songs remain editable.
+      moments: parseMoments(body.moments, Array.isArray(existingSong.moments) ? existingSong.moments : []),
+    };
+    if (has('type')) songUpdate.type = parseSongType(body.type);
+    if (has('mainInstrument')) songUpdate.mainInstrument = parseInstrument(body.mainInstrument, [existingSong.mainInstrument].filter(Boolean));
+    if (has('capo')) songUpdate.capo = parseCapo(body.capo);
+    if (has('tags')) songUpdate.tags = parseTags(body.tags);
+    if (has('author')) songUpdate.author = parseOptionalText(body.author, 'Autor', MAX_AUTHOR_LENGTH);
 
-    let slug = baseSlug;
-    let counter = 1;
+    const versionUpdate: Record<string, unknown> = {};
+    if (has('sourceText') || has('lyricsPlain')) {
+      const raw = parseSourceText(has('sourceText') ? body.sourceText : body.lyricsPlain);
+      versionUpdate.sourceText = normalizeSongSource(raw);
+      versionUpdate.lyricsPlain = toLyricsText(raw);
+    }
+    if (has('keyOriginal')) versionUpdate.keyOriginal = parseOptionalText(body.keyOriginal, 'Tom', 20);
+    if (has('mediaUrl')) versionUpdate.mediaUrl = parseOptionalText(body.mediaUrl, 'Ficheiro multimédia', 2000);
+    if (has('spotifyLink')) versionUpdate.spotifyLink = parseOptionalUrl(body.spotifyLink, 'Spotify');
+    if (has('youtubeLink')) versionUpdate.youtubeLink = parseOptionalUrl(body.youtubeLink, 'YouTube');
 
-    // Verificar se o slug já existe (excluindo a música atual)
-    while (true) {
-      const { data: existingSlug } = await supabase
-        .from('Song')
-        .select('id')
-        .eq('slug', slug)
-        .neq('id', songId)
-        .single();
-
-      if (!existingSlug) break;
-      
-      slug = `${baseSlug}-${counter}`;
-      counter++;
+    // The slug is a public link: it changes only on explicit request.
+    let slug: string = existingSong.slug;
+    const requested = typeof body.slug === 'string' && body.slug !== existingSong.slug ? body.slug : null;
+    if (requested || body.regenerateSlug === true || !slug) {
+      const base = slugify(requested ?? title) || 'cantico';
+      slug = await firstFreeSlug(base, async (candidate) => {
+        const { data, error } = await supabase.from('Song').select('id').eq('slug', candidate).neq('id', songId).limit(1);
+        if (error) throw error;
+        return Boolean(data?.length);
+      });
+      songUpdate.slug = slug;
     }
 
-    // Processar tags usando a função utilitária
-    const processedTags = formatTagsForPostgreSQL(tags);
-
-    // Atualizar dados da música
-    const { error: updateSongError } = await supabase
-      .from('Song')
-      .update({
-        title: title.trim(),
-        slug,
-        type,
-        mainInstrument,
-        capo: capo || null,
-        moments,
-        tags: processedTags,
-        author: author?.trim() || null
-      })
-      .eq('id', songId);
-
+    // Version first: if it fails, the song row is left untouched.
+    if (existingSong.currentVersionId && Object.keys(versionUpdate).length > 0) {
+      const { error } = await supabase.from('SongVersion').update(versionUpdate).eq('id', existingSong.currentVersionId);
+      if (error) throw error;
+    }
+    const { error: updateSongError } = await supabase.from('Song').update(songUpdate).eq('id', songId);
     if (updateSongError) {
-      console.error('Error updating song:', updateSongError);
-      throw new Error(`Erro ao atualizar música: ${updateSongError.message}`);
-    }
-
-    // Se tem versão atual, atualizar os dados da versão
-    if (existingSong.currentVersionId) {
-      const { error: updateVersionError } = await supabase
-        .from('SongVersion')
-        .update({
-          sourceText: sourceText || '',
-          lyricsPlain: lyricsPlain || '',
-          keyOriginal: keyOriginal || null,
-          mediaUrl: mediaUrl || null,
-          spotifyLink: spotifyLink || null,
-          youtubeLink: youtubeLink || null
-        })
-        .eq('id', existingSong.currentVersionId);
-
-      if (updateVersionError) {
-        throw new Error(`Erro ao atualizar versão: ${updateVersionError.message}`);
+      if (isUniqueViolation(updateSongError)) {
+        return NextResponse.json({ error: 'Já existe uma música com essa ligação' }, { status: 409 });
       }
+      throw updateSongError;
     }
 
-    await logUserAction('song.updated', { song_id: songId, title, slug });
+    await revalidateSongs();
+    await logUserAction('song.updated', { song_id: songId, slug });
     return NextResponse.json({
       success: true,
       message: 'Música atualizada com sucesso',
@@ -190,7 +166,8 @@ async function PUTHandler(
     });
 
   } catch (error) {
-    console.error('Error in admin music PUT API:', error);
+    if (error instanceof ValidationError) return NextResponse.json({ error: error.message }, { status: 400 });
+    console.error('Error in admin music PUT API:', { message: (error as { message?: string })?.message });
     return NextResponse.json({ error: 'Erro interno do servidor' }, { status: 500 });
   }
 }

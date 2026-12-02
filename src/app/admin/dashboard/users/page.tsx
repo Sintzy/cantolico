@@ -3,46 +3,22 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useSession } from '@/hooks/useClerkSession';
 import { useRouter } from 'next/navigation';
+import { useUser } from '@clerk/nextjs';
 import Link from 'next/link';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Spinner, type SpinnerProps } from '@/components/ui/shadcn-io/spinner';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from '@/components/ui/dialog';
-import { Textarea } from '@/components/ui/textarea';
+import { Spinner } from '@/components/ui/shadcn-io/spinner';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { TableSkeleton } from '@/components/ui/skeleton';
-import { 
-  Users,
-  Search,
-  Filter,
-  ChevronLeft,
-  ChevronRight,
-  UserCheck,
-  UserX,
-  Crown,
-  Shield,
-  AlertCircle,
-  Mail,
-  Calendar,
-  Music,
-  ExternalLink,
-  Ban,
-  History,
-  CheckCircle,
-  AlertTriangle,
-  Clock,
-  Eye,
-  X,
-  RefreshCw,
-  UserPlus
-} from 'lucide-react';
+import { Users, Search, Filter, ChevronLeft, ChevronRight, UserCheck, UserX, Crown, Shield, AlertCircle, Mail, Calendar, Music, Ban, CheckCircle, AlertTriangle, Clock, Eye, X, RefreshCw, UserPlus } from 'lucide-react';
 import { toast } from 'sonner';
 import UserAvatar from '@/components/ui/user-avatar';
 import DeleteAccountModal from '@/components/DeleteAccountModal';
-import { useDebounce, useStableData, useWindowFocus } from '@/hooks/useOptimization';
+import { useDebounce, useStableData } from '@/hooks/useOptimization';
 
 interface User {
   id: string;
@@ -132,6 +108,7 @@ const MODERATION_ICONS = {
 export default function UsersManagement() {
   const { data: session, status } = useSession();
   const router = useRouter();
+  const { user: clerkUser } = useUser();
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -161,10 +138,7 @@ export default function UsersManagement() {
 
   // Use optimization hooks
   const debouncedSearchTerm = useDebounce(searchTerm, 400);
-  
-  // Create a stable cache key for the current search params
-  const cacheKey = `users-${currentPage}-${debouncedSearchTerm}-${roleFilter}-${statusFilter}`;
-  
+    
   // Define the fetch function for useStableData
   const fetchUsersData = useCallback(async (): Promise<UsersResponse> => {
     const params = new URLSearchParams({
@@ -186,13 +160,9 @@ export default function UsersManagement() {
 
   const { data: cachedData, loading: dataLoading, error: dataError, refresh: refreshData } = useStableData<UsersResponse>(
     fetchUsersData,
-    [currentPage, debouncedSearchTerm, roleFilter, statusFilter],
-    cacheKey
+    [currentPage, debouncedSearchTerm, roleFilter, statusFilter]
   );
   
-  // Get window focus state but don't use it for auto-refresh
-  const isWindowFocused = useWindowFocus();
-
   useEffect(() => {
     if (status === 'loading') return;
     
@@ -268,14 +238,11 @@ export default function UsersManagement() {
 
       // Forçar atualização da sessão se estivermos a alterar a nossa própria role
       if (session?.user?.id?.toString() === userId) {
-        console.log('🔄 Atualizando sessão após mudança de role própria...');
+        // Pedir ao Clerk a role atualizada e voltar a validar a página no servidor
+        await clerkUser?.reload();
+        router.refresh();
 
-        // Aguardar um pouco e recarregar a página para garantir sincronização
-        setTimeout(() => {
-          window.location.reload();
-        }, 1000);
-
-        toast.success(`Role alterada para ${newRole} com sucesso! A página será recarregada...`);
+        toast.success(`Role alterada para ${newRole} com sucesso!`);
       } else {
         toast.success(`Role alterada para ${newRole} com sucesso!`);
       }
@@ -547,7 +514,7 @@ export default function UsersManagement() {
               <div className="flex-1">
                 <div className="relative">
                   <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
-                  <Input
+                  <Input aria-label="Pesquisar utilizadores"
                     placeholder="Pesquisar por nome ou email..."
                     value={searchTerm}
                     onChange={(e) => handleSearch(e.target.value)}
@@ -557,7 +524,7 @@ export default function UsersManagement() {
               </div>
               <div className="w-full lg:w-48">
                 <Select value={roleFilter} onValueChange={handleRoleFilter}>
-                  <SelectTrigger>
+                  <SelectTrigger aria-label="Filtrar por role">
                     <SelectValue placeholder="Filtrar por role" />
                   </SelectTrigger>
                   <SelectContent>
@@ -571,7 +538,7 @@ export default function UsersManagement() {
               </div>
               <div className="w-full lg:w-48">
                 <Select value={statusFilter} onValueChange={handleStatusFilter}>
-                  <SelectTrigger>
+                  <SelectTrigger aria-label="Estado de moderação">
                     <SelectValue placeholder="Status moderação" />
                   </SelectTrigger>
                   <SelectContent>

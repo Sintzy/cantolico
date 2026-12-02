@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
 import { randomUUID } from "crypto";
-import { extractUserContext, logUserCreate } from '@/lib/user-action-logger';
-import { logUserAction } from '@/lib/logging-helpers';
+import { extractUserContext, logUserCreate, logUserAction } from '@/lib/logging-helpers';
 import { withPlaylistLogging } from '@/lib/api-route-wrapper';
 
 import { getClerkSession } from '@/lib/api-middleware';
+import { getPlaylistAccess } from '@/lib/data/playlists';
+import { firstOf, isUniqueViolation } from '@/lib/postgrest';
+import { findSongByIdOrSlug } from '@/lib/song-lookup';
 async function POSTHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -20,69 +22,32 @@ async function POSTHandler(
       );
     }
 
-    const { id } = await params;
-    const playlistId = id;
-    const body = await request.json();
-    const { songId } = body;
+    const { id: playlistId } = await params;
+    const body = await request.json().catch(() => null);
+    const songId = body?.songId;
 
-    if (!songId) {
+    if (typeof songId !== 'string' || !songId) {
       return NextResponse.json(
         { error: 'Song ID is required' },
         { status: 400 }
       );
     }
 
-    // Verificar se é o dono da playlist ou colaborador editor
-    const { data: playlist, error: playlistError } = await supabase
-      .from('Playlist')
-      .select('userId')
-      .eq('id', playlistId)
-      .single();
-
-    if (playlistError || !playlist) {
-      return NextResponse.json(
-        { error: 'Playlist not found' },
-        { status: 404 }
-      );
+    const access = await getPlaylistAccess(playlistId, session.user);
+    if (!access) {
+      return NextResponse.json({ error: 'Playlist not found' }, { status: 404 });
     }
-
-    // Verificar se é o dono
-    const isOwner = playlist.userId === session.user.id;
-    
-    // Se não é o dono, verificar se é colaborador editor
-    let isEditor = false;
-    if (!isOwner) {
-      const { data: membership } = await supabase
-        .from('PlaylistMember')
-        .select('role, status')
-        .eq('playlistId', playlistId)
-        .eq('userEmail', session.user.email)
-        .eq('status', 'ACCEPTED')
-        .eq('role', 'EDITOR')
-        .single();
-
-      isEditor = !!membership;
-    }
-
-    if (!isOwner && !isEditor) {
+    if (!access.canEdit) {
       return NextResponse.json(
         { error: 'Access denied. Only playlist owner or editors can add songs.' },
         { status: 403 }
       );
     }
 
-    // Verificar se a música existe
-    const { data: song, error: songError } = await supabase
-      .from('Song')
-      .select('id')
-      .or(`id.eq.${songId},slug.eq.${songId}`)
-      .single();
-
-    if (songError || !song) {
-      return NextResponse.json(
-        { error: 'Song not found' },
-        { status: 404 }
-      );
+    const { song, error: songError } = await findSongByIdOrSlug<{ id: string }>(songId, 'id');
+    if (songError) throw songError;
+    if (!song) {
+      return NextResponse.json({ error: 'Song not found' }, { status: 404 });
     }
 
     const actualSongId = song.id;
@@ -128,6 +93,9 @@ async function POSTHandler(
       .select()
       .single();
 
+    if (isUniqueViolation(createError)) {
+      return NextResponse.json({ error: 'Song already in playlist' }, { status: 400 });
+    }
     if (createError || !playlistItem) {
       throw new Error(`Supabase error: ${createError?.message}`);
     }
@@ -145,100 +113,46 @@ async function POSTHandler(
         songId: actualSongId,
         order: nextOrder,
       },
-      metadata: {
-        isOwner,
-        isEditor,
-      },
+      metadata: { isOwner: access.isOwner },
     });
 
-    // Buscar detalhes da música separadamente
-    const { data: songDetails, error: songDetailsError } = await supabase
-      .from('Song')
-      .select(`
-        id,
-        title,
-        slug,
-        currentVersionId
-      `)
-      .eq('id', actualSongId)
-      .single();
-
-    if (songDetailsError || !songDetails) {
-      console.warn('Could not fetch song details:', songDetailsError);
-    }
-
-    // Buscar versão atual se existir
-    let versionDetails = null;
-    if (songDetails?.currentVersionId) {
-      const { data: version } = await supabase
-        .from('SongVersion')
+    const [songResult, userResult, starResult] = await Promise.all([
+      supabase
+        .from('Song')
         .select(`
-          id,
-          versionNumber,
-          sourceText,
-          lyricsPlain,
-          renderedHtml
+          id, title, slug, currentVersionId,
+          SongVersion!Song_currentVersionId_fkey (id, versionNumber, sourceText, lyricsPlain, renderedHtml),
+          Star(count)
         `)
-        .eq('id', songDetails.currentVersionId)
-        .single();
-      
-      versionDetails = version;
-    }
+        .eq('id', actualSongId)
+        .single(),
+      supabase.from('User').select('id, name, image').eq('id', session.user.id).single(),
+      supabase.from('Star').select('songId').eq('songId', actualSongId).eq('userId', session.user.id).limit(1),
+    ]);
+    if (songResult.error) console.warn('Could not fetch song details', { code: songResult.error.code });
 
-    // Buscar detalhes do usuário
-    const { data: userDetails } = await supabase
-      .from('User')
-      .select('id, name, image')
-      .eq('id', session.user.id)
-      .single();
-
-    // Montar resposta completa
-    const completePlaylistItem = {
-      ...playlistItem,
-      Song: songDetails ? {
-        ...songDetails,
-        SongVersion: versionDetails ? [versionDetails] : []
-      } : null,
-      User: userDetails
-    };
-
-    // Buscar contagem de stars para a música
-    const { count: starCount } = await supabase
-      .from('Star')
-      .select('songId', { count: 'exact', head: true })
-      .eq('songId', actualSongId);
-
-    let isStarred = false;
-    if (session?.user?.id) {
-      const { data: userStar } = await supabase
-        .from('Star')
-        .select('songId')
-        .eq('songId', actualSongId)
-        .eq('userId', session.user.id)
-        .maybeSingle();
-      isStarred = !!userStar;
-    }
-
-    // Reformatar dados para manter compatibilidade
+    const details = songResult.data as any;
+    const starCount = firstOf<{ count: number }>(details?.Star)?.count || 0;
     const formattedItem = {
       ...playlistItem,
       song: {
-        ...songDetails,
-        currentVersion: versionDetails || null,
-        _count: {
-          stars: starCount || 0
-        },
-        starCount: starCount || 0,
-        isStarred,
+        id: actualSongId,
+        title: details?.title,
+        slug: details?.slug,
+        currentVersionId: details?.currentVersionId,
+        currentVersion: firstOf(details?.SongVersion),
+        _count: { stars: starCount },
+        starCount,
+        isStarred: Boolean(starResult.data?.length),
       },
-      addedBy: userDetails || null
+      addedBy: userResult.data || null
     };
 
     await logUserAction('playlist.song.created', { playlist_id: playlistId, song_id: actualSongId });
     return NextResponse.json(formattedItem, { status: 201 });
 
   } catch (error) {
-    console.error('Error adding song to playlist:', error);
+    console.error('Error adding song to playlist:', { message: (error as { message?: string })?.message });
     return NextResponse.json(
       { error: 'Internal server error' },
       { status: 500 }
@@ -272,60 +186,23 @@ async function DELETEHandler(
       );
     }
 
-    // Buscar música por ID ou slug
-    const { data: song, error: songError } = await supabase
-      .from('Song')
-      .select('id')
-      .or(`id.eq.${songIdOrSlug},slug.eq.${songIdOrSlug}`)
-      .single();
-
-    if (songError || !song) {
-      return NextResponse.json(
-        { error: 'Song not found' },
-        { status: 404 }
-      );
+    const access = await getPlaylistAccess(playlistId, session.user);
+    if (!access) {
+      return NextResponse.json({ error: 'Playlist not found' }, { status: 404 });
     }
-
-    const songId = song.id;
-
-    // Verificar se é o dono da playlist ou colaborador editor
-    const { data: playlist, error: playlistError } = await supabase
-      .from('Playlist')
-      .select('userId')
-      .eq('id', playlistId)
-      .single();
-
-    if (playlistError || !playlist) {
-      return NextResponse.json(
-        { error: 'Playlist not found' },
-        { status: 404 }
-      );
-    }
-
-    // Verificar se é o dono
-    const isOwner = playlist.userId === session.user.id;
-    
-    // Se não é o dono, verificar se é colaborador editor
-    let isEditor = false;
-    if (!isOwner) {
-      const { data: membership } = await supabase
-        .from('PlaylistMember')
-        .select('role, status')
-        .eq('playlistId', playlistId)
-        .eq('userEmail', session.user.email)
-        .eq('status', 'ACCEPTED')
-        .eq('role', 'EDITOR')
-        .single();
-
-      isEditor = !!membership;
-    }
-
-    if (!isOwner && !isEditor) {
+    if (!access.canEdit) {
       return NextResponse.json(
         { error: 'Access denied. Only playlist owner or editors can remove songs.' },
         { status: 403 }
       );
     }
+
+    const { song, error: songError } = await findSongByIdOrSlug<{ id: string }>(songIdOrSlug, 'id');
+    if (songError) throw songError;
+    if (!song) {
+      return NextResponse.json({ error: 'Song not found' }, { status: 404 });
+    }
+    const songId = song.id;
 
     // Remover item da playlist
     const { error: deleteError } = await supabase
@@ -342,7 +219,7 @@ async function DELETEHandler(
     return NextResponse.json({ success: true });
 
   } catch (error) {
-    console.error('Error removing song from playlist:', error);
+    console.error('Error removing song from playlist:', { message: (error as { message?: string })?.message });
     return NextResponse.json(
       { error: 'Internal server error' },
       { status: 500 }

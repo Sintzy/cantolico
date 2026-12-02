@@ -7,7 +7,8 @@
  * - Rastrear e limpar ficheiros órfãos
  */
 
-import { supabase } from './supabase-client';
+import { adminSupabase as supabase } from '@/lib/supabase-admin';
+import { chunk, fetchAllRows } from './postgrest';
 import { FileDeletionReason } from '@/types/song-files';
 import { logger } from './logger';
 import { LogCategory } from '@/types/logging';
@@ -42,14 +43,18 @@ export async function markFilesForDeletion(
       tags: ['file-cleanup', 'soft-delete']
     });
 
-    const { data, error } = await supabase
-      .from('SongFile')
-      .update({
-        deletedAt: new Date().toISOString(),
-        deletionReason: reason
-      })
-      .in('id', fileIds)
-      .select('id, fileName, fileKey');
+    const data: Array<{ id: string; fileName: string; fileKey: string }> = [];
+    let error: { message: string; code?: string } | null = null;
+    const deletedAt = new Date().toISOString();
+    for (const ids of chunk(fileIds, 100)) {
+      const response = await supabase
+        .from('SongFile')
+        .update({ deletedAt, deletionReason: reason })
+        .in('id', ids)
+        .select('id, fileName, fileKey');
+      if (response.error) { error = response.error; break; }
+      data.push(...(response.data || []));
+    }
 
     if (error) {
       logger.error('Failed to mark files for deletion', {
@@ -92,59 +97,51 @@ export async function markFilesForDeletion(
   }
 }
 
+/** Upper bound of submission folders purged in one run. */
+const MAX_SUBMISSIONS_PER_PURGE = 50;
+
 /**
- * Marca ficheiros de uma submissão rejeitada para eliminação
+ * Removes the storage folder of submissions rejected more than
+ * FILE_RETENTION_DAYS ago. Opt-in: runs only with
+ * CLEANUP_REJECTED_SUBMISSIONS=true.
  */
-export async function markSubmissionFilesForDeletion(
-  submissionId: string
-): Promise<{ success: boolean; markedCount: number }> {
-  try {
-    // Para submissões, os ficheiros estão no storage mas não na tabela SongFile
-    // Vamos apenas logar e adicionar à fila de limpeza do storage
-    
-    logger.info('Marking submission files for deletion', {
-      category: LogCategory.SUBMISSION,
-      domain: { submission_id: submissionId },
-      details: {
-        storage_path: `songs/${submissionId}/`,
-        retention_days: FILE_RETENTION_DAYS
-      },
-      tags: ['submission-rejection', 'file-cleanup']
+export async function purgeRejectedSubmissionFiles(): Promise<{ enabled: boolean; removedObjects: number }> {
+  if (process.env.CLEANUP_REJECTED_SUBMISSIONS !== 'true') return { enabled: false, removedObjects: 0 };
+
+  const cutoff = new Date(Date.now() - FILE_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  // Newest first, so already-emptied folders do not crowd out new ones.
+  const { data: submissions, error } = await supabase
+    .from('SongSubmission')
+    .select('id')
+    .eq('status', 'REJECTED')
+    .lt('reviewedAt', cutoff)
+    .order('reviewedAt', { ascending: false })
+    .limit(MAX_SUBMISSIONS_PER_PURGE);
+  if (error) {
+    logger.error('Failed to list rejected submissions', {
+      category: LogCategory.DATABASE,
+      error: { error_message: error.message, error_type: error.code }
     });
-
-    // Listar ficheiros no storage para esta submissão
-    const { data: files, error: listError } = await supabase.storage
-      .from('songs')
-      .list(`songs/${submissionId}`);
-
-    if (listError || !files || files.length === 0) {
-      return { success: true, markedCount: 0 };
-    }
-
-    // Criar registos de ficheiros pendentes de limpeza
-    // (Vamos criar uma função auxiliar para isto)
-    const fileKeys = files.map(f => `songs/${submissionId}/${f.name}`);
-    
-    logger.info('Submission files scheduled for cleanup', {
-      category: LogCategory.SUBMISSION,
-      domain: { submission_id: submissionId },
-      details: {
-        file_count: fileKeys.length,
-        file_keys: fileKeys
-      }
-    });
-
-    return { success: true, markedCount: fileKeys.length };
-  } catch (error) {
-    logger.error('Error marking submission files for deletion', {
-      category: LogCategory.SUBMISSION,
-      domain: { submission_id: submissionId },
-      error: {
-        error_message: error instanceof Error ? error.message : String(error)
-      }
-    });
-    return { success: false, markedCount: 0 };
+    return { enabled: true, removedObjects: 0 };
   }
+
+  let removedObjects = 0;
+  for (const { id } of submissions || []) {
+    const { data: objects, error: listError } = await supabase.storage.from('songs').list(`songs/${id}`, { limit: 200 });
+    if (listError || !objects?.length) continue;
+    const keys = objects.map(object => `songs/${id}/${object.name}`);
+    const { error: removeError } = await supabase.storage.from('songs').remove(keys);
+    if (removeError) {
+      logger.warn('Failed to purge rejected submission files', {
+        category: LogCategory.UPLOAD,
+        domain: { submission_id: id },
+        error: { error_message: removeError.message }
+      });
+      continue;
+    }
+    removedObjects += keys.length;
+  }
+  return { enabled: true, removedObjects };
 }
 
 /**
@@ -195,21 +192,25 @@ export async function cleanupExpiredFiles(): Promise<CleanupResult> {
     const cutoffIso = cutoffDate.toISOString();
 
     // Buscar ficheiros marcados para eliminação há mais de 30 dias
-    const { data: expiredFiles, error: fetchError } = await supabase
-      .from('SongFile')
-      .select('id, fileName, fileKey, fileSize, deletionReason, deletedAt')
-      .not('deletedAt', 'is', null)
-      .lt('deletedAt', cutoffIso);
-
-    if (fetchError) {
+    let expiredFiles: any[];
+    try {
+      expiredFiles = await fetchAllRows((rangeFrom, rangeTo) => supabase
+        .from('SongFile')
+        .select('id, fileName, fileKey, fileSize, deletionReason, deletedAt')
+        .not('deletedAt', 'is', null)
+        .lt('deletedAt', cutoffIso)
+        .order('id', { ascending: true })
+        .range(rangeFrom, rangeTo));
+    } catch (error) {
+      const fetchError = error as { message?: string; code?: string };
       logger.error('Failed to fetch expired files', {
         category: LogCategory.DATABASE,
         error: {
-          error_message: fetchError.message,
+          error_message: fetchError.message || 'unknown',
           error_type: fetchError.code
         }
       });
-      result.errors.push(`Database error: ${fetchError.message}`);
+      result.errors.push('Database error while listing expired files');
       return result;
     }
 
@@ -370,39 +371,58 @@ export async function findAndMarkOrphanedFiles(): Promise<{ success: boolean; or
     });
 
     // Buscar ficheiros onde songVersionId não existe mais
-    const { data: orphanedFiles, error } = await supabase
+    const orphanedFiles = await fetchAllRows<any>((from, to) => supabase
       .from('SongFile')
       .select('id, fileName, fileKey, songVersionId')
-      .is('deletedAt', null);
+      .is('deletedAt', null)
+      .order('id', { ascending: true })
+      .range(from, to));
 
-    if (error) {
-      logger.error('Failed to scan for orphaned files', {
+    if (orphanedFiles.length === 0) {
+      return { success: true, orphanedCount: 0 };
+    }
+
+    // Verificar quais versões ainda existem (em blocos, para limitar o URL)
+    const versionIds = [...new Set(orphanedFiles.map(f => f.songVersionId))];
+    const existingVersions: Array<{ id: string }> = [];
+    let versionsError: { message: string; code?: string } | null = null;
+    for (const ids of chunk(versionIds, 100)) {
+      const { data, error } = await supabase.from('SongVersion').select('id').in('id', ids);
+      if (error || !data) {
+        versionsError = error ?? { message: 'SongVersion lookup returned no data' };
+        break;
+      }
+      existingVersions.push(...data);
+    }
+
+    // Fail closed: an error or an empty answer would otherwise mark every file
+    // as orphaned and get the whole catalogue physically deleted 30 days later.
+    if (versionsError || (versionIds.length > 0 && existingVersions.length === 0)) {
+      logger.error('Orphan scan aborted: could not verify song versions', {
         category: LogCategory.DATABASE,
-        error: {
-          error_message: error.message,
-          error_type: error.code
-        }
+        error: versionsError
+          ? { error_message: versionsError.message, error_type: versionsError.code }
+          : { error_message: 'SongVersion lookup returned no rows', error_type: 'EMPTY_RESULT' }
       });
       return { success: false, orphanedCount: 0 };
     }
 
-    if (!orphanedFiles || orphanedFiles.length === 0) {
-      return { success: true, orphanedCount: 0 };
-    }
-
-    // Verificar quais versões ainda existem
-    const versionIds = [...new Set(orphanedFiles.map(f => f.songVersionId))];
-    const { data: existingVersions } = await supabase
-      .from('SongVersion')
-      .select('id')
-      .in('id', versionIds);
-
-    const existingVersionIds = new Set(existingVersions?.map(v => v.id) || []);
+    const existingVersionIds = new Set(existingVersions.map(v => v.id));
     
     // Identificar ficheiros órfãos
     const orphanedFileIds = orphanedFiles
       .filter(f => !existingVersionIds.has(f.songVersionId))
       .map(f => f.id);
+
+    // Sanity cap: a single run must not condemn a large share of the catalogue.
+    const MAX_ORPHAN_RATIO = 0.05;
+    if (orphanedFileIds.length > Math.max(5, orphanedFiles.length * MAX_ORPHAN_RATIO)) {
+      logger.error('Orphan scan aborted: unexpectedly many orphaned files', {
+        category: LogCategory.SYSTEM,
+        details: { orphaned_count: orphanedFileIds.length, scanned_count: orphanedFiles.length }
+      });
+      return { success: false, orphanedCount: 0 };
+    }
 
     if (orphanedFileIds.length === 0) {
       logger.info('No orphaned files found', {

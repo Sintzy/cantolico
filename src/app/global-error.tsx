@@ -2,7 +2,7 @@
 
 export default function GlobalError({ reset }: { error: Error & { digest?: string }; reset: () => void }) {
   return (
-    <html lang="pt">
+    <html lang="pt-PT">
       <body style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '100vh', fontFamily: 'sans-serif', gap: '16px' }}>
         <h2 style={{ fontSize: '1.25rem', fontWeight: 600, color: '#1c1917' }}>Algo correu mal</h2>
         <button

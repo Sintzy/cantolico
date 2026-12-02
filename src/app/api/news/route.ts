@@ -26,6 +26,8 @@ export async function GET(request: NextRequest) {
       .from('News')
       .select('id,title,slug,summary,coverImageUrl,publishedAt')
       .eq('isPublished', true)
+      // Scheduled news stays hidden until its publication date.
+      .or(`publishedAt.is.null,publishedAt.lte."${new Date(now).toISOString()}"`)
       .order('publishedAt', { ascending: false })
       .limit(12);
 

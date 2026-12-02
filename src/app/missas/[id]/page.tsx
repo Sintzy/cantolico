@@ -10,6 +10,8 @@ interface PageProps {
   params: Promise<{ id: string }>;
 }
 
+export const dynamic = 'force-dynamic';
+
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { id } = await params;
   
@@ -19,7 +21,8 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     .eq('id', id)
     .single();
 
-  if (!mass) {
+  // Names of private Masses are not described to whoever holds the link.
+  if (!mass || mass.visibility === 'PRIVATE') {
     return buildMetadata({
       title: 'Missa não encontrada',
       description: 'Esta missa não existe no Cantólico.',
@@ -61,7 +64,6 @@ async function getMass(id: string, userId?: number, userEmail?: string, userRole
       User!Mass_userId_fkey (
         id,
         name,
-        email,
         image
       ),
       MassItem (
@@ -80,7 +82,7 @@ async function getMass(id: string, userId?: number, userEmail?: string, userRole
           tags,
           author,
           capo,
-          SongVersion!SongVersion_songId_fkey (
+          SongVersion!Song_currentVersionId_fkey (
             sourceText,
             keyOriginal
           )
@@ -131,22 +133,28 @@ async function getMass(id: string, userId?: number, userEmail?: string, userRole
     })
     .map((item: any) => ({
       ...item,
+      Song: undefined,
       song: item.Song ? {
         ...item.Song,
-        currentVersion: item.Song.SongVersion?.[0] || null
+        currentVersion: (Array.isArray(item.Song.SongVersion) ? item.Song.SongVersion[0] : item.Song.SongVersion) || null
       } : null
     }));
 
   const membership = findMembershipByEmail(mass.MassMember, userEmail);
 
+  // Collaborator addresses are only for the owner, admins and accepted members.
+  const canSeeMembers = isOwner || isAdmin || membership?.status === 'ACCEPTED';
+  const members = canSeeMembers ? mass.MassMember || [] : [];
+
   return {
     ...mass,
+    MassMember: undefined,
     user: (Array.isArray(mass.User) ? mass.User[0] : mass.User) || null,
     items: sortedItems,
-    members: mass.MassMember || [],
+    members,
     _count: {
       items: sortedItems.length,
-      members: (mass.MassMember || []).length
+      members: members.length
     },
     isOwner,
     canEdit: canEditMass(mass.userId, userId, userRole, membership),

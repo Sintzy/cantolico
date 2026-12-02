@@ -1,11 +1,21 @@
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
 import { NextResponse } from 'next/server';
-import {
-  mapStripeSubscriptionStatus,
-  retrieveLatestCustomerSubscription,
-  retrieveSubscription,
-  StripeSubscription,
-} from '@/lib/stripe';
+import { mapStripeSubscriptionStatus, retrieveLatestCustomerSubscription, retrieveSubscription, subscriptionPeriodEndIso } from '@/lib/stripe';
+import { isPremiumState, needsStripeReconciliation } from '@/lib/billing/premium-state';
+
+export { isPremiumState };
+
+/** Minimum time between Stripe lookups for the same account (per server instance). */
+const RECONCILE_INTERVAL_MS = 15 * 60 * 1000;
+const lastReconciliation = new Map<number, number>();
+
+function claimReconciliation(userId: number): boolean {
+  const now = Date.now();
+  if (now - (lastReconciliation.get(userId) ?? 0) < RECONCILE_INTERVAL_MS) return false;
+  if (lastReconciliation.size > 1000) lastReconciliation.clear();
+  lastReconciliation.set(userId, now);
+  return true;
+}
 
 export type UserPlan = 'free' | 'premium';
 export type UserPlanStatus = 'inactive' | 'active' | 'past_due' | 'canceled';
@@ -31,37 +41,6 @@ export interface PremiumState {
   premiumSource: 'stripe' | 'manual' | 'free';
 }
 
-function premiumDateIsValid(premiumUntil: string | null): boolean {
-  if (!premiumUntil) return true;
-  return new Date(premiumUntil).getTime() > Date.now();
-}
-
-export function isPremiumState(input: {
-  plan?: string | null;
-  status?: string | null;
-  premiumUntil?: string | null;
-  role?: string | null;
-}): boolean {
-  // Administrators receive every Premium entitlement without needing a
-  // separate paid plan. Keep this in the central access check so all feature
-  // gates (including future ones) enforce the same policy.
-  if (input.role === 'ADMIN') return true;
-
-  if (input.plan !== 'premium') return false;
-
-  if (input.status === 'canceled') {
-    return Boolean(input.premiumUntil) && premiumDateIsValid(input.premiumUntil || null);
-  }
-
-  return premiumDateIsValid(input.premiumUntil || null);
-}
-
-function periodEndToIso(subscription: StripeSubscription): string | null {
-  return subscription.current_period_end
-    ? new Date(subscription.current_period_end * 1000).toISOString()
-    : null;
-}
-
 async function syncPremiumStateFromStripe(data: {
   id: number;
   stripeCustomerId: string | null;
@@ -84,7 +63,7 @@ async function syncPremiumStateFromStripe(data: {
   if (!subscription) return null;
 
   const { plan, planStatus } = mapStripeSubscriptionStatus(subscription.status);
-  const premiumUntil = periodEndToIso(subscription);
+  const premiumUntil = subscriptionPeriodEndIso(subscription);
   const stripeCustomerId = typeof subscription.customer === 'string'
     ? subscription.customer
     : data.stripeCustomerId;
@@ -104,7 +83,7 @@ async function syncPremiumStateFromStripe(data: {
     .eq('id', data.id);
 
   if (error) {
-    console.error('[PREMIUM] Failed to sync Stripe state:', error);
+    console.error('[PREMIUM] Failed to sync Stripe state:', { userId: data.id, code: error.code });
   }
 
   return {
@@ -142,13 +121,13 @@ export async function getUserPremiumState(userId: number): Promise<PremiumState>
   let stripeCustomerId = data.stripeCustomerId || null;
   let stripeSubscriptionId = data.stripeSubscriptionId || null;
 
-  if (!isPremium && (data.stripeSubscriptionId || data.stripeCustomerId)) {
+  if (needsStripeReconciliation({ plan, status, premiumUntil, role: data.role, stripeSubscriptionId }) && claimReconciliation(data.id)) {
     const synced = await syncPremiumStateFromStripe({
       id: data.id,
       stripeCustomerId: data.stripeCustomerId || null,
       stripeSubscriptionId: data.stripeSubscriptionId || null,
     }).catch(error => {
-      console.error('[PREMIUM] Stripe fallback sync failed:', error);
+      console.error('[PREMIUM] Stripe fallback sync failed:', error instanceof Error ? error.message : 'unknown error');
       return null;
     });
 
@@ -206,9 +185,10 @@ export async function getUserResourceCount(
     .select('id', { count: 'exact', head: true })
     .eq('userId', userId);
 
+  // Throw rather than report 0, which would let free accounts past their limit.
   if (error) {
-    console.error(`[PREMIUM] Failed to count ${table}:`, error);
-    return 0;
+    console.error(`[PREMIUM] Failed to count ${table}:`, { code: error.code });
+    throw new Error(`Failed to count ${table}`);
   }
 
   return count || 0;

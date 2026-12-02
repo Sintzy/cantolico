@@ -5,6 +5,7 @@ import { Bell, FileText, AlertCircle, AlertTriangle, Info, CheckCircle, HelpCirc
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { trackEvent } from '@/lib/umami';
 
 interface PopupBanner {
@@ -17,6 +18,29 @@ interface PopupBanner {
 }
 
 const STORAGE_KEY = 'dismissedPopups';
+const SESSION_KEY = 'closedPopups';
+
+/** Never interrupt someone who is singing from a song page or following a Mass. */
+function isStagePage(pathname: string) {
+  const onSong = pathname.startsWith('/musics/') && !pathname.startsWith('/musics/create');
+  return onSong || new URLSearchParams(window.location.search).has('massId');
+}
+
+function readIds(storage: () => Storage, key: string): Set<string> {
+  try {
+    return new Set<string>(JSON.parse(storage().getItem(key) || '[]'));
+  } catch {
+    return new Set();
+  }
+}
+
+function addId(storage: () => Storage, key: string, id: string) {
+  try {
+    storage().setItem(key, JSON.stringify([...readIds(storage, key).add(id)]));
+  } catch {
+    // Storage can be unavailable (private mode); the popup then returns on reload.
+  }
+}
 
 const getPopupStyles = (type: PopupBanner['type']) => {
   switch (type) {
@@ -64,48 +88,60 @@ function parseMessage(message: string): (string | React.ReactNode)[] {
 }
 
 export default function AnnouncementPopup() {
+  const pathname = usePathname();
   const [popup, setPopup] = useState<PopupBanner | null>(null);
-  const [open, setOpen] = useState(false);
+  const [closed, setClosed] = useState(false);
+  const [allowed, setAllowed] = useState(false);
 
   useEffect(() => {
-    const scheduleFetch = () => {
-      const dismissed = new Set<string>(
-        JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]')
-      );
+    setAllowed(!isStagePage(pathname));
+  }, [pathname]);
 
-      fetch('/api/banners/active?page=ALL')
+  useEffect(() => {
+    const controller = new AbortController();
+    const scheduleFetch = () => {
+      const dismissed = readIds(() => localStorage, STORAGE_KEY);
+      const closedNow = readIds(() => sessionStorage, SESSION_KEY);
+
+      fetch('/api/banners/active?page=ALL', { signal: controller.signal })
         .then(r => r.ok ? r.json() : [])
         .then((banners: PopupBanner[]) => {
           const candidate = banners
-            .filter(b => b.position === 'POPUP' && !dismissed.has(b.id))
+            .filter(b => b.position === 'POPUP' && !dismissed.has(b.id) && !closedNow.has(b.id))
             .sort((a, b) => b.priority - a.priority)[0];
 
-          if (candidate) {
-            setPopup(candidate);
-            setOpen(true);
-            trackEvent('popup_shown', { popupId: candidate.id, type: candidate.type });
-          }
+          if (candidate) setPopup(candidate);
         })
+        // Announcements are optional; a failure must not interrupt the page.
         .catch(() => {});
     };
 
     if ('requestIdleCallback' in window) {
-      (window as any).requestIdleCallback(scheduleFetch, { timeout: 2000 });
-    } else {
-      const t = setTimeout(scheduleFetch, 400);
-      return () => clearTimeout(t);
+      const handle = window.requestIdleCallback(scheduleFetch, { timeout: 2000 });
+      return () => {
+        window.cancelIdleCallback(handle);
+        controller.abort();
+      };
     }
+    const timeout = setTimeout(scheduleFetch, 400);
+    return () => {
+      clearTimeout(timeout);
+      controller.abort();
+    };
   }, []);
+
+  const open = Boolean(popup) && allowed && !closed;
+
+  useEffect(() => {
+    if (open && popup) trackEvent('popup_shown', { popupId: popup.id, type: popup.type });
+  }, [open, popup]);
 
   const dismiss = (permanent: boolean) => {
     if (!popup) return;
-    if (permanent) {
-      const dismissed = new Set<string>(JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'));
-      dismissed.add(popup.id);
-      localStorage.setItem(STORAGE_KEY, JSON.stringify([...dismissed]));
-    }
+    if (permanent) addId(() => localStorage, STORAGE_KEY, popup.id);
+    addId(() => sessionStorage, SESSION_KEY, popup.id);
     trackEvent('popup_dismissed', { popupId: popup.id, permanent });
-    setOpen(false);
+    setClosed(true);
   };
 
   if (!popup) return null;
@@ -114,8 +150,8 @@ export default function AnnouncementPopup() {
   const Icon = styles.icon;
 
   return (
-    <Dialog open={open} onOpenChange={() => dismiss(false)}>
-      <DialogContent className="sm:max-w-lg">
+    <Dialog open={open} onOpenChange={(next) => { if (!next) dismiss(false); }}>
+      <DialogContent className="sm:max-w-lg" aria-describedby={undefined}>
         <DialogHeader>
           <div className="flex items-center gap-3 mb-1">
             <div className={`p-2 rounded-lg ${styles.badge}`}>

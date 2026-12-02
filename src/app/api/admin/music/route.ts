@@ -3,6 +3,9 @@ import { adminSupabase as supabase } from '@/lib/supabase-admin';
 import { logUserAction } from '@/lib/logging-helpers';
 import { withAdminLogging } from '@/lib/api-route-wrapper';
 import { getClerkSession } from '@/lib/api-middleware';
+import { escapeLike, isSafeId, parsePagination } from '@/lib/postgrest';
+import { countSongReferences, deleteSong } from '@/lib/song-deletion';
+import { revalidateSongs } from '@/lib/revalidate-songs';
 async function GETHandler(req: NextRequest) {
   try {
     const session = await getClerkSession();
@@ -11,12 +14,9 @@ async function GETHandler(req: NextRequest) {
     }
 
     const { searchParams } = new URL(req.url);
-    const page = parseInt(searchParams.get('page') || '1', 10);
-    const limit = parseInt(searchParams.get('limit') || '10', 10);
-    const search = searchParams.get('search') || '';
+    const { page, limit, offset } = parsePagination(searchParams.get('page'), searchParams.get('limit'), { defaultLimit: 10 });
+    const search = (searchParams.get('search') || '').slice(0, 100);
     const type = searchParams.get('type') || '';
-    
-    const offset = (page - 1) * limit;
 
     // Construir query base 
     let query = supabase
@@ -51,7 +51,7 @@ async function GETHandler(req: NextRequest) {
 
     // Aplicar filtros
     if (search) {
-      query = query.ilike('title', `%${search}%`);
+      query = query.ilike('title', `%${escapeLike(search)}%`);
     }
 
     if (type && type !== '') {
@@ -61,7 +61,7 @@ async function GETHandler(req: NextRequest) {
     const { data: songs, error, count } = await query;
 
     if (error) {
-      console.error('Error fetching songs:', error);
+      console.error('Error fetching songs:', { code: error.code });
       return NextResponse.json({ error: 'Erro ao buscar músicas' }, { status: 500 });
     }
 
@@ -117,86 +117,34 @@ async function DELETEHandler(req: NextRequest) {
       return NextResponse.json({ error: 'Não autorizado' }, { status: 401 });
     }
 
-    const { songId } = await req.json();
-    if (!songId) {
+    const body = await req.json().catch(() => null);
+    const songId = body?.songId;
+    if (!isSafeId(songId)) {
       return NextResponse.json({ error: 'ID da música não fornecido' }, { status: 400 });
     }
 
-    // 1. Primeiro, remover a referência currentVersionId da música para evitar violação de foreign key
-    const { error: updateSongError } = await supabase
-      .from('Song')
-      .update({ currentVersionId: null })
-      .eq('id', songId);
-
-    if (updateSongError) {
-      throw new Error(`Erro ao remover referência da versão atual: ${updateSongError.message}`);
+    // Checked first: masses must never lose songs as a side effect of this screen.
+    const references = await countSongReferences(songId);
+    if (references.mass_items > 0 || references.mass_template_items > 0) {
+      return NextResponse.json({
+        error: `A música é usada em ${references.mass_items + references.mass_template_items} entradas de missas ou modelos. Remove-a primeiro.`,
+        references,
+      }, { status: 409 });
     }
 
-    // 2. Apagar favoritos relacionados
-    const { error: favoriteError, count: favoritesDeleted } = await supabase
-      .from('Favorite')
-      .delete({ count: 'exact' })
-      .eq('songId', songId);
+    const { count: favoritesDeleted } = await supabase
+      .from('Star').select('*', { count: 'exact', head: true }).eq('songId', songId);
+    const { versionsDeleted } = await deleteSong(songId, { removeMassReferences: false });
 
-    if (favoriteError) {
-      throw new Error(`Erro ao apagar favoritos: ${favoriteError.message}`);
-    }
-
-    // 3. Apagar estrelas relacionadas
-    const { error: starError } = await supabase
-      .from('Star')
-      .delete()
-      .eq('songId', songId);
-
-    if (starError) {
-      throw new Error(`Erro ao apagar estrelas: ${starError.message}`);
-    }
-
-    // 4. Apagar playlist items relacionados
-    const { error: playlistItemError } = await supabase
-      .from('PlaylistItem')
-      .delete()
-      .eq('songId', songId);
-
-    if (playlistItemError) {
-      throw new Error(`Erro ao apagar playlist items: ${playlistItemError.message}`);
-    }
-
-    // 5. Agora apagar todas as versões da música (já não há foreign key constraint)
-    const { error: versionError, count: versionsDeleted } = await supabase
-      .from('SongVersion')
-      .delete({ count: 'exact' })
-      .eq('songId', songId);
-
-    if (versionError) {
-      throw new Error(`Erro ao apagar versões: ${versionError.message}`);
-    }
-
-    // 6. Por fim, apagar a música
-    const { error: songError } = await supabase
-      .from('Song')
-      .delete()
-      .eq('id', songId);
-
-    if (songError) {
-      throw new Error(`Erro ao apagar música: ${songError.message}`);
-    }
-
+    await revalidateSongs();
     await logUserAction('song.deleted', { song_id: songId });
     return NextResponse.json({
       success: true,
-      details: {
-        versionsDeleted: versionsDeleted || 0,
-        favoritesDeleted: favoritesDeleted || 0,
-      },
+      details: { versionsDeleted, favoritesDeleted: favoritesDeleted || 0 },
     });
   } catch (error) {
-    console.error('Erro ao eliminar música:', error);
-    const errorMessage = error instanceof Error ? error.message : 'Erro interno ao eliminar música';
-    return NextResponse.json({
-      error: errorMessage,
-      details: error instanceof Error ? error.stack : 'Erro desconhecido'
-    }, { status: 500 });
+    console.error('Erro ao eliminar música:', { message: (error as { message?: string })?.message });
+    return NextResponse.json({ error: 'Erro interno ao eliminar música' }, { status: 500 });
   }
 }
 

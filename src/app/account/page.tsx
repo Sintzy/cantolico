@@ -9,6 +9,8 @@ export const metadata = {
   description: 'Gerir a minha conta e configurações',
 };
 
+export const dynamic = 'force-dynamic';
+
 export default async function AccountPage() {
   const user = await getAuthenticatedUser();
 

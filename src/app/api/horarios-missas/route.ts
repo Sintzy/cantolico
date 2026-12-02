@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { clientAddress, enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 
 const API_URL = 'https://hsccsaenntsvagbkhfwe.supabase.co/functions/v1/missas-api';
 
@@ -17,6 +18,9 @@ function jsonError(error: string, status: number) {
  * reaches the browser; this route only exposes the public church information.
  */
 export async function GET(request: NextRequest) {
+  const limited = await enforceRateLimit(RATE_LIMITS.churchSearch, clientAddress(request.headers));
+  if (limited) return limited;
+
   const apiKey = process.env.HORARIOS_MISSAS_API_KEY;
   if (!apiKey) {
     return jsonError('A integração com HoráriosMissas ainda não está configurada.', 503);
@@ -67,7 +71,7 @@ export async function GET(request: NextRequest) {
     result.headers.set('Cache-Control', 'public, max-age=60, s-maxage=60');
     return result;
   } catch (error) {
-    console.error('Erro ao consultar HoráriosMissas:', error);
+    console.error('Erro ao consultar HoráriosMissas:', { message: (error as { message?: string })?.message });
     return jsonError('Não foi possível contactar os horários de missa.', 502);
   }
 }

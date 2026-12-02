@@ -161,7 +161,7 @@ export default function ExportMassPanel({ massId, initialFormat = 'lyrics' }: Ex
         <div className="flex items-center gap-2 mb-1">
           <span className="text-rose-700 text-xs">✝</span>
           <span className="h-px w-4 bg-stone-200" />
-          <span className="text-xs font-medium tracking-widest text-stone-400 uppercase">Exportar</span>
+          <span className="text-xs font-medium tracking-widest text-stone-500 uppercase">Exportar</span>
         </div>
         <h2 className="font-display text-2xl text-stone-900 leading-tight">{exportData.mass.name}</h2>
         {exportData.mass.celebration && (
@@ -173,7 +173,7 @@ export default function ExportMassPanel({ massId, initialFormat = 'lyrics' }: Ex
       <div className="flex-1 px-6 py-5 space-y-6">
         {/* Format selector */}
         <div>
-          <p className="text-xs font-semibold tracking-widest text-stone-400 uppercase mb-3">Formato</p>
+          <p className="text-xs font-semibold tracking-widest text-stone-500 uppercase mb-3">Formato</p>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             {FORMAT_OPTIONS.map(opt => {
               const isPremiumOnly = opt.id === 'ppt';
@@ -212,7 +212,7 @@ export default function ExportMassPanel({ massId, initialFormat = 'lyrics' }: Ex
         {/* PDF options */}
         {isPdf && (
           <div>
-            <p className="text-xs font-semibold tracking-widest text-stone-400 uppercase mb-3">Opções do PDF</p>
+            <p className="text-xs font-semibold tracking-widest text-stone-500 uppercase mb-3">Opções do PDF</p>
             <div className="bg-stone-50 rounded-xl border border-stone-100 divide-y divide-stone-100">
               {[
                 { id: 'includeHeader', label: 'Cabeçalho com informação da missa', key: 'includeHeader' as const },
@@ -233,7 +233,7 @@ export default function ExportMassPanel({ massId, initialFormat = 'lyrics' }: Ex
               <label className="flex items-center justify-between gap-3 px-4 py-3 cursor-pointer hover:bg-stone-100/50 transition-colors">
                 <span>
                   <span className="block text-sm text-stone-700">Mostrar marca de agua</span>
-                  <span className="block text-xs text-stone-400 mt-0.5">
+                  <span className="block text-xs text-stone-500 mt-0.5">
                     {isPremium ? 'Controla se o PDF inclui a marca Cantolico' : 'Remover a marca faz parte do Premium'}
                   </span>
                 </span>
@@ -270,11 +270,11 @@ export default function ExportMassPanel({ massId, initialFormat = 'lyrics' }: Ex
         {/* Presentation options */}
         {selectedFormat === 'ppt' && (
           <div>
-            <p className="text-xs font-semibold tracking-widest text-stone-400 uppercase mb-3">Opções da Apresentação</p>
+            <p className="text-xs font-semibold tracking-widest text-stone-500 uppercase mb-3">Opções da Apresentação</p>
             <div className="bg-stone-50 rounded-xl border border-stone-100 divide-y divide-stone-100">
               <div className="px-4 py-3">
                 <span className="block text-sm text-stone-700">Conteúdo</span>
-                <span className="block text-xs text-stone-400 mt-0.5">Cada música ocupa um único slide; quando necessário, a letra é organizada em colunas.</span>
+                <span className="block text-xs text-stone-500 mt-0.5">Cada música ocupa um único slide; quando necessário, a letra é organizada em colunas.</span>
                 <div className="flex gap-2 mt-3">
                   {([
                     { id: 'lyrics', label: 'Letras limpas' },
@@ -296,7 +296,7 @@ export default function ExportMassPanel({ massId, initialFormat = 'lyrics' }: Ex
               </div>
               <div className="px-4 py-3">
                 <span className="block text-sm text-stone-700">Tema</span>
-                <span className="block text-xs text-stone-400 mt-0.5">Noite é a escolha recomendada para projetores e igrejas com pouca luz.</span>
+                <span className="block text-xs text-stone-500 mt-0.5">Noite é a escolha recomendada para projetores e igrejas com pouca luz.</span>
                 <div className="flex gap-2 mt-3">
                   {([
                     { id: 'dark', label: 'Noite' },
@@ -334,7 +334,7 @@ export default function ExportMassPanel({ massId, initialFormat = 'lyrics' }: Ex
                 />
                 <span>
                   <span className="block text-sm text-stone-700">Slides de separação entre momentos</span>
-                  <span className="block text-xs text-stone-400 mt-0.5">Mantém a sequência da celebração fácil de seguir</span>
+                  <span className="block text-xs text-stone-500 mt-0.5">Mantém a sequência da celebração fácil de seguir</span>
                 </span>
               </label>
               <label className="flex items-center gap-3 px-4 py-3 cursor-pointer hover:bg-stone-100/50 transition-colors">
@@ -346,7 +346,7 @@ export default function ExportMassPanel({ massId, initialFormat = 'lyrics' }: Ex
                 />
                 <span>
                   <span className="block text-sm text-stone-700">Notas do apresentador</span>
-                  <span className="block text-xs text-stone-400 mt-0.5">Ficam nas notas do primeiro slide da música, não são projetadas</span>
+                  <span className="block text-xs text-stone-500 mt-0.5">Ficam nas notas do primeiro slide da música, não são projetadas</span>
                 </span>
               </label>
             </div>

@@ -69,3 +69,11 @@ export const buildPlaylistJsonLd = ({
   description,
   url: absoluteUrl(`/playlists/${id}`),
 });
+
+/**
+ * Serializes JSON-LD for a <script type="application/ld+json"> tag.
+ * JSON.stringify does not escape "<", so user data containing "</script>"
+ * would close the tag; escaping "<" as < keeps the JSON equivalent.
+ */
+export const serializeJsonLd = (data: unknown): string =>
+  JSON.stringify(data).replace(/</g, '\\u003c');

@@ -1,6 +1,5 @@
 import { Metadata } from "next";
-import { notFound } from "next/navigation";
-import { supabase } from "@/lib/supabase-client";
+import { getPlaylistAccess } from "@/lib/data/playlists";
 import { adminSupabase } from '@/lib/supabase-admin';
 import { buildMetadata } from "@/lib/seo";
 
@@ -13,66 +12,22 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   const { id } = await params;
   
   try {
-    let { data: playlist, error: playlistError } : { data: any; error: any } = await supabase
-      .from('Playlist')
-      .select(`
-        name,
-        description,
-        isPublic,
-        visibility,
-        User!Playlist_userId_fkey (
-          name
-        )
-      `)
-      .eq('id', id)
-      .single();
-
-    if (playlistError || !playlist) {
-      // If not found with the regular client, try to fetch full data with the
-      // admin/service role client. That way we avoid returning notFound when
-      // the playlist exists but the current request is blocked by RLS.
-      try {
-        const { data: adminPlaylist, error: adminError } = await adminSupabase
-          .from('Playlist')
-          .select(`
-            name,
-            description,
-            isPublic,
-            visibility,
-            User!Playlist_userId_fkey (
-              name
-            )
-          `)
-          .eq('id', id)
-          .single();
-
-        if (adminError || !adminPlaylist) {
-          console.warn(`generateMetadata: playlist not found for id=${id}`);
-          return buildMetadata({
-            title: "Playlist não encontrada",
-            description: "A playlist que você procura não existe ou foi removida.",
-            path: `/playlists/${id}`,
-            index: false,
-          });
-        }
-
-        // Use the adminPlaylist as the playlist for metadata generation
-        playlist = adminPlaylist as any;
-      } catch (err) {
-        console.warn('generateMetadata: admin fetch failed', err);
-        return buildMetadata({
-          title: "Playlist",
-          description: "Informações da playlist indisponíveis no momento.",
-          path: `/playlists/${id}`,
-          index: false,
-        });
-      }
+    // Without a viewer, only what an anonymous visitor may see is described.
+    const access = await getPlaylistAccess(id, null);
+    if (!access || !access.canView) {
+      return buildMetadata({
+        title: "Playlist",
+        description: "Informações da playlist indisponíveis.",
+        path: `/playlists/${id}`,
+        index: false,
+      });
     }
+    const { playlist } = access;
 
-    const isPublicPlaylist = playlist.isPublic === true || playlist.visibility === 'PUBLIC';
+    const isPublicPlaylist = access.visibility === 'PUBLIC';
 
     // Get song count separately
-    const { count: songCount } = await supabase
+    const { count: songCount } = await adminSupabase
       .from('PlaylistItem')
       .select('*', { count: 'exact', head: true })
       .eq('playlistId', id);

@@ -9,6 +9,8 @@ export const metadata: Metadata = buildMetadata({
   path: '/playlists/explore',
 });
 
+export const dynamic = 'force-dynamic';
+
 interface Playlist {
   id: string;
   name: string;
@@ -70,7 +72,7 @@ export default async function ExplorePlaylistsPage() {
   }
 
   if (error) {
-    console.error('Error fetching playlists:', error);
+    throw new Error(`Public playlists lookup failed: ${error.message}`);
   }
 
   const initialPlaylists = Array.isArray(playlists) ? playlists : [];

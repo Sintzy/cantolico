@@ -3,11 +3,10 @@ import { adminSupabase as supabase } from '@/lib/supabase-admin';
 import { getClerkSession } from '@/lib/api-middleware';
 import {
   canManageMassMembers,
-  escapeLikePattern,
-  emailsMatch,
   findMembershipByEmail,
   normalizeEmail,
 } from '@/lib/mass-collaboration';
+import { findUsersByEmails } from '@/lib/user-lookup';
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -41,7 +40,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     .eq('massId', massId);
 
   if (selfMembershipError) {
-    console.error('[MASS MEMBERS] membership lookup failed', selfMembershipError);
+    console.error('[MASS MEMBERS] membership lookup failed', { code: selfMembershipError.code });
     return NextResponse.json({ error: 'Erro ao verificar permissões' }, { status: 500 });
   }
 
@@ -58,7 +57,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     .order('invitedAt', { ascending: true });
 
   if (membersError) {
-    console.error('[MASS MEMBERS] list failed', membersError);
+    console.error('[MASS MEMBERS] list failed', { code: membersError.code });
     return NextResponse.json({ error: 'Erro ao obter colaboradores' }, { status: 500 });
   }
 
@@ -70,29 +69,24 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     .single();
 
   if (ownerError) {
-    console.error('[MASS MEMBERS] owner lookup failed', ownerError);
+    console.error('[MASS MEMBERS] owner lookup failed', { code: ownerError.code });
     return NextResponse.json({ error: 'Erro ao obter colaboradores' }, { status: 500 });
   }
 
-  const memberEmails = [...new Set((memberRows || [])
+  // Account details are shown for ACCEPTED members only, so a pending invitation
+  // does not reveal whether the address has an account.
+  const acceptedEmails = (memberRows || [])
+    .filter((member: any) => member.status === 'ACCEPTED')
     .map((member: any) => normalizeEmail(member.userEmail))
-    .filter((email): email is string => email !== null))];
-  const userResults = await Promise.all(memberEmails.map(async (email) => {
-    const { data, error } = await supabase
-      .from('User')
-      .select('id, name, email, image')
-      .ilike('email', escapeLikePattern(email));
-    if (error) {
-      console.error('[MASS MEMBERS] collaborator lookup failed', error);
-      return null;
+    .filter((email): email is string => email !== null);
+  const userMap: Record<string, { name: string | null; image: string | null }> = {};
+  try {
+    for (const user of await findUsersByEmails(acceptedEmails)) {
+      const email = normalizeEmail(user.email);
+      if (email) userMap[email] = user;
     }
-    return (data || []).find((user: any) => emailsMatch(user.email, email)) || null;
-  }));
-
-  const userMap: Record<string, any> = {};
-  for (const user of userResults) {
-    const email = normalizeEmail(user?.email);
-    if (user && email) userMap[email] = user;
+  } catch (error) {
+    console.error('[MASS MEMBERS] collaborator lookup failed', { message: (error as { message?: string })?.message });
   }
 
   const ownerEntry = {
@@ -110,7 +104,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
   const members = [
     ownerEntry,
     ...(memberRows || []).map((m: any) => {
-      const u = userMap[normalizeEmail(m.userEmail) || ''];
+      const u = m.status === 'ACCEPTED' ? userMap[normalizeEmail(m.userEmail) || ''] : undefined;
       return {
         id: m.id,
         massId,

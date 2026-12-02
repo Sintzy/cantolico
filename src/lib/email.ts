@@ -1,8 +1,9 @@
 import { Resend } from 'resend';
-import crypto from 'crypto';
 import { logEmailSent, logEmailFailed } from '@/lib/logging-helpers';
 import { logger } from '@/lib/logger';
 import { LogCategory } from '@/types/logging';
+import { escapeHtml, maskEmail, sanitizeSubject } from './html-escape';
+import { normalizeEmail } from './mass-collaboration';
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 
@@ -19,7 +20,7 @@ function createDetailsBox(title: string, details: Array<{label: string, value: s
       <table role="presentation" cellpadding="0" cellspacing="0" style="Margin-left:auto;Margin-right:auto;">
       <tr><td style="width:600px;">
         <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="width:100%;">
-        <tr><td><p style="margin:0;Margin:0;font-family:Roboto,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:400;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;"><span style="margin:0;Margin:0;font-weight:bold;mso-line-height-rule:exactly;">${detail.label}:</span> ${detail.value}</p></td></tr>
+        <tr><td><p style="margin:0;Margin:0;font-family:Roboto,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:400;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;"><span style="margin:0;Margin:0;font-weight:bold;mso-line-height-rule:exactly;">${escapeHtml(detail.label)}:</span> ${escapeHtml(detail.value)}</p></td></tr>
         </table>
       </td></tr></table>
     </td></tr>
@@ -70,7 +71,7 @@ function createDetailsBox(title: string, details: Array<{label: string, value: s
 
 // Função auxiliar para criar lista de itens simples
 function createSimpleList(items: string[]): string {
-  return items.map(item => `<p style="margin:4px 0;Margin:4px 0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:400;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">• ${item}</p>`).join('');
+  return items.map(item => `<p style="margin:4px 0;Margin:4px 0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:400;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">• ${escapeHtml(item)}</p>`).join('');
 }
 
 // Template base moderno e profissional baseado no design Tabular
@@ -95,14 +96,14 @@ function createModernEmailTemplate(
                   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:auto;">
                     <tr><td style="width:30px;" width="30"></td>
                     <td style="overflow:hidden;background-color:${actionButton.color || '#FF595F'};text-align:center;line-height:24px;mso-line-height-rule:exactly;mso-text-raise:2px;padding:18px 14px 18px 14px;border-radius:6px 6px 6px 6px;">
-                      <a href="${actionButton.url}" style="display:block;margin:0;Margin:0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:24px;font-weight:700;font-style:normal;font-size:16px;text-decoration:none;direction:ltr;color:#FFFFFF;text-align:center;mso-line-height-rule:exactly;mso-text-raise:2px;" target="_blank">${actionButton.text}</a>
+                      <a href="${escapeHtml(actionButton.url)}" style="display:block;margin:0;Margin:0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:24px;font-weight:700;font-style:normal;font-size:16px;text-decoration:none;direction:ltr;color:#FFFFFF;text-align:center;mso-line-height-rule:exactly;mso-text-raise:2px;" target="_blank">${actionButton.text}</a>
                     </td><td style="width:30px;" width="30"></td></tr>
                   </table>
                 </td><td valign="middle">
                   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:auto;">
                     <tr><td style="width:30px;" width="30"></td>
                     <td style="overflow:hidden;background-color:${secondButton.color || '#FF595F'};text-align:center;line-height:24px;mso-line-height-rule:exactly;mso-text-raise:2px;padding:18px 14px 18px 14px;border-radius:6px 6px 6px 6px;">
-                      <a href="${secondButton.url}" style="display:block;margin:0;Margin:0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:24px;font-weight:700;font-style:normal;font-size:16px;text-decoration:none;direction:ltr;color:#FFFFFF;text-align:center;mso-line-height-rule:exactly;mso-text-raise:2px;" target="_blank">${secondButton.text}</a>
+                      <a href="${escapeHtml(secondButton.url)}" style="display:block;margin:0;Margin:0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:24px;font-weight:700;font-style:normal;font-size:16px;text-decoration:none;direction:ltr;color:#FFFFFF;text-align:center;mso-line-height-rule:exactly;mso-text-raise:2px;" target="_blank">${secondButton.text}</a>
                     </td><td style="width:30px;" width="30"></td></tr>
                   </table>
                 </td><td></td></tr>
@@ -123,7 +124,7 @@ function createModernEmailTemplate(
                   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:auto;">
                     <tr><td style="width:30px;" width="30"></td>
                     <td style="overflow:hidden;background-color:${actionButton.color || '#FF595F'};text-align:center;line-height:24px;mso-line-height-rule:exactly;mso-text-raise:2px;padding:18px 14px 18px 14px;border-radius:6px 6px 6px 6px;">
-                      <a href="${actionButton.url}" style="display:block;margin:0;Margin:0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:24px;font-weight:700;font-style:normal;font-size:16px;text-decoration:none;direction:ltr;color:#FFFFFF;text-align:center;mso-line-height-rule:exactly;mso-text-raise:2px;" target="_blank">${actionButton.text}</a>
+                      <a href="${escapeHtml(actionButton.url)}" style="display:block;margin:0;Margin:0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:24px;font-weight:700;font-style:normal;font-size:16px;text-decoration:none;direction:ltr;color:#FFFFFF;text-align:center;mso-line-height-rule:exactly;mso-text-raise:2px;" target="_blank">${actionButton.text}</a>
                     </td><td style="width:30px;" width="30"></td></tr>
                   </table>
                 </td><td></td></tr>
@@ -364,47 +365,50 @@ ${buttonsHtml}
 }
 
 export async function sendEmail(template: EmailTemplate): Promise<{ success: boolean; error?: string }> {
+  // Addresses are masked in logs; subjects can contain user text and are omitted.
+  const recipient = maskEmail(template.to);
   try {
+    if (!normalizeEmail(template.to)) {
+      logger.warn('Email not sent: invalid recipient address', {
+        category: LogCategory.EMAIL,
+        details: { recipient },
+      });
+      return { success: false, error: 'Endereço de email inválido' };
+    }
+
     if (!process.env.RESEND_API_KEY) {
       logger.warn('RESEND_API_KEY not configured. Email will not be sent.', {
         category: LogCategory.EMAIL,
-        user: { user_email: template.to },
+        details: { recipient },
       });
       return { success: false, error: 'Serviço de email não configurado' };
     }
 
-    await resend.emails.send({
+    // The SDK reports API failures in the result instead of throwing.
+    const response = await resend.emails.send({
       from: process.env.EMAIL_FROM || 'cantolico@cantolico.pt',
-      to: template.to,
-      subject: template.subject,
+      to: template.to.trim(),
+      subject: sanitizeSubject(template.subject),
       html: template.html,
     });
+    if (response?.error) throw new Error(response.error.message);
 
     logger.info('Email sent successfully', {
       category: LogCategory.EMAIL,
-      user: { user_email: template.to },
-      details: {
-        subject: template.subject,
-      },
+      details: { recipient },
     });
 
     return { success: true };
   } catch (error) {
     logger.error('Failed to send email', {
       category: LogCategory.EMAIL,
-      user: { user_email: template.to },
       error: {
         error_message: error instanceof Error ? error.message : 'Unknown error',
         error_type: error instanceof Error ? error.constructor.name : 'Unknown',
       },
-      details: {
-        subject: template.subject,
-      },
+      details: { recipient },
     });
-    return { 
-      success: false, 
-      error: error instanceof Error ? error.message : 'Erro desconhecido'
-    };
+    return { success: false, error: 'Erro ao enviar email' };
   }
 }
 
@@ -419,7 +423,7 @@ export function createRejectionEmailTemplate(
   ] : [];
 
   const content = `
-    <p style="margin:0;Margin:0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:500;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">Olá <strong>${userName}</strong>,</p>
+    <p style="margin:0;Margin:0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:500;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">Olá <strong>${escapeHtml(userName)}</strong>,</p>
     <p style="margin:8px 0;Margin:8px 0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:400;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">Infelizmente, a tua submissão musical não foi aprovada para publicação na plataforma Cantólico após uma revisão cuidadosa.</p>
     
     ${createDetailsBox('Detalhes da Submissão', [
@@ -469,7 +473,7 @@ export function createApprovalEmailTemplate(
   ] : [];
 
   const content = `
-    <p style="margin:0;Margin:0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:500;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">Olá <strong>${userName}</strong>,</p>
+    <p style="margin:0;Margin:0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:500;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">Olá <strong>${escapeHtml(userName)}</strong>,</p>
     <p style="margin:8px 0;Margin:8px 0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:400;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">Temos o imenso prazer de informar que a tua submissão musical foi aprovada após uma revisão rigorosa e já está disponível para toda a comunidade Cantólico!</p>
     
     ${createDetailsBox('Detalhes da Submissão Aprovada', [
@@ -497,94 +501,12 @@ export function createApprovalEmailTemplate(
     content,
     {
       text: 'Ver Música Publicada',
-      url: `https://cantolico.pt/musics/${songId}`,
+      url: `https://cantolico.pt/musics/${encodeURIComponent(songId)}`,
       color: '#28a745'
     },
     {
       text: 'Submeter Nova Música',
       url: 'https://cantolico.pt/musics/create',
-      color: '#17a2b8'
-    }
-  );
-}
-
-export function createPasswordResetEmailTemplate(
-  userName: string,
-  resetToken: string,
-  expirationTime: string = '24 horas'
-): string {
-  const resetUrl = `https://cantolico.pt/auth/reset-password?token=${resetToken}`;
-  
-  const content = `
-    <p style="margin:0;Margin:0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:500;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">Olá <strong>${userName}</strong>,</p>
-    <p style="margin:8px 0;Margin:8px 0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:400;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">Recebemos um pedido para redefinir a palavra-passe da tua conta Cantólico. Se não fizeste este pedido, podes ignorar este email em segurança.</p>
-    
-    ${createDetailsBox('Informações da Recuperação', [
-      {label: 'Conta', value: userName},
-      {label: 'Data do Pedido', value: new Date().toLocaleString('pt-PT')},
-      {label: 'Validade do Link', value: expirationTime}
-    ])}
-    
-    <p style="margin:20px 0 8px 0;Margin:20px 0 8px 0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:600;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">⚠️ Instruções de Segurança:</p>
-    ${createSimpleList([
-      `Este link é válido apenas por ${expirationTime}`,
-      'Só pode ser usado uma única vez',
-      'Nunca partilhes este link com terceiros',
-      'Se não solicitaste esta recuperação, contacta-nos imediatamente'
-    ])}
-    
-    <p style="margin:16px 0 8px 0;Margin:16px 0 8px 0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:400;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">Se o botão não funcionar, podes copiar e colar o seguinte link no teu navegador:</p>
-    <div style="word-break: break-all; background-color: #f8f9fa; padding: 10px; border-radius: 4px; font-family: 'Courier New', Courier, monospace; font-size: 14px; border: 1px solid #e9ecef; margin: 10px 0;">${resetUrl}</div>
-  `;
-
-  return createModernEmailTemplate(
-    '🔐 Recuperação de Palavra-passe',
-    content,
-    {
-      text: 'Redefinir Palavra-passe',
-      url: resetUrl,
-      color: '#ffc107'
-    }
-  );
-}
-
-export function createEmailConfirmationTemplate(
-  userName: string,
-  confirmationToken: string,
-  expirationTime: string = '48 horas'
-): string {
-  const confirmationUrl = `https://cantolico.pt/auth/confirm-email?token=${confirmationToken}`;
-  
-  const content = `
-    <p style="margin:0;Margin:0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:500;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">Olá <strong>${userName}</strong>,</p>
-    <p style="margin:8px 0;Margin:8px 0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:400;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">Obrigado por te registares no Cantólico! Para completar o processo de registo e garantir a segurança da tua conta, é necessário confirmar o teu endereço de email.</p>
-    
-    ${createDetailsBox('Detalhes da Confirmação', [
-      {label: 'Nome de Utilizador', value: userName},
-      {label: 'Data de Registo', value: new Date().toLocaleString('pt-PT')},
-      {label: 'Validade do Link', value: expirationTime}
-    ])}
-    
-    <p style="margin:20px 0 8px 0;Margin:20px 0 8px 0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:500;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">🎯 Próximos Passos:</p>
-    ${createSimpleList([
-      'Clica no botão de confirmação abaixo',
-      'Serás redirecionado para a plataforma',
-      'A tua conta ficará totalmente ativa',
-      'Poderás começar a explorar e submeter músicas'
-    ])}
-    
-    <p style="margin:16px 0 8px 0;Margin:16px 0 8px 0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:400;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">Se o botão não funcionar, podes copiar e colar o seguinte link no teu navegador:</p>
-    <div style="word-break: break-all; background-color: #f8f9fa; padding: 10px; border-radius: 4px; font-family: 'Courier New', Courier, monospace; font-size: 14px; border: 1px solid #e9ecef; margin: 10px 0;">${confirmationUrl}</div>
-    
-    <p style="margin:16px 0 8px 0;Margin:16px 0 8px 0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:400;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;"><em>Se não criaste uma conta no Cantólico, podes ignorar este email.</em></p>
-  `;
-
-  return createModernEmailTemplate(
-    '✉️ Confirmação de Email',
-    content,
-    {
-      text: 'Confirmar Email',
-      url: confirmationUrl,
       color: '#17a2b8'
     }
   );
@@ -600,7 +522,7 @@ export function createWarningEmailTemplate(
   ] : [];
 
   const content = `
-    <p style="margin:0;Margin:0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:500;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">Olá <strong>${userName}</strong>,</p>
+    <p style="margin:0;Margin:0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:500;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">Olá <strong>${escapeHtml(userName)}</strong>,</p>
     <p style="margin:8px 0;Margin:8px 0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:400;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">Este email serve para te informar que foi emitido um aviso para a tua conta na plataforma Cantólico.</p>
     
     ${createDetailsBox('Detalhes do Aviso', [
@@ -642,7 +564,7 @@ export function createSuspensionEmailTemplate(
   ] : [];
 
   const content = `
-    <p style="margin:0;Margin:0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:500;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">Olá <strong>${userName}</strong>,</p>
+    <p style="margin:0;Margin:0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:500;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">Olá <strong>${escapeHtml(userName)}</strong>,</p>
     <p style="margin:8px 0;Margin:8px 0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:400;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">Informamos que a tua conta foi temporariamente suspensa na plataforma Cantólico devido a uma violação dos nossos termos de utilização.</p>
     
     ${createDetailsBox('Detalhes da Suspensão', [
@@ -684,7 +606,7 @@ export function createBanEmailTemplate(
   ] : [];
 
   const content = `
-    <p style="margin:0;Margin:0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:500;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">Olá <strong>${userName}</strong>,</p>
+    <p style="margin:0;Margin:0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:500;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">Olá <strong>${escapeHtml(userName)}</strong>,</p>
     <p style="margin:8px 0;Margin:8px 0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:400;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">Informamos que a tua conta foi permanentemente banida da plataforma Cantólico devido a uma violação grave dos nossos termos de utilização.</p>
     
     ${createDetailsBox('Detalhes do Banimento', [
@@ -769,62 +691,6 @@ export function createSecurityAlertTemplate(
   );
 }
 
-export function createAdminLoginAlertTemplate(
-  userEmail: string,
-  ip: string,
-  userAgent: string,
-  timestamp: Date,
-  location?: string
-): string {
-  const loginDetails = [
-    {label: 'Email do Administrador', value: userEmail},
-    {label: 'Endereço IP', value: ip},
-    {label: 'Data e Hora', value: timestamp.toLocaleString('pt-PT')},
-    {label: 'Navegador/Dispositivo', value: userAgent}
-  ];
-
-  if (location) {
-    loginDetails.splice(3, 0, {label: 'Localização Estimada', value: location});
-  }
-
-  const content = `
-    <p style="margin:0;Margin:0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:500;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">Foi detectado e registado um login de administrador no sistema Cantólico. Este alerta é enviado por razões de segurança e monitorização.</p>
-    
-    ${createDetailsBox('Informações do Login', loginDetails)}
-    
-    <p style="margin:20px 0 8px 0;Margin:20px 0 8px 0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:500;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">🛡️ Verificações de Segurança:</p>
-    ${createSimpleList([
-      'Confirma se este login foi autorizado e legítimo',
-      'Verifica se o IP e localização correspondem ao esperado',
-      'Monitoriza atividades subsequentes no painel admin',
-      'Revê os logs de ações administrativas recentes'
-    ])}
-    
-    <p style="margin:16px 0 8px 0;Margin:16px 0 8px 0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:600;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">Se este login não foi autorizado:</p>
-    ${createSimpleList([
-      'Altera imediatamente as palavras-passe de administrador',
-      'Revê e revoga sessões ativas suspeitas',
-      'Verifica logs de alterações recentes no sistema',
-      'Contacta a equipa de segurança para investigação'
-    ])}
-  `;
-
-  return createModernEmailTemplate(
-    '🔐 Login de Administrador Detectado',
-    content,
-    {
-      text: 'Aceder ao Dashboard Admin',
-      url: 'https://cantolico.pt/admin',
-      color: '#dc3545'
-    },
-    {
-      text: 'Ver Logs de Segurança',
-      url: 'https://cantolico.pt/logs',
-      color: '#6c757d'
-    }
-  );
-}
-
 export function createPlaylistInviteEmailTemplate(
   invitedUserName: string,
   playlistName: string,
@@ -834,9 +700,9 @@ export function createPlaylistInviteEmailTemplate(
   playlistId: string
 ): string {
   const content = `
-    <p style="margin:0;Margin:0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:500;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">Olá <strong>${invitedUserName}</strong>,</p>
+    <p style="margin:0;Margin:0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:500;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">Olá <strong>${escapeHtml(invitedUserName)}</strong>,</p>
     
-    <p style="margin:16px 0 8px 0;Margin:16px 0 8px 0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:400;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">Tens um convite especial esperando por ti! <strong>${inviterName}</strong> convidou-te para colaborares na playlist <strong>"${playlistName}"</strong> no Cantólico.</p>
+    <p style="margin:16px 0 8px 0;Margin:16px 0 8px 0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:400;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">Tens um convite especial esperando por ti! <strong>${escapeHtml(inviterName)}</strong> convidou-te para colaborares na playlist <strong>"${escapeHtml(playlistName)}"</strong> no Cantólico.</p>
     
     ${createDetailsBox('Detalhes do Convite', [
       {label: '🎵 Playlist', value: playlistName},
@@ -863,12 +729,12 @@ export function createPlaylistInviteEmailTemplate(
     content,
     {
       text: 'Aceitar Convite',
-      url: `https://cantolico.pt/playlists/invite/accept?token=${inviteToken}`,
+      url: `https://cantolico.pt/playlists/invite/accept?token=${encodeURIComponent(inviteToken)}`,
       color: '#28a745'
     },
     {
       text: 'Ver Playlist',
-      url: `https://cantolico.pt/playlists/${playlistId}`,
+      url: `https://cantolico.pt/playlists/${encodeURIComponent(playlistId)}`,
       color: '#17a2b8'
     }
   );
@@ -883,9 +749,9 @@ export function createMassInviteEmailTemplate(
   massId: string
 ): string {
   const content = `
-    <p style="margin:0;Margin:0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:500;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">Olá <strong>${invitedUserName}</strong>,</p>
+    <p style="margin:0;Margin:0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:500;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">Olá <strong>${escapeHtml(invitedUserName)}</strong>,</p>
 
-    <p style="margin:16px 0 8px 0;Margin:16px 0 8px 0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:400;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;"><strong>${inviterName}</strong> convidou-te para colaborares na preparação da missa <strong>"${massName}"</strong> no Cantólico.</p>
+    <p style="margin:16px 0 8px 0;Margin:16px 0 8px 0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:400;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;"><strong>${escapeHtml(inviterName)}</strong> convidou-te para colaborares na preparação da missa <strong>"${escapeHtml(massName)}"</strong> no Cantólico.</p>
 
     ${createDetailsBox('Detalhes do Convite', [
       {label: '⛪ Missa', value: massName},
@@ -911,12 +777,12 @@ export function createMassInviteEmailTemplate(
     content,
     {
       text: 'Aceitar Convite',
-      url: `https://cantolico.pt/missas/invite/accept?token=${inviteToken}`,
+      url: `https://cantolico.pt/missas/invite/accept?token=${encodeURIComponent(inviteToken)}`,
       color: '#28a745'
     },
     {
       text: 'Ver Missa',
-      url: `https://cantolico.pt/missas/${massId}`,
+      url: `https://cantolico.pt/missas/${encodeURIComponent(massId)}`,
       color: '#17a2b8'
     }
   );
@@ -924,7 +790,7 @@ export function createMassInviteEmailTemplate(
 
 export function createWelcomeEmailTemplate(userName: string): string {
   const content = `
-    <p style="margin:0;Margin:0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:500;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">Olá <strong>${userName}</strong>,</p>
+    <p style="margin:0;Margin:0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:500;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">Olá <strong>${escapeHtml(userName)}</strong>,</p>
     <p style="margin:8px 0;Margin:8px 0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:400;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">É com grande alegria e entusiasmo que te damos as boas-vindas à comunidade Cantólico! Acabaste de te juntar a uma plataforma inovadora dedicada à partilha, celebração e descoberta da música.</p>
     
     ${createDetailsBox('Descobre o que podes fazer na plataforma', [
@@ -950,82 +816,6 @@ export function createWelcomeEmailTemplate(userName: string): string {
   );
 }
 
-export function createLoginAlertEmailTemplate(
-  userName: string,
-  userEmail: string,
-  ip: string,
-  userAgent: string,
-  location: string,
-  timestamp: Date,
-  isAdmin: boolean = false
-): string {
-  const title = isAdmin ? '🔐 Login de Administrador Detectado' : '🔐 Novo Acesso à Tua Conta';
-  const greeting = isAdmin ? 
-    'Foi detectado e registado um login de administrador no sistema Cantólico. Este alerta é enviado por razões de segurança e monitorização.' :
-    `Olá ${userName}! Detectámos um novo acesso à tua conta no Cantólico. Se foste tu, podes ignorar este email. Caso contrário, recomendamos que tomes medidas de segurança imediatamente.`;
-
-  const loginDetails = [
-    {label: isAdmin ? 'Email do Administrador' : 'Email da Conta', value: userEmail},
-    {label: 'Endereço IP', value: ip},
-    {label: 'Data e Hora', value: timestamp.toLocaleString('pt-PT')},
-    {label: 'Localização Estimada', value: location},
-    {label: 'Navegador/Dispositivo', value: userAgent}
-  ];
-
-  const content = `
-    <p style="margin:0;Margin:0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:500;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">${greeting}</p>
-    
-    ${createDetailsBox('Informações do Login', loginDetails)}
-    
-    ${isAdmin ? `
-    <p style="margin:20px 0 8px 0;Margin:20px 0 8px 0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:500;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">🛡️ Verificações de Segurança:</p>
-    ${createSimpleList([
-      'Confirma se este login foi autorizado e legítimo',
-      'Verifica se o IP e localização correspondem ao esperado',
-      'Monitoriza atividades subsequentes no painel admin',
-      'Revê os logs de ações administrativas recentes'
-    ])}
-    
-    <p style="margin:16px 0 8px 0;Margin:16px 0 8px 0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:600;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">Se este login não foi autorizado:</p>
-    ${createSimpleList([
-      'Altera imediatamente as palavras-passe de administrador',
-      'Revê e revoga sessões ativas suspeitas',
-      'Verifica logs de alterações recentes no sistema',
-      'Contacta a equipa de segurança para investigação'
-    ])}` : `
-    <p style="margin:20px 0 8px 0;Margin:20px 0 8px 0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:500;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">🔍 Se este acesso não foi autorizado por ti:</p>
-    ${createSimpleList([
-      'Altera imediatamente a tua palavra-passe',
-      'Verifica as definições de segurança da conta',
-      'Revê atividades recentes no teu perfil',
-      'Contacta-nos se suspeitares de atividade maliciosa'
-    ])}`}
-  `;
-
-  const primaryButton = {
-    text: isAdmin ? 'Aceder ao Dashboard Admin' : 'Aceder à Minha Conta',
-    url: isAdmin ? 'https://cantolico.pt/admin' : 'https://cantolico.pt/users/profile',
-    color: isAdmin ? '#dc3545' : '#FF595F'
-  };
-
-  const secondaryButton = isAdmin ? {
-    text: 'Ver Logs de Segurança',
-    url: 'https://cantolico.pt/logs',
-    color: '#6c757d'
-  } : {
-    text: 'Alterar Palavra-passe',
-    url: 'https://cantolico.pt/sign-in?reset=true',
-    color: '#6c757d'
-  };
-
-  return createModernEmailTemplate(
-    title,
-    content,
-    primaryButton,
-    secondaryButton
-  );
-}
-
 export async function sendSecurityAlert(
   alertType: string,
   severity: number,
@@ -1033,7 +823,14 @@ export async function sendSecurityAlert(
   details: any
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    const securityEmail = process.env.SECURITY_EMAIL || 'sintzyy@gmail.com';
+    const securityEmail = process.env.SECURITY_EMAIL;
+    if (!securityEmail) {
+      logger.warn('SECURITY_EMAIL not configured. Security alert was not sent.', {
+        category: LogCategory.EMAIL,
+        details: { alertType, severity },
+      });
+      return { success: false, error: 'SECURITY_EMAIL não configurado' };
+    }
     
     const template: EmailTemplate = {
       to: securityEmail,
@@ -1051,53 +848,9 @@ export async function sendSecurityAlert(
   }
 }
 
-export async function sendAdminLoginAlert(
-  userEmail: string,
-  ip: string,
-  userAgent: string,
-  location?: string
-): Promise<{ success: boolean; error?: string }> {
-  try {
-    const securityEmail = process.env.SECURITY_EMAIL || 'sintzyy@gmail.com';
-    
-    // Importar função de segurança dinamicamente para evitar dependências circulares
-    const { createSecurityAlert } = await import('@/lib/logging-middleware');
-    
-    // Criar log de segurança quando email é enviado
-    await createSecurityAlert(
-      'ADMIN_EMAIL_ALERT', 
-      'Email de alerta de login admin enviado', 
-      {
-        adminEmail: userEmail,
-        ip,
-        userAgent,
-        location,
-        timestamp: new Date().toISOString(),
-        alertRecipient: securityEmail,
-        reason: 'Admin login detected - email notification sent'
-      },
-      4 // Severidade alta para login admin
-    );
-    
-    const template: EmailTemplate = {
-      to: securityEmail,
-      subject: `Login de Administrador Detectado - ${userEmail}`,
-      html: createAdminLoginAlertTemplate(userEmail, ip, userAgent, new Date(), location)
-    };
-
-    return await sendEmail(template);
-  } catch (error) {
-    console.error('Erro ao enviar alerta de login admin:', error);
-    return { 
-      success: false, 
-      error: error instanceof Error ? error.message : 'Erro desconhecido' 
-    };
-  }
-}
-
 export async function sendWelcomeEmail(
-  userEmail: string,
-  userName: string
+  userName: string,
+  userEmail: string
 ): Promise<{ success: boolean; error?: string }> {
   try {
     const template: EmailTemplate = {
@@ -1107,135 +860,41 @@ export async function sendWelcomeEmail(
     };
 
     const result = await sendEmail(template);
-    
+
     if (result.success) {
       logEmailSent({
-        user: { user_email: userEmail, user_name: userName },
         email_type: 'welcome',
-        email_to: userEmail,
+        email_to: maskEmail(userEmail),
         email_status: 'sent',
       });
     } else {
       logEmailFailed({
-        user: { user_email: userEmail, user_name: userName },
         email_type: 'welcome',
-        email_to: userEmail,
+        email_to: maskEmail(userEmail),
         email_status: 'failed',
         error: { error_message: result.error || 'Unknown error' },
       });
     }
-    
+
     return result;
   } catch (error) {
     logEmailFailed({
-      user: { user_email: userEmail, user_name: userName },
       email_type: 'welcome',
-      email_to: userEmail,
+      email_to: maskEmail(userEmail),
       email_status: 'failed',
       error: {
         error_message: error instanceof Error ? error.message : 'Unknown error',
         error_type: error instanceof Error ? error.constructor.name : 'Unknown',
       },
     });
-    return { 
-      success: false, 
-      error: error instanceof Error ? error.message : 'Erro desconhecido' 
-    };
+    return { success: false, error: 'Erro ao enviar email' };
   }
-}
-
-export async function sendLoginAlert(
-  userName: string,
-  userEmail: string,
-  ip: string,
-  userAgent: string,
-  location: string,
-  isAdmin: boolean = false
-): Promise<{ success: boolean; error?: string }> {
-  try {
-    const template: EmailTemplate = {
-      to: userEmail,
-      subject: isAdmin ? 'Login de Administrador Detectado - Cantólico' : 'Novo Login na Tua Conta - Cantólico',
-      html: createLoginAlertEmailTemplate(userName, userEmail, ip, userAgent, location, new Date(), isAdmin)
-    };
-
-    return await sendEmail(template);
-  } catch (error) {
-    console.error('Erro ao enviar alerta de login:', error);
-    return { 
-      success: false, 
-      error: error instanceof Error ? error.message : 'Erro desconhecido' 
-    };
-  }
-}
-
-export async function sendPasswordResetEmail(
-  userEmail: string,
-  userName: string,
-  resetToken: string,
-  expirationTime: string = '24 horas'
-): Promise<{ success: boolean; error?: string }> {
-  try {
-    const template: EmailTemplate = {
-      to: userEmail,
-      subject: 'Recuperação de Palavra-passe - Cantólico',
-      html: createPasswordResetEmailTemplate(userName, resetToken, expirationTime)
-    };
-
-    return await sendEmail(template);
-  } catch (error) {
-    console.error('Erro ao enviar email de recuperação de palavra-passe:', error);
-    return { 
-      success: false, 
-      error: error instanceof Error ? error.message : 'Erro desconhecido' 
-    };
-  }
-}
-
-export async function sendEmailConfirmation(
-  userEmail: string,
-  userName: string,
-  confirmationToken: string,
-  expirationTime: string = '48 horas'
-): Promise<{ success: boolean; error?: string }> {
-  try {
-    const template: EmailTemplate = {
-      to: userEmail,
-      subject: 'Confirma o teu Email - Cantólico',
-      html: createEmailConfirmationTemplate(userName, confirmationToken, expirationTime)
-    };
-
-    return await sendEmail(template);
-  } catch (error) {
-    console.error('Erro ao enviar email de confirmação:', error);
-    return { 
-      success: false, 
-      error: error instanceof Error ? error.message : 'Erro desconhecido' 
-    };
-  }
-}
-
-// Funções para gestão de tokens de verificação de email
-export function generateEmailVerificationToken(): string {
-  return crypto.randomBytes(32).toString('hex');
-}
-
-export function createEmailVerificationData(email: string, token: string) {
-  const expirationTime = new Date();
-  expirationTime.setHours(expirationTime.getHours() + 48); // 48 horas de validade
-  
-  return {
-    email,
-    token,
-    expiresAt: expirationTime.toISOString(),
-    createdAt: new Date().toISOString()
-  };
 }
 
 // Função para verificar se um usuário tem email verificado
 export async function isEmailVerified(userId: number): Promise<boolean> {
   try {
-    const { supabase } = await import('@/lib/supabase-client');
+    const { adminSupabase: supabase } = await import('@/lib/supabase-admin');
     
     const { data: user, error } = await supabase
       .from('User')
@@ -1244,7 +903,7 @@ export async function isEmailVerified(userId: number): Promise<boolean> {
       .single();
     
     if (error || !user) {
-      console.error('Erro ao verificar status de email:', error);
+      console.error('Erro ao verificar status de email:', { code: error?.code });
       return false;
     }
     

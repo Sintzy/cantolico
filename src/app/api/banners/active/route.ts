@@ -46,23 +46,16 @@ export async function GET(request: NextRequest) {
       }
 
       const response = NextResponse.json(banners || []);
-      return applySecurityHeaders(response);
+      return applySecurityHeaders(response, request);
     } catch (supabaseError: any) {
-      console.error('Erro de conectividade com Supabase:', supabaseError);
+      console.error('Erro de conectividade com Supabase:', { code: supabaseError?.code });
       
       // Fallback: retornar array vazio se o Supabase não estiver acessível
-      const response = NextResponse.json([], { 
-        status: 200,
-        headers: {
-          'X-Fallback': 'true',
-          'X-Error': 'Supabase not accessible'
-        }
-      });
-      return applySecurityHeaders(response);
+      return applySecurityHeaders(NextResponse.json([]), request);
     }
   } catch (error) {
-    console.error('Erro ao buscar banners ativos:', error);
+    console.error('Erro ao buscar banners ativos:', error instanceof Error ? error.message : 'unknown error');
     const response = NextResponse.json({ error: 'Erro interno do servidor' }, { status: 500 });
-    return applySecurityHeaders(response);
+    return applySecurityHeaders(response, request);
   }
 }

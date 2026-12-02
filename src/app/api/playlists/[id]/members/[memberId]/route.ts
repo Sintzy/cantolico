@@ -34,7 +34,7 @@ async function DELETEHandler(
     // Check if member exists
     const { data: member, error: memberError } = await adminSupabase
       .from('PlaylistMember')
-      .select('userEmail')
+      .select('id')
       .eq('id', memberId)
       .eq('playlistId', playlistId)
       .single();
@@ -67,12 +67,7 @@ async function DELETEHandler(
       playlist_id: playlistId,
       song_id: memberId,
       user: { user_email: session.user.email || undefined },
-      details: {
-        memberEmail: member.userEmail,
-        playlistName: playlist.name,
-        action: 'member_removed',
-        removedBy: session.user.email || undefined
-      }
+      details: { action: 'member_removed' }
     });
 
     await logUserAction('playlist.member.deleted', { playlist_id: playlistId, member_id: memberId });

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { adminSupabase as supabase } from "@/lib/supabase-admin";
-import { adminSupabase } from "@/lib/supabase-admin";
+import { isUuid } from "@/lib/postgrest";
 
 import { getClerkSession } from '@/lib/api-middleware';
 export async function GET(
@@ -15,6 +15,9 @@ export async function GET(
     }
 
     const { id } = await params;
+    if (!isUuid(id)) {
+      return NextResponse.json({ error: 'Submissão não encontrada' }, { status: 404 });
+    }
 
     // Buscar a submissão com dados do submissor (apenas campos necessários)
     const { data: submission, error } = await supabase
@@ -45,7 +48,7 @@ export async function GET(
       .single();
 
     if (error || !submission) {
-      console.error('Error fetching submission:', error);
+      console.error('Error fetching submission:', { code: error?.code });
       return NextResponse.json({ error: 'Submissão não encontrada' }, { status: 404 });
     }
 

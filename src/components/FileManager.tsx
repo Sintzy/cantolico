@@ -4,7 +4,7 @@ import { useState, useRef, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Card, CardContent, CardHeader } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { 
@@ -14,20 +14,7 @@ import {
 } from '@/types/song-files';
 import { trackEvent } from '@/lib/umami';
 import { uploadAdminSongFile } from '@/lib/admin-song-file-upload';
-import { 
-  Upload, 
-  X, 
-  FileText, 
-  Music, 
-  Trash2, 
-  Download,
-  Play,
-  Pause,
-  Star,
-  File,
-  CheckCircle2,
-  AlertCircle
-} from 'lucide-react';
+import { Upload, FileText, Music, Trash2, Download, Play, Pause, Star, CheckCircle2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 interface FileManagerProps {
@@ -530,7 +517,7 @@ export function FileManager({
                   {/* Quick actions */}
                   <div className="flex items-center gap-1 sm:gap-1.5">
                     {!isPdf && file.signedUrl && (
-                      <Button
+                      <Button aria-label={playingAudio === fileId ? 'Pausar áudio' : 'Reproduzir áudio'}
                         size="sm"
                         variant="ghost"
                         onClick={() => toggleAudioPlay(fileId, file.signedUrl)}
@@ -551,14 +538,14 @@ export function FileManager({
                         asChild
                         className="h-10 w-10 sm:h-9 sm:w-9 p-0 hover:bg-primary/10 hover:text-primary touch-manipulation"
                       >
-                        <a href={file.signedUrl} download={file.fileName}>
+                        <a aria-label={`Descarregar ${file.fileName}`} href={file.signedUrl} download={file.fileName}>
                           <Download className="w-4 h-4" />
                         </a>
                       </Button>
                     )}
                     
                     {!isUploading && (
-                      <Button
+                      <Button aria-label="Eliminar ficheiro"
                         size="sm"
                         variant="ghost"
                         onClick={() => handleDelete(fileId)}
@@ -584,7 +571,7 @@ export function FileManager({
                     </span>
                   )}
                 </div>
-                <Input
+                <Input aria-label="Descrição do ficheiro"
                   value={file.description || ''}
                   onChange={(e) => handleChangeDescriptionLocal(e.target.value)}
                   onBlur={(e) => persistDescription(e.target.value)}

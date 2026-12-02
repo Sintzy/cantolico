@@ -1,4 +1,4 @@
-import crypto from 'crypto';
+import { randomUUID } from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
 import { getClerkSession } from '@/lib/api-middleware';
@@ -7,12 +7,16 @@ import { logUserAction } from '@/lib/logging-helpers';
 import { withLogging } from '@/lib/api-route-wrapper';
 import {
   canManageMassMembers,
-  escapeLikePattern,
+  emailsMatch,
   findMembershipByEmail,
-  findUsersByEmail,
   getInviteAction,
   normalizeEmail,
 } from '@/lib/mass-collaboration';
+import { issueInviteToken } from '@/lib/invite-store';
+import { isSafeId, isUniqueViolation } from '@/lib/postgrest';
+import { enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
+import { MAX_MEMBERS_PER_RESOURCE } from '@/lib/request-validation';
+import { findUsersByEmails } from '@/lib/user-lookup';
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -39,11 +43,9 @@ async function POSTHandler(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: 'Email inválido' }, { status: 400 });
   }
 
-  const { data: mass } = await supabase
-    .from('Mass')
-    .select('userId, name, date')
-    .eq('id', massId)
-    .single();
+  const { data: mass } = isSafeId(massId)
+    ? await supabase.from('Mass').select('userId, name, date').eq('id', massId).single()
+    : { data: null };
 
   if (!mass) {
     return NextResponse.json({ error: 'Missa não encontrada' }, { status: 404 });
@@ -53,35 +55,18 @@ async function POSTHandler(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: 'Sem permissão' }, { status: 403 });
   }
 
-  // `ilike` allows accounts created with mixed-case addresses. The pattern is
-  // escaped and verified after querying so a valid email containing _ or %
-  // cannot match a different account.
-  const { data: users, error: userLookupError } = await supabase
-    .from('User')
-    .select('id, name, email')
-    .ilike('email', escapeLikePattern(email));
+  const limited = await enforceRateLimit(RATE_LIMITS.invite, `user:${session.user.id}`);
+  if (limited) return limited as NextResponse;
 
-  if (userLookupError) {
-    console.error('[MASS INVITE USER LOOKUP]', userLookupError);
-    return NextResponse.json({ error: 'Erro ao procurar utilizador' }, { status: 500 });
+  // Any valid address can be invited, so the answer never reveals whether it
+  // has an account. Can't invite the owner.
+  const { data: owner, error: ownerError } = await supabase
+    .from('User').select('name, email').eq('id', mass.userId).maybeSingle();
+  if (ownerError) {
+    console.error('[MASS INVITE] owner lookup failed', { code: ownerError.code });
+    return NextResponse.json({ error: 'Erro ao verificar colaboradores' }, { status: 500 });
   }
-
-  const matchedUsers = findUsersByEmail(users, email);
-  if (matchedUsers.length > 1) {
-    console.error('[MASS INVITE] Multiple accounts share the same canonical email', { email });
-    return NextResponse.json({ error: 'Não foi possível identificar unicamente este utilizador' }, { status: 409 });
-  }
-  const invitedUser = matchedUsers[0];
-
-  if (!invitedUser) {
-    return NextResponse.json(
-      { error: 'Utilizador não encontrado. O utilizador precisa de ter conta no Cantólico.' },
-      { status: 404 }
-    );
-  }
-
-  // Can't invite the owner
-  if (invitedUser.id === mass.userId) {
+  if (emailsMatch(owner?.email, email)) {
     return NextResponse.json({ error: 'Não podes convidar o dono da missa' }, { status: 400 });
   }
 
@@ -92,19 +77,24 @@ async function POSTHandler(request: NextRequest, { params }: RouteParams) {
     .eq('massId', massId);
 
   if (memberLookupError) {
-    console.error('[MASS INVITE MEMBER LOOKUP]', memberLookupError);
+    console.error('[MASS INVITE MEMBER LOOKUP]', { code: memberLookupError.code });
     return NextResponse.json({ error: 'Erro ao verificar colaboradores' }, { status: 500 });
   }
 
-  const canonicalInvitedEmail = normalizeEmail(invitedUser.email)!;
-  const existing = findMembershipByEmail(memberRows, canonicalInvitedEmail);
+  const existing = findMembershipByEmail(memberRows, email);
 
   const inviteAction = getInviteAction(existing);
   if (inviteAction === 'ALREADY_PENDING') {
-    return NextResponse.json({ error: 'Convite já enviado para este utilizador' }, { status: 409 });
+    return NextResponse.json({ error: 'Convite já enviado para este email' }, { status: 409 });
   }
   if (inviteAction === 'ALREADY_ACCEPTED') {
     return NextResponse.json({ error: 'Utilizador já é membro desta missa' }, { status: 409 });
+  }
+  if (!existing && (memberRows?.length || 0) >= MAX_MEMBERS_PER_RESOURCE) {
+    return NextResponse.json(
+      { error: `Uma missa pode ter no máximo ${MAX_MEMBERS_PER_RESOURCE} colaboradores` },
+      { status: 400 },
+    );
   }
   if (inviteAction === 'REINVITE' && existing) {
     // A declined invitation may be renewed.
@@ -113,7 +103,7 @@ async function POSTHandler(request: NextRequest, { params }: RouteParams) {
       .delete()
       .eq('id', existing.id);
     if (deleteInviteError) {
-      console.error('[MASS INVITE] failed to replace declined invitation', deleteInviteError);
+      console.error('[MASS INVITE] failed to replace declined invitation', { code: deleteInviteError.code });
       return NextResponse.json({ error: 'Erro ao renovar o convite' }, { status: 500 });
     }
   }
@@ -121,62 +111,58 @@ async function POSTHandler(request: NextRequest, { params }: RouteParams) {
   const { data: invite, error: insertError } = await supabase
     .from('MassMember')
     .insert({
+      id: randomUUID(),
       massId,
-      userEmail: canonicalInvitedEmail,
+      userEmail: email,
       role: 'EDITOR',
       status: 'PENDING',
       invitedBy: session.user.id,
       invitedAt: new Date().toISOString(),
     })
-    .select()
+    .select('id, massId, userEmail, role, status, invitedAt')
     .single();
 
-  if (insertError) {
-    console.error('[MASS INVITE]', insertError);
-    if (insertError.code === '23505') {
+  if (insertError || !invite) {
+    if (isUniqueViolation(insertError)) {
       return NextResponse.json(
-        { error: 'Já existe um convite ou colaboração para este utilizador' },
+        { error: 'Já existe um convite ou colaboração para este email' },
         { status: 409 },
       );
     }
+    console.error('[MASS INVITE]', { code: insertError?.code });
     return NextResponse.json({ error: 'Erro ao criar convite' }, { status: 500 });
   }
 
-  // Send invite email
+  // Send invite email; the row is removed when it cannot be delivered.
   try {
-    const { data: inviter } = await supabase
-      .from('User')
-      .select('name')
-      .eq('id', session.user.id)
-      .single();
-
+    const [invitedUser] = await findUsersByEmails([email]);
     const massDateFormatted = mass.date
       ? new Date(mass.date).toLocaleDateString('pt-PT', {
           weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
         })
       : null;
 
-    const inviteToken = `${invite.id}-${crypto.randomBytes(16).toString('hex')}`;
-    const emailTemplate = createMassInviteEmailTemplate(
-      invitedUser.name || canonicalInvitedEmail,
-      mass.name,
-      massDateFormatted,
-      inviter?.name || session.user.email || 'Um utilizador',
-      inviteToken,
-      massId
-    );
-
-    await sendEmail({
-      to: canonicalInvitedEmail,
+    const token = await issueInviteToken('MassMember', invite.id);
+    const sent = await sendEmail({
+      to: email,
       subject: `⛪ Convite para colaborar na missa "${mass.name}"`,
-      html: emailTemplate,
+      html: createMassInviteEmailTemplate(
+        invitedUser?.name || email,
+        mass.name,
+        massDateFormatted,
+        session.user.name || 'Um utilizador',
+        token,
+        massId
+      ),
     });
+    if (!sent.success) throw new Error('Email not sent');
   } catch (emailErr) {
-    console.error('[MASS INVITE EMAIL]', emailErr);
-    // Non-fatal: record was created, email failure is logged
+    console.error('[MASS INVITE EMAIL]', { message: (emailErr as { message?: string })?.message });
+    await supabase.from('MassMember').delete().eq('id', invite.id);
+    return NextResponse.json({ error: 'Erro ao enviar email de convite' }, { status: 500 });
   }
 
-  await logUserAction('mass.invited', { mass_id: massId, invited_email: canonicalInvitedEmail });
+  await logUserAction('mass.invited', { mass_id: massId, member_id: invite.id });
   return NextResponse.json({ success: true, member: invite });
 }
 

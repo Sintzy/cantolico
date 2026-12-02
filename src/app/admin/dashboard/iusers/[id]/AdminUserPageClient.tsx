@@ -2,17 +2,14 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { Separator } from '@/components/ui/separator';
 import {
   Dialog,
   DialogContent,
@@ -33,38 +30,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
-import {
-  ArrowLeft,
-  Mail,
-  Calendar,
-  Shield,
-  ShieldAlert,
-  ShieldCheck,
-  ShieldX,
-  Key,
-  Smartphone,
-  Globe,
-  Clock,
-  Activity,
-  Music,
-  ListMusic,
-  Star,
-  FileText,
-  Ban,
-  UserX,
-  RefreshCw,
-  LogOut,
-  Trash2,
-  CheckCircle,
-  XCircle,
-  AlertTriangle,
-  ExternalLink,
-  Copy,
-  History,
-  Settings,
-  User,
-  Link as LinkIcon,
-} from 'lucide-react';
+import { ArrowLeft, Mail, Calendar, Shield, ShieldAlert, ShieldCheck, ShieldX, Key, Smartphone, Globe, Clock, Activity, Music, ListMusic, Star, FileText, Ban, LogOut, Trash2, CheckCircle, XCircle, AlertTriangle, Copy, History, Settings, User, Link as LinkIcon } from 'lucide-react';
 
 interface UserData {
   supabase: {
@@ -218,7 +184,7 @@ export default function AdminUserPageClient({ userId }: { userId: string }) {
     <div className="container mx-auto px-4 py-6 max-w-7xl">
       {/* Header */}
       <div className="flex items-center gap-4 mb-6">
-        <Button variant="ghost" size="icon" onClick={() => router.back()}>
+        <Button aria-label="Voltar" variant="ghost" size="icon" onClick={() => router.back()}>
           <ArrowLeft className="h-5 w-5" />
         </Button>
         <div>
@@ -389,7 +355,7 @@ export default function AdminUserPageClient({ userId }: { userId: string }) {
                     <div className="space-y-4 py-4">
                       <div className="space-y-2">
                         <Label>Motivo do ban</Label>
-                        <Textarea
+                        <Textarea aria-label="Motivo do ban"
                           value={banReason}
                           onChange={(e) => setBanReason(e.target.value)}
                           placeholder="Descreva o motivo do ban..."
@@ -497,7 +463,7 @@ export default function AdminUserPageClient({ userId }: { userId: string }) {
                         onValueChange={(value) => executeAction('updateRole', { role: value })}
                         disabled={actionLoading}
                       >
-                        <SelectTrigger>
+                        <SelectTrigger aria-label="Role do utilizador">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -548,7 +514,7 @@ export default function AdminUserPageClient({ userId }: { userId: string }) {
                       <code className="flex-1 px-3 py-2 bg-slate-100 rounded text-sm">
                         {user.email}
                       </code>
-                      <Button
+                      <Button aria-label="Copiar email"
                         variant="ghost"
                         size="icon"
                         onClick={() => copyToClipboard(user.email)}
@@ -820,7 +786,7 @@ export default function AdminUserPageClient({ userId }: { userId: string }) {
                               Expira: {formatDate(session.expireAt)}
                             </p>
                           </div>
-                          <Button
+                          <Button aria-label="Revogar sessão"
                             variant="ghost"
                             size="sm"
                             onClick={() => executeAction('revokeSession', { sessionId: session.id })}

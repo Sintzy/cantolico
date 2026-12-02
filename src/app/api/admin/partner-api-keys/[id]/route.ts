@@ -43,7 +43,7 @@ export const PATCH = withAdminProtection<any>(async (request: NextRequest, _sess
     .maybeSingle();
 
   if (error) {
-    console.error('[ADMIN_PARTNER_API_KEYS_UPDATE]', error);
+    console.error('[ADMIN_PARTNER_API_KEYS_UPDATE]', { code: error?.code });
     return NextResponse.json({ error: 'Não foi possível atualizar a credencial.' }, { status: 500 });
   }
   if (!data) return NextResponse.json({ error: 'Credencial não encontrada.' }, { status: 404 });
@@ -67,7 +67,7 @@ export const DELETE = withAdminProtection<any>(async (_request: NextRequest, _se
     .maybeSingle();
 
   if (error) {
-    console.error('[ADMIN_PARTNER_API_KEYS_REVOKE]', error);
+    console.error('[ADMIN_PARTNER_API_KEYS_REVOKE]', { code: error?.code });
     return NextResponse.json({ error: 'Não foi possível revogar a credencial.' }, { status: 500 });
   }
   if (!data) return NextResponse.json({ error: 'Credencial não encontrada.' }, { status: 404 });

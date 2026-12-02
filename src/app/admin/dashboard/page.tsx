@@ -8,8 +8,8 @@ import Link from 'next/link';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Spinner, type SpinnerProps } from '@/components/ui/shadcn-io/spinner';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line } from 'recharts';
+import { Spinner } from '@/components/ui/shadcn-io/spinner';
+import dynamic from 'next/dynamic';
 import { Users, Music, Clock, TrendingUp, Activity, AlertCircle, CalendarDays, Church } from 'lucide-react';
 import BannerDisplay from '@/components/BannerDisplay';
 import { toast } from 'sonner';
@@ -34,7 +34,11 @@ interface DashboardStats {
   }[];
 }
 
-const COLORS = ['#8884d8', '#82ca9d', '#ffc658', '#ff7300', '#00ff00'];
+// recharts is only downloaded once there is data to draw.
+const DashboardCharts = dynamic(() => import('./DashboardChartsClient'), {
+  ssr: false,
+  loading: () => <p role="status" className="text-sm text-muted-foreground">A carregar gráficos…</p>,
+});
 
 const getActivityIcon = (type: string) => {
   switch (type) {
@@ -297,62 +301,11 @@ export default function AdminDashboard() {
 
       {/* Charts Section */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-        {/* Submissions by Month */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-lg">Submissões por Mês</CardTitle>
-            <CardDescription>Evolução das submissões ao longo do tempo</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ResponsiveContainer width="100%" height={250}>
-              <LineChart data={stats?.submissionsByMonth || []}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="month" fontSize={12} />
-                <YAxis fontSize={12} />
-                <Tooltip />
-                <Line type="monotone" dataKey="count" stroke="#8884d8" strokeWidth={2} />
-              </LineChart>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
-
-        {/* New Users by Role (last 30 days) */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-lg">Novos Utilizadores por Role (30 dias)</CardTitle>
-            <CardDescription>Contagem de registos novos por papel nos últimos 30 dias</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ResponsiveContainer width="100%" height={250}>
-              <BarChart data={stats?.newUsersByRole || []}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="role" fontSize={12} />
-                <YAxis fontSize={12} />
-                <Tooltip />
-                <Bar dataKey="count" fill="#8884d8" />
-              </BarChart>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
-
-        {/* Songs by Liturgical Moment */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-lg">Músicas por Momento Litúrgico</CardTitle>
-            <CardDescription>Distribuição das músicas por momento litúrgico</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ResponsiveContainer width="100%" height={250}>
-              <BarChart data={stats?.songsByMoment || []}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="moment" fontSize={12} />
-                <YAxis fontSize={12} />
-                <Tooltip />
-                <Bar dataKey="count" fill="#82ca9d" />
-              </BarChart>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
+        <DashboardCharts
+          submissionsByMonth={stats.submissionsByMonth || []}
+          newUsersByRole={stats.newUsersByRole || []}
+          songsByMoment={stats.songsByMoment || []}
+        />
 
         {/* Recent Activities */}
         <Card>

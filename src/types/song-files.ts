@@ -9,36 +9,6 @@ export enum FileType {
   AUDIO = 'AUDIO'   // Áudio (qualquer tipo)
 }
 
-export const FileTypeLabels: Record<FileType, string> = {
-  [FileType.PDF]: 'Partitura (PDF)',
-  [FileType.AUDIO]: 'Áudio (MP3)'
-};
-
-export const FileTypeIcons: Record<FileType, string> = {
-  [FileType.PDF]: '📄',
-  [FileType.AUDIO]: '🎵'
-};
-
-export interface SongFile {
-  id: string;
-  songVersionId: string;
-  fileType: FileType;
-  fileName: string;
-  fileKey: string;
-  fileSize?: number;
-  mimeType?: string;
-  description: string; // Descrição personalizada (obrigatório)
-  uploadedAt: string;
-  uploadedById: number;
-  isPrincipal?: boolean; // Apenas PDFs podem ser principais
-  deletedAt?: string | null; // Data de marcação para eliminação (soft delete)
-  deletionReason?: string | null; // Razão da eliminação
-}
-
-export interface SongFileWithUrl extends SongFile {
-  signedUrl: string;
-}
-
 /**
  * Razões possíveis para eliminação de ficheiros
  */
@@ -49,14 +19,6 @@ export enum FileDeletionReason {
   FILE_REPLACED = 'FILE_REPLACED',                    // Ficheiro substituído por outro
   ORPHANED = 'ORPHANED'                               // Ficheiro órfão (sem música associada)
 }
-
-export const FileDeletionReasonLabels: Record<FileDeletionReason, string> = {
-  [FileDeletionReason.SUBMISSION_REJECTED]: 'Submissão rejeitada',
-  [FileDeletionReason.SONG_DELETED]: 'Música eliminada',
-  [FileDeletionReason.FILE_REMOVED_BY_ADMIN]: 'Removido por administrador',
-  [FileDeletionReason.FILE_REPLACED]: 'Ficheiro substituído',
-  [FileDeletionReason.ORPHANED]: 'Ficheiro órfão'
-};
 
 export interface FileUploadData {
   id?: string; // Optional - só existe após upload
@@ -75,29 +37,6 @@ export interface FileUploadData {
   isUploading?: boolean; // Flag de upload em progresso
   uploadProgress?: number; // Progresso 0-100
   isMainPdf?: boolean; // Flag para indicar se é a partitura principal (apenas para PDFs)
-}
-
-// Helper functions
-export function isPdfFileType(fileType: FileType): boolean {
-  return fileType === FileType.PDF;
-}
-
-export function isAudioFileType(fileType: FileType): boolean {
-  return fileType === FileType.AUDIO;
-}
-
-export function getAcceptedMimeTypes(fileType: FileType): string {
-  return isPdfFileType(fileType) ? 'application/pdf' : 'audio/mpeg,audio/mp3';
-}
-
-export function validateFileType(file: File, fileType: FileType): boolean {
-  if (isPdfFileType(fileType)) {
-    return file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
-  }
-  if (isAudioFileType(fileType)) {
-    return file.type.includes('audio') || file.name.toLowerCase().endsWith('.mp3');
-  }
-  return false;
 }
 
 export function formatFileSize(bytes: number): string {

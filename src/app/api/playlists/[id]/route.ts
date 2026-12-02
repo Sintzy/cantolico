@@ -1,223 +1,99 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
-import { logApiRequestError, logUnauthorizedAccess, logForbiddenAccess, toErrorContext, logPlaylistUpdated, logUserAction } from '@/lib/logging-helpers';
+import { logApiRequestError, logForbiddenAccess, toErrorContext, logPlaylistUpdated, logUserAction } from '@/lib/logging-helpers';
 import { withPlaylistLogging } from '@/lib/api-route-wrapper';
 
 import { getClerkSession } from '@/lib/api-middleware';
+import { getPlaylistAccess } from '@/lib/data/playlists';
+import { fetchAllRows, firstOf, isSafeId } from '@/lib/postgrest';
+import { parseVisibility } from '@/lib/request-validation';
+import { ValidationError } from '@/lib/song-payload';
 async function GETHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getClerkSession();
-    const { id } = await params;
-    const playlistId = id;
+    const { id: playlistId } = await params;
 
-    // Buscar playlist básica primeiro
-    const { data: playlist, error: playlistError } = await supabase
-      .from('Playlist')
-      .select(`
-        id,
-        name,
-        description,
-        isPublic,
-        visibility,
-        userId,
-        createdAt,
-        updatedAt
-      `)
-      .eq('id', playlistId)
-      .single();
-
-    if (playlistError || !playlist) {
-      return NextResponse.json(
-        { error: 'Playlist not found' },
-        { status: 404 }
-      );
+    const access = await getPlaylistAccess(playlistId, session?.user);
+    if (!access) {
+      return NextResponse.json({ error: 'Playlist not found' }, { status: 404 });
+    }
+    if (!access.canView) {
+      return NextResponse.json({ error: 'Access denied' }, { status: 403 });
     }
 
-    // Verificar permissões
-  const isOwner = session?.user?.id === playlist.userId;
-  const isAdmin = session?.user?.role === 'ADMIN';
-    const visibility = playlist.visibility || (playlist.isPublic ? 'PUBLIC' : 'PRIVATE');
-    const isAccessible = visibility === 'PUBLIC' || visibility === 'NOT_LISTED';
-
-    // Para playlists privadas, verificar se é proprietário ou membro aceito
-  if (visibility === 'PRIVATE' && !isOwner && !isAdmin) {
-      // Verificar se o usuário é um membro aceito da playlist
-      const { data: memberAccess } = await supabase
-        .from('PlaylistMember')
-        .select('status')
+    const [{ data: owner }, items] = await Promise.all([
+      supabase.from('User').select('id, name, image').eq('id', access.playlist.userId).maybeSingle(),
+      fetchAllRows<any>((from, to) => supabase
+        .from('PlaylistItem')
+        .select(`
+          id, order, songId, addedById, note, createdAt,
+          Song (
+            id, title, slug, currentVersionId,
+            SongVersion!Song_currentVersionId_fkey (id, versionNumber, sourceText, lyricsPlain, renderedHtml),
+            Star(count)
+          )
+        `)
         .eq('playlistId', playlistId)
-        .eq('userEmail', session?.user?.email)
-        .eq('status', 'ACCEPTED')
-        .single();
+        .order('order', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to)),
+    ]);
 
-      if (!memberAccess) {
-        return NextResponse.json(
-          { error: 'Access denied' },
-          { status: 403 }
-        );
-      }
-    }
+    const addedByIds = [...new Set(items.map((item) => item.addedById).filter(Boolean))];
+    const songIds = [...new Set(items.map((item) => item.songId))];
+    const [users, ownStars] = await Promise.all([
+      addedByIds.length
+        ? supabase.from('User').select('id, name, image').in('id', addedByIds)
+        : Promise.resolve({ data: [] as any[] }),
+      session?.user?.id && songIds.length
+        ? fetchAllRows<{ songId: string }>((from, to) => supabase
+            .from('Star').select('songId').eq('userId', session.user.id).order('songId').range(from, to))
+        : Promise.resolve([] as Array<{ songId: string }>),
+    ]);
+    const starred = new Set(ownStars.map((star) => star.songId));
 
-    // Buscar dados do usuário separadamente
-    const { data: user } = await supabase
-      .from('User')
-      .select('id, name, image')
-      .eq('id', playlist.userId)
-      .single();
-
-    // Buscar itens da playlist separadamente
-    const { data: playlistItems } = await supabase
-      .from('PlaylistItem')
-      .select(`
-        id,
-        order,
-        songId,
-        addedById,
-        note,
-        createdAt
-      `)
-      .eq('playlistId', playlistId)
-      .order('order', { ascending: true });
-
-    // Buscar dados das músicas se houver itens
-    let songsData: any[] = [];
-    let usersData: any[] = [];
-    let starCounts: { [key: string]: number } = {};
-    let userStarredIds = new Set<string>();
-
-    if (playlistItems && playlistItems.length > 0) {
-      const songIds = playlistItems.map(item => item.songId);
-      const userIds = [...new Set(playlistItems.map(item => item.addedById))];
-
-      // Buscar músicas
-      const { data: songs } = await supabase
-        .from('Song')
-        .select(`
-          id,
-          title,
-          slug,
-          currentVersionId
-        `)
-        .in('id', songIds);
-
-      if (songs) {
-        songsData = songs;
-        
-        // Buscar versões das músicas
-        const versionIds = songs.map(song => song.currentVersionId).filter(Boolean);
-        if (versionIds.length > 0) {
-          const { data: versions } = await supabase
-            .from('SongVersion')
-            .select(`
-              id,
-              versionNumber,
-              sourceText,
-              lyricsPlain,
-              renderedHtml
-            `)
-            .in('id', versionIds);
-
-          // Mapear versões para as músicas
-          if (versions) {
-            songsData = songsData.map(song => ({
-              ...song,
-              currentVersion: versions.find(v => v.id === song.currentVersionId) || null
-            }));
-          }
-        }
-      }
-
-      // Buscar usuários que adicionaram as músicas
-      if (userIds.length > 0) {
-        const { data: users } = await supabase
-          .from('User')
-          .select('id, name, image')
-          .in('id', userIds);
-        
-        if (users) {
-          usersData = users;
-        }
-      }
-
-      // Buscar contagem de stars
-      const { data: starData } = await supabase
-        .from('Star')
-        .select('songId')
-        .in('songId', songIds);
-      
-      if (starData) {
-        starData.forEach(star => {
-          starCounts[star.songId] = (starCounts[star.songId] || 0) + 1;
-        });
-      }
-
-      // Flag songs already starred by the current user to avoid client-side lookups
-      if (session?.user?.id) {
-        const { data: userStars } = await supabase
-          .from('Star')
-          .select('songId')
-          .eq('userId', session.user.id)
-          .in('songId', songIds);
-
-        (userStars || []).forEach(star => userStarredIds.add(star.songId));
-      }
-    }
-
-    // Get playlist members if user is owner or member
-  let membersData: any[] = [];
-  if (isOwner || isAdmin || (visibility === 'PRIVATE' && session?.user?.email)) {
-      const { data: members } = await supabase
+    // Member addresses are visible to the owner, admins and accepted members.
+    let members: any[] | undefined;
+    if (access.canManage || access.isMember) {
+      const { data, error } = await supabase
         .from('PlaylistMember')
-        .select(`
-          id,
-          userEmail,
-          role,
-          status,
-          invitedAt,
-          acceptedAt
-        `)
+        .select('id, userEmail, role, status, invitedAt, acceptedAt')
         .eq('playlistId', playlistId)
         .order('invitedAt', { ascending: false });
-      
-      membersData = members || [];
+      if (error) throw error;
+      members = data || [];
     }
 
-    // Reformatar dados para manter compatibilidade
-    const formattedPlaylist = {
-      ...playlist,
-      user: user || null,
-      members: isOwner ? membersData : undefined, // Only include if owner
-      items: (playlistItems || []).map(item => {
-        const song = songsData.find(s => s.id === item.songId);
-        const addedBy = usersData.find(u => u.id === item.addedById);
-        
+    return NextResponse.json({
+      ...access.playlist,
+      user: owner || null,
+      members,
+      items: items.map(({ Song, ...item }) => {
+        const song = firstOf<any>(Song);
+        const starCount = firstOf<{ count: number }>(song?.Star)?.count || 0;
         return {
           ...item,
           song: song ? {
-            ...song,
-            _count: {
-              stars: starCounts[item.songId] || 0
-            },
-            starCount: starCounts[item.songId] || 0,
-            isStarred: userStarredIds.has(item.songId),
-          } : null, // Explicitly handle missing songs
-          addedBy: addedBy || null
+            id: song.id,
+            title: song.title,
+            slug: song.slug,
+            currentVersionId: song.currentVersionId,
+            currentVersion: firstOf(song.SongVersion),
+            _count: { stars: starCount },
+            starCount,
+            isStarred: starred.has(item.songId),
+          } : null,
+          addedBy: (users.data || []).find((user: any) => user.id === item.addedById) || null
         };
       })
-    };
-
-    console.log('Returning formatted playlist:', formattedPlaylist.id);
-    return NextResponse.json(formattedPlaylist);
+    }, { headers: { 'Cache-Control': 'private, no-store' } });
 
   } catch (error) {
-    console.error('Error fetching playlist:', error);
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 }
-    );
+    console.error('Error fetching playlist:', { message: (error as { message?: string })?.message });
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
 
@@ -235,10 +111,18 @@ async function PUTHandler(
       );
     }
 
-    const { id } = await params;
-    const playlistId = id;
-    const body = await request.json();
+    const { id: playlistId } = await params;
+    if (!isSafeId(playlistId)) {
+      return NextResponse.json({ error: 'Playlist not found' }, { status: 404 });
+    }
+    const body = await request.json().catch(() => ({}));
     const { name, description, isPublic, visibility } = body;
+    if (
+      (name !== undefined && (typeof name !== 'string' || name.trim().length > 100))
+      || (description !== undefined && description !== null && (typeof description !== 'string' || description.length > 500))
+    ) {
+      return NextResponse.json({ error: 'Nome (máx. 100) ou descrição (máx. 500) inválidos' }, { status: 400 });
+    }
 
     // Obter informações de IP e User-Agent para logs
     const ip = request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip') || 'unknown';
@@ -282,32 +166,8 @@ async function PUTHandler(
     }
 
     // Determinar visibilidade final
-    const finalVisibility = visibility || (isPublic !== undefined ? (isPublic ? 'PUBLIC' : 'PRIVATE') : playlist.visibility || 'PRIVATE');
+    const finalVisibility = parseVisibility(visibility || (isPublic !== undefined ? (isPublic ? 'PUBLIC' : 'PRIVATE') : playlist.visibility || 'PRIVATE'));
     const finalIsPublic = finalVisibility === 'PUBLIC';
-
-    // Criar objeto com as mudanças
-    const changes = {
-      name: playlist.name !== name ? { from: playlist.name, to: name } : null,
-      description: playlist.description !== description ? { from: playlist.description, to: description } : null,
-      visibility: playlist.visibility !== finalVisibility ? { from: playlist.visibility, to: finalVisibility } : null,
-      isPublic: playlist.isPublic !== finalIsPublic ? { from: playlist.isPublic, to: finalIsPublic } : null
-    };
-
-    // Filtrar apenas mudanças válidas
-    const actualChanges = Object.fromEntries(
-      Object.entries(changes).filter(([_, value]) => value !== null)
-    );
-
-    await logApiRequestError({
-      method: request.method,
-      url: request.url,
-      path: `/api/playlists/${playlistId}`,
-      status_code: 200,
-      user: { user_id: session.user.id, user_email: session.user.email || undefined },
-      network: { ip_address: ip, user_agent: userAgent || undefined },
-      error: toErrorContext(null),
-      details: { playlistId, changes: actualChanges, action: 'playlist_edit_attempt' }
-    });
 
     if (!name?.trim()) {
       await logApiRequestError({
@@ -359,22 +219,10 @@ async function PUTHandler(
         status_code: 500,
         user: { user_id: session.user.id, user_email: session.user.email || undefined },
         error: toErrorContext(updateError),
-        details: { playlistId, action: 'playlist_edit_error', error: updateError?.message }
+        details: { playlistId, action: 'playlist_edit_error' }
       });
       throw new Error(`Supabase error: ${updateError?.message}`);
     }
-
-    // Log de sucesso
-    logApiRequestError({
-      method: request.method,
-      url: request.url,
-      path: `/api/playlists/${playlistId}`,
-      status_code: 200,
-      user: { user_id: session.user.id, user_email: session.user.email || undefined },
-      network: { ip_address: ip, user_agent: userAgent || undefined },
-      error: toErrorContext(null),
-      details: { playlistId: updatedPlaylist.id, playlistName: updatedPlaylist.name, changes: actualChanges, action: 'playlist_updated' }
-    });
 
     // Buscar contagem de itens
     const { count: itemCount } = await supabase
@@ -395,7 +243,10 @@ async function PUTHandler(
     return NextResponse.json(formattedPlaylist);
 
   } catch (error) {
-    console.error('Error updating playlist:', error);
+    if (error instanceof ValidationError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
+    console.error('Error updating playlist:', { message: (error as { message?: string })?.message });
     return NextResponse.json(
       { error: 'Internal server error' },
       { status: 500 }
@@ -461,17 +312,6 @@ async function DELETEHandler(
       );
     }
 
-    await logApiRequestError({
-      method: request.method,
-      url: request.url,
-      path: `/api/playlists/${playlistId}`,
-      status_code: 200,
-      user: { user_id: session.user.id, user_email: session.user.email || undefined },
-      network: { ip_address: ip, user_agent: userAgent || undefined },
-      error: toErrorContext(null),
-      details: { playlistId, playlistName: playlist.name, action: 'playlist_delete_attempt' }
-    });
-
     const { error: deleteError } = await supabase
       .from('Playlist')
       .delete()
@@ -490,23 +330,11 @@ async function DELETEHandler(
       throw new Error(`Supabase error: ${deleteError.message}`);
     }
 
-    // Log de sucesso
-    await logApiRequestError({
-      method: request.method,
-      url: request.url,
-      path: `/api/playlists/${playlistId}`,
-      status_code: 200,
-      user: { user_id: session.user.id, user_email: session.user.email || undefined },
-      network: { ip_address: ip, user_agent: userAgent || undefined },
-      error: toErrorContext(null),
-      details: { playlistId, playlistName: playlist.name, action: 'playlist_deleted' }
-    });
-
-    await logUserAction('playlist.deleted', { playlist_id: playlistId, name: playlist.name });
+    await logUserAction('playlist.deleted', { playlist_id: playlistId });
     return NextResponse.json({ success: true });
 
   } catch (error) {
-    console.error('Error deleting playlist:', error);
+    console.error('Error deleting playlist:', { message: (error as { message?: string })?.message });
     return NextResponse.json(
       { error: 'Internal server error' },
       { status: 500 }
@@ -555,7 +383,7 @@ async function PATCHHandler(
       );
     }
 
-    if (description && description.length > 500) {
+    if (description !== undefined && description !== null && (typeof description !== 'string' || description.length > 500)) {
       return NextResponse.json(
         { error: 'Descrição deve ter no máximo 500 caracteres' },
         { status: 400 }
@@ -591,13 +419,13 @@ async function PATCHHandler(
       visibility = 'NOT_LISTED';
     }
 
-    // Atualizar playlist
+    // Atualizar playlist (isPublic is always derived from visibility)
     const { data: updatedPlaylist, error: updateError } = await supabase
       .from('Playlist')
       .update({
         name: name.trim(),
         description: description?.trim() || null,
-        isPublic: isPublic || false,
+        isPublic: visibility === 'PUBLIC',
         visibility: visibility,
         updatedAt: new Date().toISOString()
       })

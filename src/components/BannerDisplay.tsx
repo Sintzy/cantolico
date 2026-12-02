@@ -156,13 +156,13 @@ export default function BannerDisplay({ page }: BannerDisplayProps) {
       fetchBanners();
     };
 
-    if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+    if ('requestIdleCallback' in window) {
       // Defer banner fetch to idle to avoid blocking LCP
-      (window as any).requestIdleCallback(scheduleFetch, { timeout: 2000 });
-    } else {
-      const timeout = setTimeout(scheduleFetch, 300);
-      return () => clearTimeout(timeout);
+      const handle = window.requestIdleCallback(scheduleFetch, { timeout: 2000 });
+      return () => window.cancelIdleCallback(handle);
     }
+    const timeout = setTimeout(scheduleFetch, 300);
+    return () => clearTimeout(timeout);
   }, [page]);
 
   const fetchBanners = async () => {
@@ -214,7 +214,7 @@ export default function BannerDisplay({ page }: BannerDisplayProps) {
             <div className="flex items-start gap-3">
               <IconComponent className={`h-5 w-5 mt-0.5 ${styles.iconColor} shrink-0`} />
               <div className="flex-1 min-w-0">
-                <h3 className="font-semibold text-sm mb-1">{banner.title}</h3>
+                <p className="font-semibold text-sm mb-1">{banner.title}</p>
                 <p className="text-sm leading-relaxed whitespace-pre-wrap">{parseMessageWithLinks(banner.message, banner.id, page)}</p>
               </div>
               <Button
@@ -222,8 +222,9 @@ export default function BannerDisplay({ page }: BannerDisplayProps) {
                 size="sm"
                 className={`h-8 w-8 p-0 ${styles.text} hover:bg-black/10 dark:hover:bg-white/10 shrink-0`}
                 onClick={() => dismissBanner(banner)}
+                aria-label={`Dispensar aviso: ${banner.title}`}
               >
-                <X className="h-4 w-4" />
+                <X className="h-4 w-4" aria-hidden="true" />
               </Button>
             </div>
           </div>

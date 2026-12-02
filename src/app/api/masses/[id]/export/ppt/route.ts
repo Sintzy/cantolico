@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import pptxgen from 'pptxgenjs';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
 import { getClerkSession } from '@/lib/api-middleware';
-import { transposeText } from '@/lib/chord-processor';
+import { isChord, normalizeSongSource, transposeSource } from '@/lib/music';
 import { findMembershipByEmail } from '@/lib/mass-collaboration';
 import { premiumRequiredResponse, userCanUseFeature } from '@/lib/premium';
 import {
@@ -47,13 +47,11 @@ function formatDate(date: string | null): string | null {
   });
 }
 
+/** Keeps chords visible on the slide: brackets are removed, one space after each. */
 function cleanChordText(value: string): string {
-  return value
-    .replace(/^\s*#mic#\s*\r?\n?/i, '')
+  return normalizeSongSource(value)
     .replace(/\*\*|__|~~/g, '')
-    .replace(/^\s*\[(?:[A-G](?:#|b)?(?:maj|min|m|sus|dim|aug|add)?\d*(?:\/[A-G](?:#|b)?)?|N\.?C\.?)\s*$/gim, '')
-    .replace(/\[([^\]]+)\]/g, '$1 ')
-    .replace(/\r\n?/g, '\n');
+    .replace(/\[([^[\]]+)\]/g, (match, inner: string) => (isChord(inner) ? `${inner} ` : match));
 }
 
 function normaliseForProjection(value: string, withChords: boolean): string {
@@ -82,7 +80,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
           id, moment, order, note, transpose,
           Song!MassItem_songId_fkey (
             id, title, author, capo,
-            SongVersion!SongVersion_songId_fkey (sourceText, lyricsPlain)
+            SongVersion!Song_currentVersionId_fkey (sourceText, lyricsPlain)
           )
         )
       `)
@@ -236,14 +234,12 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
       for (const item of items) {
         const song = item.Song;
-        const version = song?.SongVersion?.[0];
+        const version = Array.isArray(song?.SongVersion) ? song.SongVersion[0] : song?.SongVersion;
         if (!song || !version) continue;
 
-        const originalText = withChords
-          ? (version.sourceText || version.lyricsPlain || '')
-          : (version.lyricsPlain || version.sourceText || '');
+        const originalText = version.sourceText || version.lyricsPlain || '';
         const transposedText = withChords && item.transpose
-          ? transposeText(originalText, item.transpose)
+          ? transposeSource(originalText, item.transpose)
           : originalText;
         const layout = createSongSlideLayout(normaliseForProjection(transposedText, withChords));
         if (layout.columns.every(column => column.length === 0)) continue;

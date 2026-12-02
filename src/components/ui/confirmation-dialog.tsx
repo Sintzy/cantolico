@@ -35,10 +35,8 @@ export function ConfirmationDialog({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleConfirm = async () => {
-    if (requireReason && reason.trim().length < 5) {
-      alert("O motivo deve ter pelo menos 5 caracteres.");
-      return;
-    }
+    // The confirm button stays disabled until the reason is long enough.
+    if (requireReason && reason.trim().length < 5) return;
 
     setIsSubmitting(true);
     try {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSession } from '@/hooks/useClerkSession';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -28,6 +28,7 @@ import {
   Users,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { confirmAction } from '@/components/ui/confirm';
 import PlaylistEditModal from '@/components/PlaylistEditModal';
 
 interface PlaylistItem {
@@ -72,6 +73,11 @@ export default function PlaylistPageClient({ initialPlaylist }: PlaylistPageClie
   const [isEditMode, setIsEditMode] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
 
+  // router.refresh() delivers new server data (after saving or discarding edits).
+  useEffect(() => {
+    setPlaylist(initialPlaylist);
+  }, [initialPlaylist]);
+
   const isOwner = session?.user?.id === playlist.userId;
   const isAdmin = session?.user?.role === 'ADMIN';
   const canEdit = isOwner || isAdmin;
@@ -84,7 +90,12 @@ export default function PlaylistPageClient({ initialPlaylist }: PlaylistPageClie
   const vis = visibilityConfig[playlist.visibility] ?? visibilityConfig.PRIVATE;
 
   const handleDeletePlaylist = async () => {
-    if (!confirm('Tens a certeza que queres eliminar esta playlist? Esta ação não pode ser desfeita.')) return;
+    if (!(await confirmAction({
+      title: 'Eliminar playlist?',
+      description: 'Tens a certeza que queres eliminar esta playlist? Esta ação não pode ser desfeita.',
+      confirmText: 'Eliminar',
+      destructive: true,
+    }))) return;
     setIsDeleting(true);
     try {
       const response = await fetch(`/api/playlists/${playlist.id}`, { method: 'DELETE' });
@@ -147,8 +158,8 @@ export default function PlaylistPageClient({ initialPlaylist }: PlaylistPageClie
           {canEdit && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="sm" className="h-8 w-8 p-0 text-stone-500 hover:text-stone-900">
-                  <MoreVertical className="w-4 h-4" />
+                <Button variant="ghost" size="sm" className="h-11 w-11 p-0 text-stone-500 hover:text-stone-900" aria-label="Opções da playlist">
+                  <MoreVertical className="w-4 h-4" aria-hidden="true" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
@@ -272,8 +283,8 @@ export default function PlaylistPageClient({ initialPlaylist }: PlaylistPageClie
                   className="group flex items-center gap-4 py-3 hover:bg-stone-50/60 rounded-lg px-2 transition-colors"
                 >
                   <div className="shrink-0 w-7 text-center">
-                    <span className="text-sm text-stone-400 group-hover:hidden font-mono">{index + 1}</span>
-                    <Play className="w-3.5 h-3.5 text-stone-500 hidden group-hover:block cursor-pointer" />
+                    <span className="text-sm text-stone-500 group-hover:hidden font-mono">{index + 1}</span>
+                    <Play className="mx-auto w-3.5 h-3.5 text-stone-500 hidden group-hover:block" aria-hidden="true" />
                   </div>
 
                   <div className="flex-1 min-w-0">
@@ -283,9 +294,9 @@ export default function PlaylistPageClient({ initialPlaylist }: PlaylistPageClie
                           href={`/musics/${item.song.slug}`}
                           className="block"
                         >
-                          <h4 className="font-medium text-stone-900 truncate text-sm sm:text-base group-hover:text-rose-700 transition-colors">
+                          <h2 className="font-medium text-stone-900 truncate text-sm sm:text-base group-hover:text-rose-700 transition-colors">
                             {item.song.title}
-                          </h4>
+                          </h2>
                           {item.song.tags && item.song.tags.length > 0 && (
                             <div className="flex gap-1 mt-1">
                               {item.song.tags.slice(0, 2).map((tag: string) => (
@@ -297,17 +308,17 @@ export default function PlaylistPageClient({ initialPlaylist }: PlaylistPageClie
                           )}
                         </Link>
                         {item.note && (
-                          <p className="text-xs text-stone-400 mt-1 italic">{item.note}</p>
+                          <p className="text-xs text-stone-500 mt-1 italic">{item.note}</p>
                         )}
                       </>
                     ) : (
-                      <span className="text-sm italic text-stone-400">Música não encontrada</span>
+                      <span className="text-sm italic text-stone-500">Música não encontrada</span>
                     )}
                   </div>
 
                   {item.song && (
-                    <div className="flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <StarButton songId={item.song.id} initialStarCount={0} initialIsStarred={false} />
+                    <div className="flex items-center gap-1.5 transition-opacity focus-within:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100">
+                      <StarButton songId={item.song.id} size="sm" />
                       <Button
                         variant="ghost"
                         size="sm"
@@ -340,6 +351,7 @@ export default function PlaylistPageClient({ initialPlaylist }: PlaylistPageClie
         onClose={() => setEditModalOpen(false)}
         playlist={playlist}
         onUpdate={handlePlaylistUpdate}
+        onDelete={() => router.push('/playlists')}
       />
     </div>
   );

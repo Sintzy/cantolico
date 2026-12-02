@@ -12,7 +12,7 @@ function Pagination({ className, ...props }: React.ComponentProps<"nav">) {
   return (
     <nav
       role="navigation"
-      aria-label="pagination"
+      aria-label="Paginação"
       data-slot="pagination"
       className={cn("mx-auto flex w-full justify-center", className)}
       {...props}
@@ -48,8 +48,17 @@ function PaginationLink({
   size = "icon",
   ...props
 }: PaginationLinkProps) {
+  // An anchor without href cannot be reached by keyboard, so it behaves as a button.
+  const asButton = props.href === undefined
   return (
     <a
+      role={asButton ? "button" : undefined}
+      tabIndex={asButton ? 0 : undefined}
+      onKeyDown={asButton ? (event) => {
+        if (event.key !== "Enter" && event.key !== " ") return
+        event.preventDefault()
+        event.currentTarget.click()
+      } : undefined}
       aria-current={isActive ? "page" : undefined}
       data-slot="pagination-link"
       data-active={isActive}
@@ -58,6 +67,7 @@ function PaginationLink({
           variant: isActive ? "outline" : "ghost",
           size,
         }),
+        "cursor-pointer aria-disabled:cursor-default aria-disabled:opacity-50",
         className
       )}
       {...props}
@@ -71,13 +81,13 @@ function PaginationPrevious({
 }: React.ComponentProps<typeof PaginationLink>) {
   return (
     <PaginationLink
-      aria-label="Go to previous page"
+      aria-label="Página anterior"
       size="default"
       className={cn("gap-1 px-2.5 sm:pl-2.5", className)}
       {...props}
     >
       <ChevronLeftIcon />
-      <span className="hidden sm:block">Previous</span>
+      <span className="hidden sm:block">Anterior</span>
     </PaginationLink>
   )
 }
@@ -88,12 +98,12 @@ function PaginationNext({
 }: React.ComponentProps<typeof PaginationLink>) {
   return (
     <PaginationLink
-      aria-label="Go to next page"
+      aria-label="Página seguinte"
       size="default"
       className={cn("gap-1 px-2.5 sm:pr-2.5", className)}
       {...props}
     >
-      <span className="hidden sm:block">Next</span>
+      <span className="hidden sm:block">Seguinte</span>
       <ChevronRightIcon />
     </PaginationLink>
   )
@@ -101,17 +111,26 @@ function PaginationNext({
 
 function PaginationEllipsis({
   className,
+  onClick,
   ...props
 }: React.ComponentProps<"span">) {
+  const classes = cn("flex size-9 items-center justify-center", className)
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        data-slot="pagination-ellipsis"
+        className={cn(classes, "cursor-pointer rounded-md hover:bg-accent")}
+        aria-label="Saltar várias páginas"
+        onClick={onClick as unknown as React.MouseEventHandler<HTMLButtonElement>}
+      >
+        <MoreHorizontalIcon className="size-4" aria-hidden="true" />
+      </button>
+    )
+  }
   return (
-    <span
-      aria-hidden
-      data-slot="pagination-ellipsis"
-      className={cn("flex size-9 items-center justify-center", className)}
-      {...props}
-    >
+    <span aria-hidden data-slot="pagination-ellipsis" className={classes} {...props}>
       <MoreHorizontalIcon className="size-4" />
-      <span className="sr-only">More pages</span>
     </span>
   )
 }

@@ -14,6 +14,8 @@ type SearchParams = Promise<{
   generatedSuggestions?: string;
 }>;
 
+export const dynamic = 'force-dynamic';
+
 export default async function LiturgicalCalendarAdminPage({ searchParams }: { searchParams: SearchParams }) {
   const [session, params] = await Promise.all([getClerkSession(), searchParams]);
   if (!session || session.user.role !== 'ADMIN') redirect('/sign-in');
@@ -21,7 +23,7 @@ export default async function LiturgicalCalendarAdminPage({ searchParams }: { se
   const didSync = params.success === '1';
 
   return (
-    <main className="container mx-auto max-w-4xl space-y-6 px-4 py-8">
+    <div className="container mx-auto max-w-4xl space-y-6 px-4 py-8">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <p className="mb-2 flex items-center gap-2 text-sm font-medium text-muted-foreground"><CalendarDays className="h-4 w-4" />Liturgia</p>
@@ -64,6 +66,6 @@ export default async function LiturgicalCalendarAdminPage({ searchParams }: { se
           </form>
         </CardContent>
       </Card>
-    </main>
+    </div>
   );
 }

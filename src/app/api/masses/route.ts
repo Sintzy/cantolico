@@ -4,127 +4,91 @@ import { getClerkSession } from '@/lib/api-middleware';
 import { withUserProtection, withPublicMonitoring } from '@/lib/enhanced-api-protection';
 import { randomUUID } from 'crypto';
 import { requireEmailVerification } from '@/lib/email';
-import { Mass, MassVisibility, LiturgicalColor, normalizeHiddenMoments } from '@/types/mass';
+import { normalizeHiddenMoments } from '@/types/mass';
 import { canCreateMass, premiumRequiredResponse } from '@/lib/premium';
-import { escapeLikePattern, findMembershipByEmail } from '@/lib/mass-collaboration';
+import { normalizeEmail } from '@/lib/mass-collaboration';
+import { chunk, fetchAllRows, firstOf } from '@/lib/postgrest';
+import { parseVisibility } from '@/lib/request-validation';
+import { ValidationError } from '@/lib/song-payload';
+import { parseMassFields } from '@/lib/mass-payload';
+
+// Public projection: owners are identified by name and picture, never by email.
+const MASS_LIST_SELECT = `
+  id, name, description, date, parish, celebrant, celebration, liturgicalColor,
+  visibility, hiddenMoments, userId, createdAt, updatedAt,
+  User!Mass_userId_fkey (id, name, image),
+  MassItem (count)
+`;
+const MAX_PUBLIC_MASSES = 200;
 
 // GET - List masses
 export const GET = withPublicMonitoring<any>(async (request: NextRequest) => {
   try {
     const session = await getClerkSession();
     const { searchParams } = new URL(request.url);
-    const userId = searchParams.get('userId');
+    const userIdParam = searchParams.get('userId');
     const includePublic = searchParams.get('includePublic') === 'true';
     const upcoming = searchParams.get('upcoming') === 'true';
 
-    let query = supabase
-      .from('Mass')
-      .select(`
-        id,
-        name,
-        description,
-        date,
-        parish,
-        celebrant,
-        celebration,
-        liturgicalColor,
-        visibility,
-        hiddenMoments,
-        userId,
-        createdAt,
-        updatedAt,
-        User!Mass_userId_fkey (
-          id,
-          name,
-          email,
-          image
-        ),
-        MassItem (id)
-      `)
-      .order('date', { ascending: true, nullsFirst: false });
-
-    // Apply filters. A signed-in user's list includes both owned and accepted
-    // collaborative masses; public profile listings intentionally do not.
-    let includeCollaboratedMasses = false;
-    if (userId) {
-      const requestedUserId = parseInt(userId, 10);
-      if (!Number.isInteger(requestedUserId)) {
+    let ownerId: number | null = null;
+    if (userIdParam) {
+      ownerId = Number(userIdParam);
+      if (!Number.isInteger(ownerId) || ownerId < 1) {
         return NextResponse.json({ error: 'userId inválido' }, { status: 400 });
       }
-      query = query.eq('userId', requestedUserId);
-      if (!session || session.user.id !== requestedUserId) {
-        query = query.in('visibility', ['PUBLIC', 'NOT_LISTED']);
-      } else {
-        includeCollaboratedMasses = true;
-      }
     } else if (session?.user?.id) {
-      query = query.eq('userId', session.user.id);
-      includeCollaboratedMasses = true;
-    } else if (includePublic) {
-      query = query.eq('visibility', 'PUBLIC');
-    } else {
+      ownerId = session.user.id;
+    } else if (!includePublic) {
       return NextResponse.json([]);
     }
 
-    if (upcoming) {
-      query = query.gte('date', new Date().toISOString());
+    // A signed-in user's own list includes accepted collaborations. Anyone else
+    // sees PUBLIC masses only: NOT_LISTED is reachable by link, never listed.
+    const ownList = ownerId !== null && ownerId === session?.user?.id;
+    const now = new Date().toISOString();
+    const listQuery = () => {
+      let query = supabase.from('Mass').select(MASS_LIST_SELECT)
+        .order('date', { ascending: true, nullsFirst: false })
+        .order('id', { ascending: true });
+      if (upcoming) query = query.gte('date', now);
+      return query;
+    };
+
+    let masses: any[];
+    if (ownList) {
+      masses = await fetchAllRows((from, to) => listQuery().eq('userId', ownerId!).range(from, to));
+    } else {
+      let query = listQuery().eq('visibility', 'PUBLIC');
+      if (ownerId !== null) query = query.eq('userId', ownerId);
+      const { data, error } = await query.limit(MAX_PUBLIC_MASSES);
+      if (error) throw error;
+      masses = data || [];
     }
 
-    const { data: ownedMasses, error } = await query;
-
-    if (error) {
-      throw new Error(`Supabase error: ${error.message}`);
-    }
-
-    let masses = ownedMasses || [];
-    if (includeCollaboratedMasses && session?.user?.email) {
-      const { data: memberships, error: membershipError } = await supabase
-        .from('MassMember')
-        .select('massId, userEmail, status')
-        .ilike('userEmail', escapeLikePattern(session.user.email));
-
-      if (membershipError) {
-        throw new Error(`Supabase error: ${membershipError.message}`);
-      }
-
-      const collaboratedIds = (memberships || [])
-        .filter(membership => findMembershipByEmail([membership], session.user.email)?.status === 'ACCEPTED')
-        .map(membership => membership.massId)
-        .filter(massId => !masses.some(mass => mass.id === massId));
-
-      if (collaboratedIds.length > 0) {
-        const { data: collaboratedMasses, error: collaboratedError } = await supabase
-          .from('Mass')
-          .select(`
-            id, name, description, date, parish, celebrant, celebration,
-            liturgicalColor, visibility, userId, createdAt, updatedAt,
-            hiddenMoments,
-            User!Mass_userId_fkey (id, name, email, image),
-            MassItem (id)
-          `)
-          .in('id', collaboratedIds)
-          .order('date', { ascending: true, nullsFirst: false });
-
-        if (collaboratedError) {
-          throw new Error(`Supabase error: ${collaboratedError.message}`);
-        }
-        masses = [...masses, ...(collaboratedMasses || [])];
+    const email = normalizeEmail(session?.user?.email);
+    if (ownList && email) {
+      // Stored addresses are canonical (MassMember_userEmail_canonical).
+      const memberships = await fetchAllRows<{ massId: string }>((from, to) => supabase
+        .from('MassMember').select('massId').eq('userEmail', email).eq('status', 'ACCEPTED')
+        .order('massId').range(from, to));
+      const known = new Set(masses.map((mass) => mass.id));
+      const collaboratedIds = memberships.map((membership) => membership.massId).filter((id) => !known.has(id));
+      for (const ids of chunk(collaboratedIds, 100)) {
+        const { data, error } = await listQuery().in('id', ids);
+        if (error) throw error;
+        masses = [...masses, ...(data || [])];
       }
     }
 
-    const formattedMasses = (masses || []).map(mass => ({
+    return NextResponse.json(masses.map(({ MassItem, ...mass }) => ({
       ...mass,
       user: mass.User || null,
       items: [],
-      _count: {
-        items: mass.MassItem ? mass.MassItem.length : 0
-      }
-    }));
-
-    return NextResponse.json(formattedMasses);
+      _count: { items: firstOf<{ count: number }>(MassItem)?.count || 0 }
+    })));
 
   } catch (error) {
-    console.error('Error fetching masses:', error);
+    console.error('Error fetching masses:', { message: (error as { message?: string })?.message });
     return NextResponse.json(
       { error: 'Internal server error' },
       { status: 500 }
@@ -135,28 +99,13 @@ export const GET = withPublicMonitoring<any>(async (request: NextRequest) => {
 // POST - Create a new mass
 export const POST = withUserProtection<any>(async (request: NextRequest, session: any) => {
   try {
-    const body = await request.json();
-    const {
-      name,
-      description,
-      date,
-      parish,
-      celebrant,
-      celebration,
-      liturgicalColor,
-      visibility = 'PRIVATE',
-      hiddenMoments
-    }: {
-      name: string;
-      description?: string;
-      date?: string;
-      parish?: string;
-      celebrant?: string;
-      celebration?: string;
-      liturgicalColor?: LiturgicalColor;
-      visibility?: MassVisibility;
-      hiddenMoments?: unknown;
-    } = body;
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Pedido inválido' }, { status: 400 });
+    }
+    const fields = parseMassFields(body);
+    const visibility = parseVisibility(body.visibility ?? 'PRIVATE');
+    const hiddenMoments = normalizeHiddenMoments(body.hiddenMoments);
 
     // Verify email
     const emailVerificationResult = await requireEmailVerification(session.user.id);
@@ -167,7 +116,7 @@ export const POST = withUserProtection<any>(async (request: NextRequest, session
       );
     }
 
-    if (!name?.trim()) {
+    if (!fields.name) {
       return NextResponse.json(
         { error: 'Nome da missa é obrigatório' },
         { status: 400 }
@@ -187,15 +136,9 @@ export const POST = withUserProtection<any>(async (request: NextRequest, session
       .from('Mass')
       .insert({
         id: massId,
-        name: name.trim(),
-        description: description?.trim() || null,
-        date: date || null,
-        parish: parish?.trim() || null,
-        celebrant: celebrant?.trim() || null,
-        celebration: celebration?.trim() || null,
-        liturgicalColor: liturgicalColor || null,
+        ...fields,
         visibility,
-        hiddenMoments: normalizeHiddenMoments(hiddenMoments),
+        hiddenMoments,
         userId: session.user.id
       })
       .select(`
@@ -215,14 +158,12 @@ export const POST = withUserProtection<any>(async (request: NextRequest, session
         User!Mass_userId_fkey (
           id,
           name,
-          email,
           image
         )
       `)
       .single();
 
     if (error) {
-      console.error('Error creating mass:', error);
       throw new Error(`Supabase error: ${error.message}`);
     }
 
@@ -234,7 +175,10 @@ export const POST = withUserProtection<any>(async (request: NextRequest, session
     }, { status: 201 });
 
   } catch (error) {
-    console.error('Error creating mass:', error);
+    if (error instanceof ValidationError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
+    console.error('Error creating mass:', { message: (error as { message?: string })?.message });
     return NextResponse.json(
       { error: 'Failed to create mass' },
       { status: 500 }

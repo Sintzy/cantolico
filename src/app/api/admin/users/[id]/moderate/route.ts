@@ -1,206 +1,103 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { adminSupabase as supabase } from '@/lib/supabase-admin';
 import { z } from 'zod';
-import { logUnauthorizedAccess, logApiRequestError, toErrorContext, logUserAction } from '@/lib/logging-helpers';
+import { logApiRequestError, toErrorContext, logUserAction } from '@/lib/logging-helpers';
 import { withAdminLogging } from '@/lib/api-route-wrapper';
 import { sendEmail, createWarningEmailTemplate, createBanEmailTemplate, createSuspensionEmailTemplate } from '@/lib/email';
+import { requireReviewer } from '@/lib/admin-auth';
+import { parseUserId } from '@/lib/auth/admins';
+import { errorResponse } from '@/lib/auth/http';
+import { moderateUser } from '@/lib/auth/moderation-service';
+import { ServiceError } from '@/lib/auth/service-error';
 
-import { getClerkSession } from '@/lib/api-middleware';
 const ModerateUserSchema = z.object({
-  action: z.enum(['WARNING', 'SUSPENSION', 'BAN']),
-  reason: z.string().min(1, 'Motivo é obrigatório'),
-  moderatorNote: z.string().optional(),
-  duration: z.number().optional(), // Duration in days for suspensions
+  // 'WARN' is what the review page sends.
+  action: z.enum(['WARN', 'WARNING', 'SUSPENSION', 'BAN']).transform(value => value === 'WARN' ? 'WARNING' as const : value),
+  reason: z.string().trim().min(1, 'Motivo é obrigatório').max(1000),
+  moderatorNote: z.string().max(2000).optional(),
+  duration: z.number().positive().max(3650).optional(), // Duration in days for suspensions
 });
+
+async function notify(
+  action: 'WARNING' | 'SUSPENSION' | 'BAN',
+  to: string,
+  name: string,
+  reason: string,
+  moderator: string,
+  expiresAt: string | null,
+) {
+  // The templates escape their arguments.
+  const args = [name, reason] as const;
+  const by = moderator;
+  if (action === 'WARNING') {
+    await sendEmail({ to, subject: 'Advertência Recebida - Cantólico', html: createWarningEmailTemplate(...args, by) });
+  } else if (action === 'SUSPENSION') {
+    const duration = expiresAt
+      ? `Até ${new Date(expiresAt).toLocaleDateString('pt-PT')} às ${new Date(expiresAt).toLocaleTimeString('pt-PT')}`
+      : 'Duração indeterminada';
+    await sendEmail({ to, subject: 'Conta Suspensa Temporariamente - Cantólico', html: createSuspensionEmailTemplate(...args, duration, by) });
+  } else {
+    await sendEmail({ to, subject: 'Conta Banida Permanentemente - Cantólico', html: createBanEmailTemplate(...args, by) });
+  }
+}
+
+function clientIp(request: NextRequest): string {
+  return request.headers.get('x-forwarded-for')?.split(',')[0].trim() || request.headers.get('x-real-ip') || 'unknown';
+}
+
+function failure(request: NextRequest, error: unknown) {
+  if (!(error instanceof ServiceError)) {
+    logApiRequestError({
+      method: request.method,
+      url: request.url,
+      path: new URL(request.url).pathname,
+      status_code: 500,
+      error: toErrorContext(error),
+    });
+  }
+  return errorResponse(error, 'MODERATION');
+}
 
 async function POSTHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await getClerkSession();
-    
-    if (!session || (session.user.role !== 'ADMIN' && session.user.role !== 'REVIEWER')) {
-      return NextResponse.json({ error: 'Acesso negado' }, { status: 403 });
+    const { error: authError, session } = await requireReviewer();
+    if (authError) return authError;
+
+    const targetId = parseUserId((await params).id);
+    const parsed = ModerateUserSchema.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) {
+      return NextResponse.json({ error: 'Dados de moderação inválidos' }, { status: 400 });
     }
+    const { action, reason, moderatorNote, duration } = parsed.data;
 
-    const { id: userId } = await params;
-    const body = await request.json();
-    const { action, reason, moderatorNote, duration } = ModerateUserSchema.parse(body);
-
-    // REVIEWERs podem apenas dar warnings, ADMIN pode fazer tudo
-    if (session.user.role === 'REVIEWER' && action !== 'WARNING') {
-      return NextResponse.json({ 
-        error: 'Revisores podem apenas dar avisos. Ações mais severas requerem um administrador.' 
-      }, { status: 403 });
-    }
-
-    // Get client IP address for audit log
-    const forwarded = request.headers.get('x-forwarded-for');
-    const ipAddress = forwarded ? forwarded.split(',')[0] : request.headers.get('x-real-ip') || 'unknown';
-
-    // Calculate expiration date for suspensions
-    let expiresAt = null;
-    if (action === 'SUSPENSION' && duration) {
-      const expirationDate = new Date();
-      expirationDate.setDate(expirationDate.getDate() + duration);
-      expiresAt = expirationDate.toISOString();
-    }
-
-    // Map action to status
-    const statusMap = {
-      'WARNING': 'WARNING',
-      'SUSPENSION': 'SUSPENDED', 
-      'BAN': 'BANNED'
-    };
-
-    const status = statusMap[action];
-
-    // Check if user exists
-    const { data: targetUser, error: userError } = await supabase
-      .from('User')
-      .select('id, name, email')
-      .eq('id', parseInt(userId))
-      .single();
-
-    if (userError || !targetUser) {
-      logUnauthorizedAccess({
-        event_type: 'unauthorized_access',
-        resource: `/api/admin/users/${userId}/moderate`,
-        user: { user_id: session.user.id, user_email: session.user.email || undefined, user_role: session.user.role },
-  network: { ip_address: ipAddress, user_agent: request.headers.get('user-agent') || undefined },
-        details: {
-          targetUserId: userId,
-          moderationAction: action,
-          reason,
-          action: 'moderate_user_not_found'
-        }
-      });
-      return NextResponse.json({ error: 'Utilizador não encontrado' }, { status: 404 });
-    }
-
-    // Remoção de logs de início - apenas erros importantes
-
-    // Use custom PostgreSQL function to avoid trigger issues
-    const { error: moderationError } = await supabase
-      .rpc('apply_user_moderation', {
-        user_id: parseInt(userId),
-        new_status: status,
-        new_type: action,
-        new_reason: reason,
-        new_moderator_note: moderatorNote || null,
-        admin_id: session.user.id,
-        expires_at: expiresAt,
-        ip_address: ipAddress
-      });
-
-    if (moderationError) {
-      logApiRequestError({
-        method: request.method,
-        url: request.url,
-        path: `/api/admin/users/${userId}/moderate`,
-        status_code: 500,
-        error: toErrorContext(moderationError)
-      });
-      console.error('Error creating moderation record:', moderationError);
-      return NextResponse.json({ error: 'Erro ao aplicar moderação' }, { status: 500 });
-    }
-
-    // Create history record
-    const { error: historyError } = await supabase
-      .from('ModerationHistory')
-      .insert({
-        userId: parseInt(userId),
-        status,
-        type: action,
-        reason,
-        moderatorNote: moderatorNote || null,
-        moderatedById: session.user.id,
-        moderatedAt: new Date().toISOString(),
-        expiresAt
-      });
-
-    if (historyError) {
-      console.error('Error creating moderation history:', historyError);
-      // Don't fail the request if history fails, just log the error
-    }
-
-    // Log the moderation action
-    console.log(`🛡️ [MODERATION] User ${targetUser.name} (${targetUser.email}) moderated by ${session.user.name}:`, {
+    const { target, expiresAt, warnings } = await moderateUser({
+      actor: { id: session!.user.id, role: session!.user.actualRole },
+      targetId,
       action,
       reason,
       moderatorNote,
-      duration,
-      expiresAt,
-      ipAddress
+      durationDays: duration,
+      ipAddress: clientIp(request),
     });
 
-    // Remoção de logs de sucesso redundantes - apenas console.log
-
-    // Enviar email de moderação para o utilizador
-    if (targetUser.email) {
+    if (target.email) {
       try {
-        let emailTemplate = '';
-        let subject = '';
-        
-        switch (action) {
-          case 'WARNING':
-            emailTemplate = createWarningEmailTemplate(
-              targetUser.name || 'Utilizador',
-              reason,
-              session.user.name || 'Equipa de Moderação'
-            );
-            subject = 'Advertência Recebida - Cantólico';
-            break;
-            
-          case 'SUSPENSION':
-            const suspensionDurationText = expiresAt 
-              ? `Até ${new Date(expiresAt).toLocaleDateString('pt-PT')} às ${new Date(expiresAt).toLocaleTimeString('pt-PT')}`
-              : 'Duração indeterminada';
-            
-            emailTemplate = createSuspensionEmailTemplate(
-              targetUser.name || 'Utilizador',
-              reason,
-              suspensionDurationText,
-              session.user.name || 'Equipa de Moderação'
-            );
-            subject = 'Conta Suspensa Temporariamente - Cantólico';
-            break;
-            
-          case 'BAN':
-            emailTemplate = createBanEmailTemplate(
-              targetUser.name || 'Utilizador',
-              reason,
-              session.user.name || 'Equipa de Moderação'
-            );
-            subject = '🚫 Conta Banida Permanentemente - Cantólico';
-            break;
-        }
-        
-        if (emailTemplate) {
-          await sendEmail({
-            to: targetUser.email,
-            subject: subject,
-            html: emailTemplate
-          });
-
-          console.log(`✅ Email de ${action.toLowerCase()} enviado para:`, targetUser.email);
-        }
+        await notify(action, target.email, target.name || 'Utilizador', reason, session!.user.name || 'Equipa de Moderação', expiresAt);
       } catch (emailError) {
-        console.error(`❌ Erro ao enviar email de ${action.toLowerCase()}:`, emailError);
-        // Não falhar a operação se o email falhar
+        console.error('[MODERATION] Email failed:', emailError instanceof Error ? emailError.message : 'unknown error');
       }
     }
 
-    await logUserAction('user.moderated', { target_user_id: userId, action, reason });
+    await logUserAction('user.moderated', { target_user_id: targetId, action });
     return NextResponse.json({
       success: true,
-      message: `Moderação ${action} aplicada com sucesso`
+      message: `Moderação ${action} aplicada com sucesso`,
+      warning: warnings[0],
     });
-
   } catch (error) {
-    console.error('Error moderating user:', error);
-    return NextResponse.json({ error: 'Erro interno do servidor' }, { status: 500 });
+    return failure(request, error);
   }
 }
 
@@ -209,54 +106,25 @@ async function DELETEHandler(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await getClerkSession();
-    
-    if (!session || (session.user.role !== 'ADMIN' && session.user.role !== 'REVIEWER')) {
-      return NextResponse.json({ error: 'Acesso negado' }, { status: 403 });
-    }
+    // Reviewers may only lift warnings; the moderation service enforces it.
+    const { error: authError, session } = await requireReviewer();
+    if (authError) return authError;
 
-    const { id: userId } = await params;
-
-    // Use custom PostgreSQL function with correct parameter order
-    const { error } = await supabase
-      .rpc('remove_user_moderation', {
-        user_id: parseInt(userId),
-        admin_id: session.user.id
-      });
-
-    if (error) {
-      console.error('Error removing moderation:', error);
-      return NextResponse.json({ error: 'Erro ao remover moderação' }, { status: 500 });
-    }
-
-    // Create history record for the removal
-    const { error: historyError } = await supabase
-      .from('ModerationHistory')
-      .insert({
-        userId: parseInt(userId),
-        status: 'ACTIVE',
-        type: null,
-        reason: 'Moderação removida pelo administrador',
-        moderatorNote: 'Moderação removida',
-        moderatedById: session.user.id,
-        moderatedAt: new Date().toISOString(),
-        expiresAt: null
-      });
-
-    if (historyError) {
-      console.error('Error creating removal history:', historyError);
-      // Don't fail the request if history fails, just log the error
-    }
-
-    await logUserAction('user.moderation.removed', { target_user_id: userId });
-    return NextResponse.json({
-      success: true,
-      message: 'Moderação removida com sucesso'
+    const targetId = parseUserId((await params).id);
+    const { warnings } = await moderateUser({
+      actor: { id: session!.user.id, role: session!.user.actualRole },
+      targetId,
+      action: 'LIFT',
     });
 
+    await logUserAction('user.moderation.removed', { target_user_id: targetId });
+    return NextResponse.json({
+      success: true,
+      message: 'Moderação removida com sucesso',
+      warning: warnings[0],
+    });
   } catch (error) {
-    console.error('Error removing moderation:', error);
-    return NextResponse.json({ error: 'Erro interno do servidor' }, { status: 500 });
+    return failure(request, error);
   }
 }
 

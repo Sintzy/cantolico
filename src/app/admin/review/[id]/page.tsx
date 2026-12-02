@@ -1,24 +1,14 @@
 "use client";
 
-import "easymde/dist/easymde.min.css";
-import { useEffect, useState, useMemo, useCallback } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { useRouter, useParams } from "next/navigation";
 import { useSession } from "@/hooks/useClerkSession";
-import dynamic from "next/dynamic";
-import MarkdownIt from "markdown-it";
-import chords from "markdown-it-chords";
-import { 
-  processChordHtml, 
-  detectChordFormat, 
-  processChords,
-  processMixedChords,
-  processSimpleInline,
-  ChordFormat 
-} from "@/lib/chord-processor";
+import { SongEditor } from "@/components/music/SongEditor";
+import { SongPreview } from "@/components/music/SongPreview";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Spinner, type SpinnerProps } from "@/components/ui/shadcn-io/spinner";
+import { Spinner } from "@/components/ui/shadcn-io/spinner";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -29,51 +19,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { ChordGuideButton } from "@/components/ChordGuidePopup";
-import { 
-  CheckCircle, 
-  XCircle, 
-  AlertTriangle, 
-  Ban, 
-  User, 
-  Calendar, 
-  Clock,
-  Music,
-  FileText,
-  Settings,
-  Shield,
-  Eye,
-  Download,
-  Search as SearchIcon
-} from "lucide-react";
-import "../../../../../public/styles/chords.css";
+import { CheckCircle, XCircle, AlertTriangle, Ban, User, Calendar, Clock, Music, FileText, Settings, Shield, Eye } from "lucide-react";
 import { MediaManager } from '@/components/media';
-import { FileType, FileUploadData } from '@/types/song-files';
-
-const SimpleMDE = dynamic(() => import("react-simplemde-editor"), { ssr: false });
-
-// Função para gerar preview do markdown com background branco
-const generatePreview = (markdownText: string): string => {
-  if (!markdownText) return '';
-  
-  const originalFormat = detectChordFormat(markdownText);
-  let processedHtml: string;
-  let wrapperClass: string;
-  
-  if (originalFormat === 'inline') {
-    if (/^(Intro|Ponte|Solo|Bridge|Instrumental|Interlude):?\s*$/im.test(markdownText)) {
-      processedHtml = processMixedChords(markdownText);
-      wrapperClass = 'chord-container-inline';
-    } else {
-      processedHtml = processSimpleInline(markdownText);
-      wrapperClass = 'chord-container-inline';
-    }
-  } else {
-    processedHtml = processChords(markdownText, 'above');
-    wrapperClass = 'chord-container-above';
-  }
-  
-  return `<div class="${wrapperClass}" style="color: #000; background: #fff;">${processedHtml}</div>`;
-};
 
 const allInstruments = ["ORGAO", "GUITARRA", "PIANO", "CORO", "OUTRO"];
 const allMoments = [
@@ -84,21 +31,6 @@ const allMoments = [
 ];
 
 export default function ReviewSubmissionPage() {
-  // O objeto options precisa ser estável para evitar perder o foco no SimpleMDE
-  const simpleMDEOptions = useMemo(() => ({
-    spellChecker: false,
-    placeholder: "Escreva a letra da música com acordes...",
-    toolbar: [
-      "bold",
-      "italic",
-      "|",
-      "unordered-list",
-      "ordered-list",
-      "|",
-      "preview",
-      "guide"
-    ] as const,
-  }), []);
   const router = useRouter();
   const params = useParams();
   const { data: session, status } = useSession();
@@ -113,7 +45,6 @@ export default function ReviewSubmissionPage() {
   const [title, setTitle] = useState("");
   const [author, setAuthor] = useState("");
   const [markdown, setMarkdown] = useState("");
-  const [preview, setPreview] = useState("");
   const [spotifyLink, setSpotifyLink] = useState("");
   const [youtubeLink, setYoutubeLink] = useState("");
   const [newPdf, setNewPdf] = useState<File | null>(null);
@@ -160,11 +91,6 @@ export default function ReviewSubmissionPage() {
 
     setAuthorized(true);
   }, [session, status, router]);
-
-  // Atualiza o preview quando o markdown muda
-  useEffect(() => {
-    setPreview(generatePreview(markdown));
-  }, [markdown]);
 
   // Carregar dados da submissão
   useEffect(() => {
@@ -498,7 +424,7 @@ export default function ReviewSubmissionPage() {
                   <div className="space-y-4">
                     <div>
                       <Label>Motivo da Advertência</Label>
-                      <Textarea
+                      <Textarea aria-label="Motivo da advertência"
                         value={moderationReason}
                         onChange={(e) => setModerationReason(e.target.value)}
                         placeholder="Explique o motivo da advertência..."
@@ -508,7 +434,7 @@ export default function ReviewSubmissionPage() {
                     </div>
                     <div>
                       <Label>Nota do Moderador (opcional)</Label>
-                      <Textarea
+                      <Textarea aria-label="Nota do moderador"
                         value={moderationNote}
                         onChange={(e) => setModerationNote(e.target.value)}
                         placeholder="Nota interna para outros moderadores..."
@@ -545,7 +471,7 @@ export default function ReviewSubmissionPage() {
                   <div className="space-y-4">
                     <div>
                       <Label>Motivo do Banimento</Label>
-                      <Textarea
+                      <Textarea aria-label="Motivo do banimento"
                         value={moderationReason}
                         onChange={(e) => setModerationReason(e.target.value)}
                         placeholder="Explique o motivo do banimento..."
@@ -556,7 +482,7 @@ export default function ReviewSubmissionPage() {
                     <div>
                       <Label>Duração (dias)</Label>
                       <Select value={banDuration} onValueChange={setBanDuration}>
-                        <SelectTrigger className="bg-white">
+                        <SelectTrigger aria-label="Duração em dias" className="bg-white">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -571,7 +497,7 @@ export default function ReviewSubmissionPage() {
                     </div>
                     <div>
                       <Label>Nota do Moderador (opcional)</Label>
-                      <Textarea
+                      <Textarea aria-label="Nota do moderador"
                         value={moderationNote}
                         onChange={(e) => setModerationNote(e.target.value)}
                         placeholder="Nota interna para outros moderadores..."
@@ -729,7 +655,7 @@ export default function ReviewSubmissionPage() {
                 <div>
                   <Label className="flex items-center gap-2">Título</Label>
                   <div className="flex gap-2 items-center">
-                    <Input
+                    <Input aria-label="Título"
                       value={title}
                       onChange={(e) => setTitle(e.target.value)}
                       placeholder="Nome da música..."
@@ -741,7 +667,7 @@ export default function ReviewSubmissionPage() {
                 <div>
                   <Label className="flex items-center gap-2">Autor (opcional)</Label>
                   <div className="flex gap-2 items-center">
-                    <Input
+                    <Input aria-label="Autor"
                       value={author}
                       onChange={(e) => setAuthor(e.target.value)}
                       placeholder="Nome do autor/compositor..."
@@ -757,7 +683,7 @@ export default function ReviewSubmissionPage() {
                   <div>
                     <Label>Instrumento Principal</Label>
                     <Select value={instrument} onValueChange={setInstrument}>
-                      <SelectTrigger className="bg-white">
+                      <SelectTrigger aria-label="Instrumento principal" className="bg-white">
                         <SelectValue placeholder="Escolher instrumento" />
                       </SelectTrigger>
                       <SelectContent>
@@ -770,7 +696,7 @@ export default function ReviewSubmissionPage() {
 
                   <div>
                     <Label>Tags (separadas por vírgula)</Label>
-                    <Input
+                    <Input aria-label="Tags"
                       value={tags}
                       onChange={(e) => setTags(e.target.value)}
                       placeholder="tradicional, alegre, contemplativa..."
@@ -784,7 +710,7 @@ export default function ReviewSubmissionPage() {
                   <div className="max-w-xs">
                     <Label>Capo (Traste)</Label>
                     <Select value={capo.toString()} onValueChange={(v) => setCapo(parseInt(v))}>
-                      <SelectTrigger className="bg-white">
+                      <SelectTrigger aria-label="Capo" className="bg-white">
                         <SelectValue placeholder="Sem capo" />
                       </SelectTrigger>
                       <SelectContent>
@@ -823,7 +749,7 @@ export default function ReviewSubmissionPage() {
                 <div className="grid md:grid-cols-2 gap-4">
                   <div>
                     <Label>Spotify Link</Label>
-                    <Input
+                    <Input aria-label="Link do Spotify"
                       value={spotifyLink}
                       onChange={(e) => setSpotifyLink(e.target.value)}
                       placeholder="https://open.spotify.com/..."
@@ -833,7 +759,7 @@ export default function ReviewSubmissionPage() {
 
                   <div>
                     <Label>YouTube Link</Label>
-                    <Input
+                    <Input aria-label="Link do YouTube"
                       value={youtubeLink}
                       onChange={(e) => setYoutubeLink(e.target.value)}
                       placeholder="https://www.youtube.com/..."
@@ -870,35 +796,11 @@ export default function ReviewSubmissionPage() {
                     </div>
                   </div>
                   <CardDescription>
-                    Edite a letra da música com acordes usando markdown
+                    Escreve a letra e põe cada acorde entre parênteses retos
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
-                  <div className="mb-4 p-4 bg-blue-50 border border-blue-200 rounded-lg">
-                    <h4 className="font-semibold text-sm mb-2 text-blue-900">Formatos de acordes suportados:</h4>
-                    <ul className="text-xs space-y-1 text-blue-800">
-                      <li><strong>Inline:</strong> <code>#mic#</code> seguido de <code>[C]Deus est[Am]á aqui</code></li>
-                      <li><strong>Acima da letra:</strong> <code>[C] [Am] [F]</code> numa linha e <code>Deus está aqui</code> na seguinte</li>
-                      <li><strong>Intro/Ponte:</strong> <code>Intro:</code> seguido de <code>[A] [G] [C]</code> na linha seguinte</li>
-                      <li><strong>Formato misto:</strong> Podes combinar inline com intro/ponte na mesma música!</li>
-                    </ul>
-                  </div>
-                  <div className="mb-2 p-2 bg-gray-50 border rounded-md text-xs">
-                    <strong>Formato detectado:</strong> {detectChordFormat(markdown)}
-                    {detectChordFormat(markdown) === 'inline' && markdown.includes('#mic#') && (
-                      <span className="ml-2 text-green-600">✓ Tag #mic# encontrada</span>
-                    )}
-                    {/^(Intro|Ponte|Solo|Bridge|Instrumental|Interlude):?\s*$/im.test(markdown) && (
-                      <span className="ml-2 text-blue-600">✓ Seções de intro/ponte detectadas</span>
-                    )}
-                  </div>
-                  <div className="border rounded-lg overflow-hidden bg-white">
-                    <SimpleMDE
-                      value={markdown}
-                      onChange={setMarkdown}
-                      options={simpleMDEOptions}
-                    />
-                  </div>
+                  <SongEditor value={markdown} onChange={setMarkdown} />
                 </CardContent>
               </Card>
               <Card>
@@ -920,15 +822,7 @@ export default function ReviewSubmissionPage() {
                         ))}
                       </div>
                     </div>
-                    <div
-                      className="prose max-w-none font-mono text-sm leading-relaxed"
-                      style={{ 
-                        lineHeight: '1.8',
-                        color: '#000',
-                        background: '#fff'
-                      }}
-                      dangerouslySetInnerHTML={{ __html: preview }}
-                    />
+                    <SongPreview source={markdown} />
                   </div>
                 </CardContent>
               </Card>
@@ -974,15 +868,7 @@ export default function ReviewSubmissionPage() {
                     </div>
                   </div>
                   
-                  <div
-                    className="prose max-w-none font-mono text-sm leading-relaxed"
-                    style={{ 
-                      lineHeight: '1.8',
-                      color: '#000',
-                      background: '#fff'
-                    }}
-                    dangerouslySetInnerHTML={{ __html: preview }}
-                  />
+                  <SongPreview source={markdown} />
                 </div>
               </CardContent>
             </Card>

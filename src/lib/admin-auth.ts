@@ -1,15 +1,14 @@
 import { NextResponse } from 'next/server';
 import { getClerkSession, ClerkSession } from '@/lib/api-middleware';
+import { hasRole, type UserRole } from '@/lib/auth/roles';
 
-function isAdminRole(role: ClerkSession['user']['role']) {
-  return role === 'ADMIN' || role === 'SUPER_ADMIN';
-}
+type RoleGuard = Promise<{ error: NextResponse | null; session: ClerkSession | null }>;
 
 /**
- * Fast admin authentication check for API routes
- * Returns user session if admin, or error response if not
+ * The role guard for API routes: returns the session when the account is at
+ * least `minimum`, or the error response to send.
  */
-export async function requireAdmin(): Promise<{ error: NextResponse | null; session: ClerkSession | null }> {
+export async function requireRole(minimum: UserRole): RoleGuard {
   const session = await getClerkSession();
 
   if (!session) {
@@ -19,7 +18,7 @@ export async function requireAdmin(): Promise<{ error: NextResponse | null; sess
     };
   }
 
-  if (!isAdminRole(session.user.role)) {
+  if (!hasRole(session.user.role, minimum)) {
     return {
       error: NextResponse.json({ error: 'Acesso negado' }, { status: 403 }),
       session: null
@@ -29,25 +28,12 @@ export async function requireAdmin(): Promise<{ error: NextResponse | null; sess
   return { error: null, session };
 }
 
-/**
- * Fast reviewer or admin authentication check
- */
-export async function requireReviewer(): Promise<{ error: NextResponse | null; session: ClerkSession | null }> {
-  const session = await getClerkSession();
+/** ADMIN or SUPER_ADMIN. */
+export function requireAdmin(): RoleGuard {
+  return requireRole('ADMIN');
+}
 
-  if (!session) {
-    return {
-      error: NextResponse.json({ error: 'Não autenticado' }, { status: 401 }),
-      session: null
-    };
-  }
-
-  if (!isAdminRole(session.user.role) && session.user.role !== 'REVIEWER') {
-    return {
-      error: NextResponse.json({ error: 'Acesso negado' }, { status: 403 }),
-      session: null
-    };
-  }
-
-  return { error: null, session };
+/** REVIEWER, ADMIN or SUPER_ADMIN. */
+export function requireReviewer(): RoleGuard {
+  return requireRole('REVIEWER');
 }

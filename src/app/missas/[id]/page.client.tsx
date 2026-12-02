@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useState, useCallback } from 'react';
+import React, { useState } from 'react';
 import { useSession } from '@/hooks/useClerkSession';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { toast } from 'sonner';
+import { confirmAction } from '@/components/ui/confirm';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -23,30 +24,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import {
-  Globe,
-  Lock,
-  Eye,
-  MoreVertical,
-  Trash2,
-  Edit,
-  Music,
-  Plus,
-  ArrowLeft,
-  Calendar,
-  Church,
-  User,
-  FileText,
-  Presentation,
-  Copy,
-  Search,
-  X,
-  GripVertical,
-  ChevronDown,
-  ChevronUp,
-  ExternalLink,
-  Download
-} from 'lucide-react';
+import { Globe, Lock, Eye, MoreVertical, Trash2, Edit, Music, Plus, ArrowLeft, Calendar, Church, User, Copy, Search, X, ChevronDown, ChevronUp, ExternalLink, Download } from 'lucide-react';
 import {
   Mass,
   MassItem,
@@ -63,10 +41,11 @@ import {
   normalizeHiddenMoments,
 } from '@/types/mass';
 import EditMassModal from '@/components/EditMassModal';
-import ExportMassModal from '@/components/ExportMassModal';
 import ExportOptionsModal from '@/components/ExportOptionsModal';
 import { trackEvent } from '@/lib/umami';
-import { detectKey, formatKeyLabel, transposeKey } from '@/lib/chord-processor';
+import { useSongSearch } from '@/hooks/useSongSearch';
+import { ErrorState } from '@/components/ErrorState';
+import { detectKey, formatKeyLabel, transposeKey } from '@/lib/music';
 
 interface MassPageClientProps {
   initialMass: Mass & { isOwner: boolean; canEdit?: boolean };
@@ -80,19 +59,29 @@ export default function MassPageClient({ initialMass }: MassPageClientProps) {
   const [showAddSongModal, setShowAddSongModal] = useState(false);
   const [selectedMoment, setSelectedMoment] = useState<LiturgicalMoment | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<any[]>([]);
-  const [isSearching, setIsSearching] = useState(false);
-  const [defaultSongList, setDefaultSongList] = useState<any[]>([]);
+  const search = useSongSearch<any>(searchQuery, { limit: 20 });
+  const [defaultSongs, setDefaultSongs] = useState<any[] | null>(null);
+  const [defaultSongsFailed, setDefaultSongsFailed] = useState(false);
+  const [defaultSongsAttempt, setDefaultSongsAttempt] = useState(0);
+  const hasDefaultSongs = defaultSongs !== null;
 
   // Carregar lista de músicas por default ao abrir modal
   React.useEffect(() => {
-    if (showAddSongModal && defaultSongList.length === 0) {
-      fetch('/api/musics?limit=30')
-        .then(res => res.ok ? res.json() : Promise.reject('Erro ao carregar músicas'))
-        .then(data => setDefaultSongList(data.songs || []))
-        .catch(() => setDefaultSongList([]));
-    }
-  }, [showAddSongModal, defaultSongList.length]);
+    if (!showAddSongModal || hasDefaultSongs) return;
+    const controller = new AbortController();
+    setDefaultSongsFailed(false);
+    // An empty query returns the most recent songs.
+    fetch('/api/musics/search?q=&limit=30', { signal: controller.signal })
+      .then(res => res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`)))
+      .then(data => setDefaultSongs(data.songs || []))
+      .catch(() => { if (!controller.signal.aborted) setDefaultSongsFailed(true); });
+    return () => controller.abort();
+  }, [showAddSongModal, hasDefaultSongs, defaultSongsAttempt]);
+
+  const isTyping = searchQuery.trim() !== '';
+  const songChoices: any[] = isTyping ? search.results : defaultSongs ?? [];
+  const choicesLoading = isTyping ? search.status === 'loading' : defaultSongs === null && !defaultSongsFailed;
+  const choicesFailed = isTyping ? search.status === 'error' : defaultSongsFailed;
   const [expandedMoments, setExpandedMoments] = useState<Set<string>>(new Set(LITURGICAL_MOMENTS));
   const [addingItemId, setAddingItemId] = useState<string | null>(null);
   const [showEditModal, setShowEditModal] = useState(false);
@@ -119,7 +108,12 @@ export default function MassPageClient({ initialMass }: MassPageClientProps) {
   };
 
   const handleDelete = async () => {
-    if (!confirm('Tens a certeza que queres apagar esta missa? Esta ação não pode ser desfeita.')) {
+    if (!(await confirmAction({
+      title: 'Apagar missa?',
+      description: 'Tens a certeza que queres apagar esta missa? Esta ação não pode ser desfeita.',
+      confirmText: 'Apagar',
+      destructive: true,
+    }))) {
       return;
     }
 
@@ -178,27 +172,6 @@ export default function MassPageClient({ initialMass }: MassPageClientProps) {
     router.push('/missas');
   };
 
-  const searchSongs = useCallback(async (query: string) => {
-    if (!query.trim()) {
-      setSearchResults([]);
-      return;
-    }
-
-    setIsSearching(true);
-    trackEvent('mass_song_search', { source: 'mass_page' });
-    try {
-      const response = await fetch(`/api/musics/search?q=${encodeURIComponent(query)}&limit=20`);
-      if (response.ok) {
-        const data = await response.json();
-        setSearchResults(data.songs || []);
-      }
-    } catch (error) {
-      console.error('Error searching songs:', error);
-    } finally {
-      setIsSearching(false);
-    }
-  }, []);
-
   const handleAddSong = async (songId: string) => {
     if (!selectedMoment) return;
 
@@ -223,7 +196,6 @@ export default function MassPageClient({ initialMass }: MassPageClientProps) {
         toast.success('Música adicionada');
         setShowAddSongModal(false);
         setSearchQuery('');
-        setSearchResults([]);
       } else {
         const error = await response.json();
         trackEvent('mass_song_add_failed', { source: 'mass_page', reason: error.error || 'request_failed' });
@@ -325,7 +297,6 @@ export default function MassPageClient({ initialMass }: MassPageClientProps) {
     setSelectedMoment(moment);
     setShowAddSongModal(true);
     setSearchQuery('');
-    setSearchResults([]);
   };
 
   // Group items by moment
@@ -371,7 +342,7 @@ export default function MassPageClient({ initialMass }: MassPageClientProps) {
 
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="sm" className="h-8 w-8 p-0 text-stone-500 hover:text-stone-900">
+                <Button variant="ghost" size="sm" className="h-11 w-11 p-0 text-stone-500 hover:text-stone-900" aria-label="Opções da missa">
                   <MoreVertical className="w-4 h-4" />
                 </Button>
               </DropdownMenuTrigger>
@@ -456,7 +427,7 @@ export default function MassPageClient({ initialMass }: MassPageClientProps) {
                 )}
               </div>
 
-              <div className="mt-4 flex flex-wrap gap-4 text-xs text-stone-400">
+              <div className="mt-4 flex flex-wrap gap-4 text-xs text-stone-500">
                 {mass.date && (
                   <div className="flex items-center gap-1.5">
                     <Calendar className="w-3.5 h-3.5" />
@@ -496,35 +467,41 @@ export default function MassPageClient({ initialMass }: MassPageClientProps) {
             return (
               <div
                 key={moment}
-                className={`rounded-xl border border-stone-200 overflow-hidden transition-opacity ${!hasItems && canEdit ? 'opacity-50' : ''}`}
+                className={`rounded-xl border border-stone-200 overflow-hidden ${!hasItems && canEdit ? 'border-dashed' : ''}`}
               >
-                <button
-                  className="w-full flex items-center justify-between px-4 py-3 hover:bg-stone-50 transition-colors"
-                  onClick={() => toggleMoment(moment)}
-                >
-                  <span className="flex items-center gap-2 text-sm font-medium text-stone-900">
-                    {isExpanded ? (
-                      <ChevronUp className="w-4 h-4 text-stone-400" />
-                    ) : (
-                      <ChevronDown className="w-4 h-4 text-stone-400" />
-                    )}
-                    {LITURGICAL_MOMENT_LABELS[moment]}
-                    {hasItems && (
-                      <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-stone-100 px-1.5 text-xs text-stone-500">
-                        {items.length}
-                      </span>
-                    )}
-                  </span>
+                <div className="flex items-center justify-between gap-2 pr-4 hover:bg-stone-50 transition-colors">
+                  <h2 className="flex-1 min-w-0">
+                    <button
+                      type="button"
+                      aria-expanded={isExpanded}
+                      className="w-full flex items-center gap-2 px-4 py-3 text-left text-sm font-medium text-stone-900"
+                      onClick={() => toggleMoment(moment)}
+                    >
+                      {isExpanded ? (
+                        <ChevronUp className="w-4 h-4 text-stone-400" aria-hidden="true" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4 text-stone-400" aria-hidden="true" />
+                      )}
+                      {LITURGICAL_MOMENT_LABELS[moment]}
+                      {hasItems && (
+                        <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-stone-100 px-1.5 text-xs text-stone-600">
+                          {items.length}
+                        </span>
+                      )}
+                    </button>
+                  </h2>
                   {canEdit && (
                     <button
-                      onClick={(e) => { e.stopPropagation(); openAddSongModal(moment); }}
-                      className="inline-flex items-center gap-1 text-xs text-stone-500 hover:text-stone-900 rounded-md border border-stone-200 px-2 py-1 hover:bg-stone-100 transition-colors"
+                      type="button"
+                      onClick={() => openAddSongModal(moment)}
+                      aria-label={`Adicionar música a ${LITURGICAL_MOMENT_LABELS[moment]}`}
+                      className="inline-flex min-h-9 shrink-0 items-center gap-1 text-xs text-stone-600 hover:text-stone-900 rounded-md border border-stone-200 px-2 py-1 hover:bg-stone-100 transition-colors"
                     >
-                      <Plus className="w-3 h-3" />
+                      <Plus className="w-3 h-3" aria-hidden="true" />
                       Adicionar
                     </button>
                   )}
-                </button>
+                </div>
 
                 {isExpanded && hasItems && (
                   <div className="border-t border-stone-100 divide-y divide-stone-100">
@@ -533,7 +510,7 @@ export default function MassPageClient({ initialMass }: MassPageClientProps) {
                       const currentKey = transposeKey(originalKey, item.transpose || 0);
                       return (
                         <div key={item.id} className="group flex items-center gap-3 px-4 py-3 hover:bg-stone-50 transition-colors">
-                          <span className="text-xs text-stone-400 w-5 text-center font-mono shrink-0">{index + 1}</span>
+                          <span className="text-xs text-stone-500 w-5 text-center font-mono shrink-0">{index + 1}</span>
                           <div className="flex-1 min-w-0">
                             <Link
                               href={`/musics/${item.song?.slug || item.songId}?massId=${mass.id}`}
@@ -542,21 +519,21 @@ export default function MassPageClient({ initialMass }: MassPageClientProps) {
                               {item.song?.title || 'Música desconhecida'}
                             </Link>
                             {item.song?.author && (
-                              <p className="text-xs text-stone-400 truncate">{item.song.author}</p>
+                              <p className="text-xs text-stone-500 truncate">{item.song.author}</p>
                             )}
                             {item.note && (
-                              <p className="text-xs text-stone-400 mt-0.5 italic">{item.note}</p>
+                              <p className="text-xs text-stone-500 mt-0.5 italic">{item.note}</p>
                             )}
                           </div>
-                          <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+                          <div className="flex items-center gap-1 transition-opacity focus-within:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 shrink-0">
                             {currentKey && (
                               <Badge variant="outline" className="text-xs shrink-0 bg-stone-50 text-stone-500 border-stone-200">
                                 TOM {formatKeyLabel(currentKey)}
                               </Badge>
                             )}
-                            <Button variant="ghost" size="sm" asChild className="h-7 w-7 p-0 text-stone-400 hover:text-stone-700">
-                              <Link href={`/musics/${item.song?.slug || item.songId}?massId=${mass.id}`}>
-                                <ExternalLink className="w-3.5 h-3.5" />
+                            <Button variant="ghost" size="sm" asChild className="h-9 w-9 p-0 text-stone-500 hover:text-stone-700">
+                              <Link href={`/musics/${item.song?.slug || item.songId}?massId=${mass.id}`} aria-label={`Abrir ${item.song?.title || 'música'}`}>
+                                <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                               </Link>
                             </Button>
                             {canEdit && (
@@ -565,8 +542,9 @@ export default function MassPageClient({ initialMass }: MassPageClientProps) {
                                   variant="ghost"
                                   size="sm"
                                   onClick={() => openToneDialog(item)}
-                                  className="h-7 w-7 p-0 text-stone-400 hover:text-rose-700 transition-colors"
+                                  className="h-9 w-9 p-0 text-stone-500 hover:text-rose-700 transition-colors"
                                   title="Mudar tom"
+                                  aria-label={`Mudar tom de ${item.song?.title || 'música'}`}
                                 >
                                   <Music className="w-3.5 h-3.5" />
                                 </Button>
@@ -574,7 +552,8 @@ export default function MassPageClient({ initialMass }: MassPageClientProps) {
                                   variant="ghost"
                                   size="sm"
                                   onClick={() => handleRemoveItem(item.id)}
-                                  className="h-7 w-7 p-0 text-stone-400 hover:text-red-500 transition-colors"
+                                  aria-label={`Remover ${item.song?.title || 'música'}`}
+                                  className="h-9 w-9 p-0 text-stone-500 hover:text-red-500 transition-colors"
                                 >
                                   <X className="w-3.5 h-3.5" />
                                 </Button>
@@ -610,18 +589,30 @@ export default function MassPageClient({ initialMass }: MassPageClientProps) {
               <Input
                 placeholder="Pesquisar músicas..."
                 value={searchQuery}
-                onChange={(e) => { setSearchQuery(e.target.value); searchSongs(e.target.value); }}
+                aria-label="Pesquisar músicas"
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onBlur={() => { if (searchQuery.trim()) trackEvent('mass_song_search', { source: 'mass_page' }); }}
                 className="pl-10 border-stone-200"
                 autoFocus
               />
             </div>
 
+            <p className="sr-only" aria-live="polite">
+              {choicesLoading ? 'A pesquisar...' : choicesFailed ? 'A pesquisa falhou' : `${songChoices.length} músicas`}
+            </p>
             <div className="max-h-80 overflow-y-auto space-y-1">
-              {isSearching ? (
+              {choicesLoading ? (
                 <p className="text-center text-stone-500 text-sm py-4">A pesquisar...</p>
-              ) : (searchQuery ? searchResults : defaultSongList).length > 0 ? (
-                (searchQuery ? searchResults : defaultSongList).map((song) => (
+              ) : choicesFailed ? (
+                <ErrorState
+                  title="Não foi possível carregar as músicas"
+                  className="py-6"
+                  onRetry={() => isTyping ? search.retry() : setDefaultSongsAttempt(value => value + 1)}
+                />
+              ) : songChoices.length > 0 ? (
+                songChoices.map((song) => (
                   <button
+                    type="button"
                     key={song.id}
                     onClick={() => handleAddSong(song.id)}
                     disabled={addingItemId === song.id}
@@ -639,7 +630,7 @@ export default function MassPageClient({ initialMass }: MassPageClientProps) {
                 ))
               ) : (
                 <p className="text-center text-stone-500 text-sm py-4">
-                  {searchQuery ? 'Nenhuma música encontrada' : 'Escreve para pesquisar músicas'}
+                  {isTyping ? 'Nenhuma música encontrada' : 'Escreve para pesquisar músicas'}
                 </p>
               )}
             </div>
@@ -671,11 +662,11 @@ export default function MassPageClient({ initialMass }: MassPageClientProps) {
                 </p>
                 <div className="mt-2 grid grid-cols-2 gap-2 text-xs text-stone-500">
                   <div>
-                    <span className="block uppercase tracking-widest text-stone-400">Original</span>
+                    <span className="block uppercase tracking-widest text-stone-500">Original</span>
                     <span className="font-semibold text-stone-800">{formatKeyLabel(getItemOriginalKey(editingToneItem))}</span>
                   </div>
                   <div>
-                    <span className="block uppercase tracking-widest text-stone-400">Nesta missa</span>
+                    <span className="block uppercase tracking-widest text-stone-500">Nesta missa</span>
                     <span className="font-semibold text-rose-700">
                       {formatKeyLabel(transposeKey(getItemOriginalKey(editingToneItem), toneTranspose))}
                     </span>
@@ -684,13 +675,14 @@ export default function MassPageClient({ initialMass }: MassPageClientProps) {
               </div>
 
               <div>
-                <p className="mb-2 text-xs font-semibold uppercase tracking-widest text-stone-400">Transposicao</p>
+                <p className="mb-2 text-xs font-semibold uppercase tracking-widest text-stone-500">Transposicao</p>
                 <div className="flex items-center gap-2">
                   <Button
                     type="button"
                     variant="outline"
                     size="icon"
-                    className="h-9 w-9"
+                    className="h-11 w-11"
+                    aria-label="Descer meio tom"
                     onClick={() => setToneTranspose(value => value - 1)}
                   >
                     -
@@ -702,7 +694,8 @@ export default function MassPageClient({ initialMass }: MassPageClientProps) {
                     type="button"
                     variant="outline"
                     size="icon"
-                    className="h-9 w-9"
+                    className="h-11 w-11"
+                    aria-label="Subir meio tom"
                     onClick={() => setToneTranspose(value => value + 1)}
                   >
                     +

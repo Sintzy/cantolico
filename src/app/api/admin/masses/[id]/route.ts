@@ -15,13 +15,13 @@ export async function DELETE(_request: NextRequest, context: RouteContext) {
     const { id } = await context.params;
     const { error } = await adminSupabase.from('Mass').delete().eq('id', id);
     if (error) {
-      console.error('Error deleting admin mass:', error);
+      console.error('Error deleting admin mass:', { code: error.code });
       return NextResponse.json({ error: 'Erro ao apagar missa' }, { status: 500 });
     }
 
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error('Error in admin mass deletion:', error);
+    console.error('Error in admin mass deletion:', error instanceof Error ? error.message : 'unknown error');
     return NextResponse.json({ error: 'Erro interno do servidor' }, { status: 500 });
   }
 }
@@ -32,7 +32,8 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     if (authError) return authError;
 
     const { id } = await context.params;
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object') return NextResponse.json({ error: 'Dados inválidos' }, { status: 400 });
     const updateData: Record<string, unknown> = {};
 
     if (body.name !== undefined) {
@@ -71,18 +72,18 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 
     const { data, error } = await adminSupabase
       .from('Mass')
-      .update(updateData)
+      .update({ ...updateData, updatedAt: new Date().toISOString() })
       .eq('id', id)
       .select()
       .single();
     if (error || !data) {
-      console.error('Error updating admin mass:', error);
+      console.error('Error updating admin mass:', { code: error?.code });
       return NextResponse.json({ error: 'Erro ao atualizar missa' }, { status: 500 });
     }
 
     return NextResponse.json(data);
   } catch (error) {
-    console.error('Error in admin mass update:', error);
+    console.error('Error in admin mass update:', error instanceof Error ? error.message : 'unknown error');
     return NextResponse.json({ error: 'Erro interno do servidor' }, { status: 500 });
   }
 }

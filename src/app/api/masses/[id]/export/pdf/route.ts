@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { PDFDocument, PDFPage, StandardFonts, rgb } from 'pdf-lib';
+import { PDFDocument, PDFPage, rgb } from 'pdf-lib';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
-import { transposeText } from '@/lib/chord-processor';
+import { toLyricsText } from '@/lib/music';
+import { flowBlocks, layoutSong, loadSongFonts, pdfSafe, type Frame } from '@/lib/music/pdf';
 import { getClerkSession } from '@/lib/api-middleware';
 import { premiumRequiredResponse, userCanUseFeature } from '@/lib/premium';
 import { findMembershipByEmail } from '@/lib/mass-collaboration';
@@ -9,20 +10,8 @@ import { MASS_MOMENT_LABELS, MASS_MOMENT_ORDER } from '@/lib/mass-export';
 import * as fs from 'fs';
 import * as path from 'path';
 
-import * as fontkit from 'fontkit';
-
-function stripChords(text: string): string {
-  return text.replace(/\[[^\]]+\]/g, '').replace(/^#mic#\s*\n?/, '');
-}
-
-function splitVerses(text: string): string[] {
-  const cleaned = text.replace(/^#mic#\s*\n?/, '').trim();
-  return cleaned.split(/\n{2,}/).map(v => v.trim()).filter(v => v.length > 0);
-}
-
-function extractLyricLines(text: string): string[] {
-  return stripChords(text).split('\n').map(l => l.trim()).filter(l => l.length > 0);
-}
+const splitVerses = (text: string) => text.split(/\n{2,}/).map(v => v.trim()).filter(Boolean);
+const extractLyricLines = (text: string) => text.split('\n').map(l => l.trim()).filter(Boolean);
 
 function wrapText(text: string, font: any, size: number, maxWidth: number): string[] {
   const words = text.split(' ');
@@ -76,7 +65,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
           id, moment, order, note, transpose,
           Song!MassItem_songId_fkey (
             id, title, author, capo,
-            SongVersion!SongVersion_songId_fkey (sourceText, lyricsPlain, keyOriginal)
+            SongVersion!Song_currentVersionId_fkey (sourceText, lyricsPlain, keyOriginal)
           )
         )
       `)
@@ -101,19 +90,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     }
 
     const pdfDoc = await PDFDocument.create();
-    pdfDoc.registerFontkit(
-      fontkit as unknown as Parameters<typeof pdfDoc.registerFontkit>[0],
-    );
-    let font: any, boldFont: any;
-    try {
-      const fontPath = path.join(process.cwd(), 'public', 'fonts', 'Montserrat-Regular.ttf');
-      const boldFontPath = path.join(process.cwd(), 'public', 'fonts', 'Montserrat-Bold.ttf');
-      font = await pdfDoc.embedFont(fs.readFileSync(fontPath));
-      boldFont = await pdfDoc.embedFont(fs.readFileSync(boldFontPath));
-    } catch {
-      font = await pdfDoc.embedFont(StandardFonts.Helvetica);
-      boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
-    }
+    const fonts = await loadSongFonts(pdfDoc);
+    const { regular: font, bold: boldFont } = fonts;
 
     // ── Presentation format (16:9 slides, always light) ─────────────
     if (format === 'presentation') {
@@ -343,11 +321,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         for (const item of byMoment[moment]) {
           const song = item.Song;
           if (!song) continue;
-          const version = song.SongVersion?.[0];
-          const rawText = version?.lyricsPlain || version?.sourceText || '';
+          const version = Array.isArray(song.SongVersion) ? song.SongVersion[0] : song.SongVersion;
+          const rawText = toLyricsText(version?.sourceText || version?.lyricsPlain || '', { keepBold: true });
           if (!rawText) continue;
 
-          const cleanText = stripChords(rawText);
 
           // Render one or more lyric slides for a block of lines
           const renderLyricSlides = (lines: string[], slideNumber?: number, totalSlides?: number) => {
@@ -397,7 +374,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
           };
 
           if (oneVersePerSlide) {
-            const verses = splitVerses(cleanText);
+            const verses = splitVerses(rawText);
             verses.forEach((verse, vi) => {
               const lines = verse.split('\n').filter(l => l.trim().length > 0);
               renderLyricSlides(lines, vi + 1, verses.length);
@@ -439,9 +416,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const pageWidth = 595.28, pageHeight = 841.89;
     const margin = 48;
     const baseFontSize = fontSize === 'small' ? 9 : fontSize === 'large' ? 12 : 10;
-    const chordFontSize = baseFontSize - 1;
     const lineHeight = baseFontSize + 4;
-    const chordLift = chordFontSize + 3; // vertical space above lyric reserved for chord
     const lyricsX = margin + 10;
 
     // Sort by moment liturgical order, then by item order within moment
@@ -478,129 +453,22 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       }
     };
 
-    // Render text with **bold** support; returns final x position
-    const drawBoldText = (text: string, x: number, cy: number, fSize: number): number => {
-      const parts = text.split(/(\*\*[^*]+\*\*)/);
-      let tx = x;
-      for (const part of parts) {
-        if (!part) continue;
-        const isBold = /^\*\*[^*]+\*\*$/.test(part);
-        const t = isBold ? part.replace(/\*\*/g, '') : part;
-        if (!t) continue;
-        const f = isBold ? boldFont : font;
-        page.drawText(t, { x: tx, y: cy, size: fSize, font: f, color: rgb(0.15, 0.15, 0.15) });
-        tx += f.widthOfTextAtSize(t, fSize);
-      }
-      return tx;
+    const addPage = () => {
+      drawFooter(page);
+      page = pdfDoc.addPage([pageWidth, pageHeight]);
+      y = pageHeight - margin;
     };
 
-    // Render one source-text line: chords drawn above the lyric, bold parsed
-    const renderLine = (rawLine: string) => {
-      if (!rawLine.trim()) {
-        y -= Math.round(lineHeight * 0.45);
-        return;
-      }
-
-      const hasInlineChords = format === 'chords' && /\[[A-G][^\]]*\]/.test(rawLine);
-
-      if (hasInlineChords) {
-        ensureSpace(lineHeight + chordLift + 2);
-
-        // Parse line into (chord, text) segments — chord appears above the text it precedes
-        const segments: { chord: string | null; text: string }[] = [];
-        let pos = 0;
-
-        const firstBracket = rawLine.indexOf('[');
-        if (firstBracket > 0) {
-          segments.push({ chord: null, text: rawLine.substring(0, firstBracket) });
-          pos = firstBracket;
-        } else if (firstBracket === -1) {
-          segments.push({ chord: null, text: rawLine });
-          pos = rawLine.length;
-        }
-
-        while (pos < rawLine.length) {
-          if (rawLine[pos] !== '[') { pos++; continue; }
-          const close = rawLine.indexOf(']', pos);
-          if (close === -1) { pos++; continue; }
-
-          const chord = rawLine.substring(pos + 1, close);
-          pos = close + 1;
-
-          const nextBracket = rawLine.indexOf('[', pos);
-          const textEnd = nextBracket === -1 ? rawLine.length : nextBracket;
-          const text = rawLine.substring(pos, textEnd);
-          pos = textEnd;
-
-          if (/^[A-G]/.test(chord)) {
-            segments.push({ chord, text });
-          } else {
-            // Non-chord bracket — append as plain text to previous segment
-            const tail = `[${chord}]${text}`;
-            if (segments.length > 0) {
-              segments[segments.length - 1].text += tail;
-            } else {
-              segments.push({ chord: null, text: tail });
-            }
-          }
-        }
-
-        // Detect "above" format: chord-only line (no lyric text, just chords)
-        // e.g. "[Em][G]" — draw chords at y, advance only chordLift so next lyric is tight below
-        const lyricContent = segments
-          .map(s => (s.text || '').replace(/[()]/g, ''))
-          .join('')
-          .trim();
-        const isChordOnlyLine = lyricContent.length === 0 && segments.some(s => s.chord);
-
-        if (isChordOnlyLine) {
-          // Above format: draw chords at current y, leave room for lyric on the next renderLine call
-          let tx = lyricsX;
-          for (const seg of segments) {
-            if (seg.chord) {
-              page.drawText(seg.chord, {
-                x: tx, y,
-                size: chordFontSize, font: boldFont, color: rgb(0.1, 0.4, 0.7),
-              });
-              tx += boldFont.widthOfTextAtSize(seg.chord, chordFontSize) + 6;
-            }
-          }
-          y -= chordLift; // only reserve space for the chord itself
-        } else {
-          // Inline format: chord and its following text start at same x; advance by whichever is wider
-          let tx = lyricsX;
-          for (const seg of segments) {
-            const x0 = tx;
-            let chordW = 0;
-            let textW = 0;
-
-            if (seg.chord) {
-              page.drawText(seg.chord, {
-                x: x0, y: y + chordLift,
-                size: chordFontSize, font: boldFont, color: rgb(0.1, 0.4, 0.7),
-              });
-              chordW = boldFont.widthOfTextAtSize(seg.chord, chordFontSize);
-            }
-
-            if (seg.text) {
-              const endX = drawBoldText(seg.text, x0, y, baseFontSize);
-              textW = endX - x0;
-            }
-
-            tx += Math.max(seg.chord ? chordW + 6 : 0, textW);
-          }
-          y -= lineHeight + chordLift;
-        }
-      } else {
-        const stripped = rawLine.replace(/\[[^\]]+\]/g, '').trim();
-        if (stripped) {
-          // Normal lyric line (or inline chord stripped to just text)
-          ensureSpace(lineHeight + 2);
-          drawBoldText(stripped, lyricsX, y, baseFontSize);
-          y -= lineHeight;
-        }
-        // If stripped is empty (chord-only line in lyrics mode), skip entirely — no blank line
-      }
+    // Chords and lyrics use the same layout as the single-song export.
+    const drawSong = (source: string, transpose: number) => {
+      const blocks = layoutSong(source, {
+        fonts, width: pageWidth - lyricsX - margin, fontSize: baseFontSize, showChords: format === 'chords', transpose,
+      });
+      const frame = (): Frame => ({ page, x: lyricsX, top: y, bottom: margin });
+      y = flowBlocks(blocks, { ...frame(), top: y }, () => {
+        addPage();
+        return frame();
+      }).y;
     };
 
     if (includeHeader) {
@@ -635,12 +503,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       for (const item of itemsByMoment[moment]) {
         const song = item.Song;
         if (!song) continue;
-        const version = song.SongVersion?.[0];
-        const originalText = format === 'chords' ? version?.sourceText || '' : version?.lyricsPlain || '';
-        const text = format === 'chords' && item.transpose
-          ? transposeText(originalText, item.transpose)
-          : originalText;
-        if (!text) continue;
+        const version = Array.isArray(song.SongVersion) ? song.SongVersion[0] : song.SongVersion;
+        const source = version?.sourceText || version?.lyricsPlain || '';
+        if (!source) continue;
 
         ensureSpace(lineHeight * 4);
         const tfs = baseFontSize + 1;
@@ -648,16 +513,13 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         page.drawText(song.title, { x: (pageWidth - tlw) / 2, y, size: tfs, font: boldFont, color: rgb(0.1, 0.1, 0.1) });
         y -= tfs + 5;
 
-        const cleanText = text.replace(/^#mic#\s*\n?/, '').trim();
-        for (const line of cleanText.split('\n')) {
-          renderLine(line);
-        }
+        drawSong(source, item.transpose || 0);
 
         y -= 8;
 
         if (includeNotes && item.note) {
           ensureSpace(lineHeight + 4);
-          page.drawText('Nota: ' + item.note, { x: lyricsX, y, size: baseFontSize - 1, font, color: rgb(0.5, 0.2, 0.2) });
+          page.drawText(pdfSafe('Nota: ' + item.note, font), { x: lyricsX, y, size: baseFontSize - 1, font, color: rgb(0.5, 0.2, 0.2) });
           y -= lineHeight + 4;
         }
       }

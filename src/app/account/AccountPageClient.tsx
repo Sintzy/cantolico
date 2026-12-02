@@ -61,7 +61,7 @@ export default function AccountPageClient({ initialStats, initialPlan }: Account
     : null;
 
   return (
-    <main className="min-h-screen bg-background text-foreground">
+    <div className="min-h-screen bg-background text-foreground">
       <section className="border-b border-border bg-background pt-24 pb-10">
         <div className="mx-auto max-w-screen-lg px-5">
           <Link href="/" className="mb-8 inline-flex text-sm text-muted-foreground transition-colors hover:text-foreground">
@@ -186,7 +186,7 @@ export default function AccountPageClient({ initialStats, initialPlan }: Account
           </Card>
         </div>
       </section>
-    </main>
+    </div>
   );
 }
 
