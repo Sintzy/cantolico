@@ -364,7 +364,6 @@ async function PATCHHandler(
       name,
       description,
       isPublic,
-      isPrivate,
       isNotListed
     } = body;
 

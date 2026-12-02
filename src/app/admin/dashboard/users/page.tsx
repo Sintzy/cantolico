@@ -3,7 +3,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useSession } from '@/hooks/useClerkSession';
 import { useRouter } from 'next/navigation';
-import { useUser } from '@clerk/nextjs';
 import Link from 'next/link';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -14,7 +13,7 @@ import { Spinner } from '@/components/ui/shadcn-io/spinner';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { TableSkeleton } from '@/components/ui/skeleton';
-import { Users, Search, Filter, ChevronLeft, ChevronRight, UserCheck, UserX, Crown, Shield, AlertCircle, Mail, Calendar, Music, Ban, CheckCircle, AlertTriangle, Clock, Eye, X, RefreshCw, UserPlus } from 'lucide-react';
+import { Users, Search, Filter, ChevronLeft, ChevronRight, UserCheck, UserX, Crown, Shield, AlertCircle, Mail, Calendar, Music, Ban, CheckCircle, AlertTriangle, Eye, X, RefreshCw, UserPlus } from 'lucide-react';
 import { toast } from 'sonner';
 import UserAvatar from '@/components/ui/user-avatar';
 import DeleteAccountModal from '@/components/DeleteAccountModal';
@@ -43,13 +42,6 @@ interface User {
   };
 }
 
-interface ModerateUserData {
-  type: 'WARNING' | 'SUSPENSION' | 'BAN';
-  reason: string;
-  moderatorNote?: string;
-  duration?: number; // em dias, apenas para suspensão
-}
-
 interface UsersResponse {
   users: User[];
   totalCount: number;
@@ -71,26 +63,6 @@ const ROLE_ICONS = {
   ADMIN: <Crown className="h-3 w-3" />
 };
 
-const getModerationIcon = (status: string) => {
-  const icons = {
-    ACTIVE: <CheckCircle className="h-3 w-3 text-green-500" />,
-    WARNING: <AlertTriangle className="h-3 w-3 text-yellow-500" />,
-    SUSPENDED: <Clock className="h-3 w-3 text-orange-500" />,
-    BANNED: <Ban className="h-3 w-3 text-red-500" />
-  };
-  return icons[status as keyof typeof icons] || <AlertTriangle className="h-3 w-3" />;
-};
-
-const getModerationBadge = (status: string) => {
-  const badges = {
-    ACTIVE: 'Ativo',
-    WARNING: 'Advertência',
-    SUSPENDED: 'Suspenso',
-    BANNED: 'Banido'
-  };
-  return badges[status as keyof typeof badges] || status;
-};
-
 const MODERATION_COLORS = {
   ACTIVE: 'bg-green-100 text-green-800 border-green-200',
   WARNING: 'bg-yellow-100 text-yellow-800 border-yellow-200',
@@ -108,7 +80,6 @@ const MODERATION_ICONS = {
 export default function UsersManagement() {
   const { data: session, status } = useSession();
   const router = useRouter();
-  const { user: clerkUser } = useUser();
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -117,19 +88,8 @@ export default function UsersManagement() {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
-  const [changingRole, setChangingRole] = useState<string | null>(null);
-  const [deletingUser, setDeletingUser] = useState<string | null>(null);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deleteTargetUser, setDeleteTargetUser] = useState<{ id: string; name: string } | null>(null);
-  const [moderateDialogOpen, setModerateDialogOpen] = useState(false);
-  const [selectedUser, setSelectedUser] = useState<User | null>(null);
-  const [historyDialogOpen, setHistoryDialogOpen] = useState(false);
-  const [moderationHistory, setModerationHistory] = useState<any[]>([]);
-  const [moderateData, setModerateData] = useState<ModerateUserData>({
-    type: 'WARNING',
-    reason: '',
-    moderatorNote: '',
-  });
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [syncDialogOpen, setSyncDialogOpen] = useState(false);
@@ -215,51 +175,6 @@ export default function UsersManagement() {
     setIsRefreshing(false);
   };
 
-  const handleRoleChange = async (userId: string, newRole: 'USER' | 'TRUSTED' | 'REVIEWER' | 'ADMIN') => {
-    try {
-      setChangingRole(userId);
-      
-      const response = await fetch('/api/admin/users', {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ userId, role: newRole }),
-      });
-
-      if (!response.ok) {
-        throw new Error('Erro ao alterar role do utilizador');
-      }
-
-      // Update local state
-      setUsers(users.map(user => 
-        user.id === userId ? { ...user, role: newRole } : user
-      ));
-
-      // Forçar atualização da sessão se estivermos a alterar a nossa própria role
-      if (session?.user?.id?.toString() === userId) {
-        // Pedir ao Clerk a role atualizada e voltar a validar a página no servidor
-        await clerkUser?.reload();
-        router.refresh();
-
-        toast.success(`Role alterada para ${newRole} com sucesso!`);
-      } else {
-        toast.success(`Role alterada para ${newRole} com sucesso!`);
-      }
-    } catch (error) {
-      console.error('Erro ao alterar role:', error);
-      toast.error('Erro ao alterar role do utilizador');
-    } finally {
-      setChangingRole(null);
-    }
-  };
-
-  const handleDeleteUser = async (userId: string, userName: string) => {
-    // Abrir modal de confirmação em vez de confirm nativo
-    setDeleteTargetUser({ id: userId, name: userName });
-    setShowDeleteModal(true);
-  };
-
   const handleDeleteSuccess = () => {
     // Refresh da lista de utilizadores após eliminação bem-sucedida
     fetchUsersData().then(data => {
@@ -276,68 +191,6 @@ export default function UsersManagement() {
     setDeleteTargetUser(null);
     
     toast.success(`Utilizador eliminado com sucesso!`);
-  };
-
-  const fetchModerationHistory = async (userId: number) => {
-    try {
-      const response = await fetch(`/api/admin/users/${userId}/moderation-history`);
-      if (response.ok) {
-        const data = await response.json();
-        setModerationHistory(data.history);
-      }
-    } catch (error) {
-      console.error('Erro ao carregar histórico:', error);
-    }
-  };
-
-  const handleModerateUser = async () => {
-    if (!selectedUser) return;
-
-    console.log('Sending moderation data:', {
-      action: moderateData.type,
-      reason: moderateData.reason,
-      moderatorNote: moderateData.moderatorNote,
-      duration: moderateData.duration,
-    });
-
-    try {
-      const response = await fetch(`/api/admin/users/${selectedUser.id}/moderate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: moderateData.type,  // Mudança aqui: era 'type', agora é 'action'
-          reason: moderateData.reason,
-          moderatorNote: moderateData.moderatorNote,
-          duration: moderateData.duration,
-        }),
-      });
-
-      if (!response.ok) throw new Error('Erro ao aplicar moderação');
-
-      toast.success('Moderação aplicada com sucesso');
-      setModerateDialogOpen(false);
-      await fetchUsers(); // Recarregar dados
-      setModerateData({ type: 'WARNING', reason: '', moderatorNote: '' });
-    } catch (error) {
-      console.error('Erro ao moderar utilizador:', error);
-      toast.error('Erro ao aplicar moderação');
-    }
-  };
-
-  const handleRemoveModeration = async (userId: string) => {
-    try {
-      const response = await fetch(`/api/admin/users/${userId}/moderate`, {
-        method: 'DELETE',
-      });
-
-      if (!response.ok) throw new Error('Erro ao remover moderação');
-
-      toast.success('Moderação removida com sucesso');
-      fetchUsers();
-    } catch (error) {
-      console.error('Erro ao remover moderação:', error);
-      toast.error('Erro ao remover moderação');
-    }
   };
 
   const handleSendEmail = (userEmail: string, userName: string) => {
@@ -775,86 +628,6 @@ export default function UsersManagement() {
         </CardContent>
       </Card>
 
-      {/* Diálogo de Histórico de Moderação */}
-      <Dialog open={historyDialogOpen} onOpenChange={setHistoryDialogOpen}>
-        <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Histórico de Moderação - {selectedUser?.name}</DialogTitle>
-            <DialogDescription>
-              Histórico completo de ações de moderação para este utilizador
-            </DialogDescription>
-          </DialogHeader>
-          
-          <div className="space-y-4">
-            {moderationHistory.length === 0 ? (
-              <p className="text-gray-500 text-center py-4">
-                Nenhum histórico de moderação encontrado.
-              </p>
-            ) : (
-              moderationHistory.map((item, index) => (
-                <div key={index} className="border rounded-lg p-4 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      {getModerationIcon(item.status)}
-                      <span className="font-medium">{getModerationBadge(item.status)}</span>
-                      {item.type && (
-                        <Badge variant="outline" className="text-xs">
-                          {item.type}
-                        </Badge>
-                      )}
-                    </div>
-                    <span className="text-sm text-gray-500">
-                      {new Date(item.moderatedAt).toLocaleDateString('pt-PT', {
-                        year: 'numeric',
-                        month: 'short',
-                        day: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit'
-                      })}
-                    </span>
-                  </div>
-                  
-                  {item.reason && (
-                    <div>
-                      <span className="text-sm font-medium text-gray-700">Motivo:</span>
-                      <p className="text-sm text-gray-600 mt-1">{item.reason}</p>
-                    </div>
-                  )}
-                  
-                  {item.moderatorNote && (
-                    <div>
-                      <span className="text-sm font-medium text-gray-700">Nota do Moderador:</span>
-                      <p className="text-sm text-gray-600 mt-1">{item.moderatorNote}</p>
-                    </div>
-                  )}
-                  
-                  {item.expiresAt && (
-                    <div>
-                      <span className="text-sm font-medium text-gray-700">Expira em:</span>
-                      <p className="text-sm text-gray-600 mt-1">
-                        {new Date(item.expiresAt).toLocaleDateString('pt-PT', {
-                          year: 'numeric',
-                          month: 'long',
-                          day: 'numeric',
-                          hour: '2-digit',
-                          minute: '2-digit'
-                        })}
-                      </p>
-                    </div>
-                  )}
-                  
-                  <div className="flex items-center gap-2 text-xs text-gray-500">
-                    <span>Por: {item.moderatedBy?.name || 'Sistema'}</span>
-                    {item.moderatedBy?.email && (
-                      <span>({item.moderatedBy.email})</span>
-                    )}
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </DialogContent>
-      </Dialog>
 
       {/* Delete Account Modal */}
       <DeleteAccountModal

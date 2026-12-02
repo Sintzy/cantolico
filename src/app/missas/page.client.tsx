@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState } from 'react';
-import { useSession } from '@/hooks/useClerkSession';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { toast } from 'sonner';
@@ -56,7 +55,6 @@ interface MassesClientProps {
 }
 
 export default function MassesPageClient({ initialMasses }: MassesClientProps) {
-  const { data: session } = useSession();
   const router = useRouter();
   const [masses, setMasses] = useState<Mass[]>(initialMasses);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -149,11 +147,6 @@ export default function MassesPageClient({ initialMasses }: MassesClientProps) {
 
     return matchesSearch && matchesVisibility;
   });
-
-  // Separate upcoming and past masses
-  const now = new Date();
-  const upcomingMasses = filteredMasses.filter(m => m.date && new Date(m.date) >= now);
-  const pastMasses = filteredMasses.filter(m => !m.date || new Date(m.date) < now);
 
   const clearFilters = () => {
     trackEvent('masses_filters_cleared');

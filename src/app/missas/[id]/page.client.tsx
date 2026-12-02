@@ -32,7 +32,6 @@ import {
   LiturgicalMoment,
   LITURGICAL_MOMENTS,
   LITURGICAL_MOMENT_LABELS,
-  LITURGICAL_MOMENT_ORDER,
   getMassVisibilityLabel,
   formatMassDate,
   formatMassTime,
@@ -307,13 +306,6 @@ export default function MassPageClient({ initialMass }: MassPageClientProps) {
     }
     itemsByMoment[item.moment].push(item);
   }
-
-  // Sort moments
-  const sortedMoments = Object.keys(itemsByMoment).sort((a, b) => {
-    const orderA = LITURGICAL_MOMENT_ORDER[a as LiturgicalMoment] || 99;
-    const orderB = LITURGICAL_MOMENT_ORDER[b as LiturgicalMoment] || 99;
-    return orderA - orderB;
-  });
   const hiddenMomentSet = new Set(normalizeHiddenMoments(mass.hiddenMoments));
 
   return (

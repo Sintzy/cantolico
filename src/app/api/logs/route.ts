@@ -162,7 +162,7 @@ export async function DELETE(req: NextRequest) {
     }
 
     // Executar deleção
-    const { data, error, count } = await query.select();
+    const { error, count } = await query.select();
 
     if (error) {
       console.error('Erro ao apagar logs:', error);

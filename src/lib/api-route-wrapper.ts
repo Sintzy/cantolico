@@ -107,7 +107,7 @@ function extractNetworkContext(request: NextRequest): NetworkContext {
 /**
  * Extrair informações de usuário da sessão
  */
-async function extractUserContext(request: NextRequest): Promise<UserContext | undefined> {
+async function extractUserContext(): Promise<UserContext | undefined> {
   try {
     const session = await getClerkSession();
 
@@ -121,7 +121,7 @@ async function extractUserContext(request: NextRequest): Promise<UserContext | u
       user_role: session.user.role as any,
       user_name: session.user.name || undefined,
     };
-  } catch (error) {
+  } catch {
     return undefined;
   }
 }
@@ -151,8 +151,6 @@ export function withLogging(
     logSuccess = true,
     logStart = true,
     domainContext = {},
-    tags = [],
-    routeName,
   } = options;
 
   return async (request: NextRequest, context: { params: Promise<any> }) => {
@@ -167,7 +165,7 @@ export function withLogging(
 
       // Extrair contextos
       const networkContext = extractNetworkContext(request);
-      const userContext = await extractUserContext(request);
+      const userContext = await extractUserContext();
 
       // Atualizar contexto de correlação com dados do usuário
       if (userContext) {
@@ -199,7 +197,7 @@ export function withLogging(
             bodyParams = await clonedRequest.json();
             bodyParams = redactSensitive(bodyParams);
           }
-        } catch (error) {
+        } catch {
           // Ignorar erros ao tentar ler body
         }
       }

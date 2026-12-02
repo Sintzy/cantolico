@@ -11,7 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { getInstrumentLabel, getLiturgicalMomentLabel } from '@/lib/constants';
+import { getInstrumentLabel, getLiturgicalMomentLabel, LiturgicalMoment } from '@/lib/constants';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import Fuse from 'fuse.js';
 import Link from 'next/link';
@@ -35,30 +35,7 @@ const getMomentDisplayName = (momentKey: string): string => {
   return getLiturgicalMomentLabel(momentKey);
 };
 
-const allMoments = [
-  'ENTRADA',
-  'ATO_PENITENCIAL',
-  'GLORIA',
-  'SALMO',
-  'ACLAMACAO',
-  'OFERTORIO',
-  'SANTO',
-  'COMUNHAO',
-  'ACAO_DE_GRACAS',
-  'FINAL',
-  'ADORACAO',
-  'ASPERSAO',
-  'BAPTISMO',
-  'BENCAO_DAS_ALIANCAS',
-  'CORDEIRO_DE_DEUS',
-  'CRISMA',
-  'INTRODUCAO_DA_PALAVRA',
-  'LOUVOR',
-  'PAI_NOSSO',
-  'REFLEXAO',
-  'TERCO_MISTERIO',
-  'OUTROS',
-];
+const allMoments: string[] = Object.values(LiturgicalMoment);
 
 const normalizeSortOrder = (value: unknown): SortOrder => {
   if (value === 'asc') return 'title-asc';

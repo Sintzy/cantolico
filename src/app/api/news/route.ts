@@ -43,7 +43,7 @@ export async function GET(request: NextRequest) {
     const response = NextResponse.json(slicedNews);
     response.headers.set('Cache-Control', 'public, max-age=600, stale-while-revalidate=1200');
     return response;
-  } catch (error) {
+  } catch {
     return NextResponse.json({ error: 'Erro interno do servidor' }, { status: 500 });
   }
 }

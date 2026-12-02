@@ -10,6 +10,7 @@ export function escapeHtml(value: unknown): string {
 
 /** Email subjects are header text: no line breaks or control characters. */
 export function sanitizeSubject(value: string, maxLength = 200): string {
+  // eslint-disable-next-line no-control-regex -- control characters are exactly what is being removed
   return value.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replace(/\s{2,}/g, ' ').trim().slice(0, maxLength);
 }
 

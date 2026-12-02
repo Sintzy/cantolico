@@ -79,6 +79,7 @@ export function declaredFileType(fileName: string, kind: UploadKind): DetectedFi
 /** A display name only; it never becomes part of a storage key. */
 export function sanitizeFileName(name: string, maxLength = 200): string {
   const base = name.split(/[\\/]/).pop() ?? '';
+  // eslint-disable-next-line no-control-regex -- control characters are exactly what is being removed
   const cleaned = base.replace(/[\u0000-\u001f\u007f<>"]/g, '').trim().slice(-maxLength);
   return cleaned || 'ficheiro';
 }
@@ -86,5 +87,6 @@ export function sanitizeFileName(name: string, maxLength = 200): string {
 /** A single object name inside a storage folder (no separators, no traversal). */
 export function isPlainObjectName(name: unknown): name is string {
   return typeof name === 'string' && name.length > 0 && name.length <= 300
+    // eslint-disable-next-line no-control-regex -- control characters are exactly what is being removed
     && !/[\\/\u0000-\u001f]/.test(name) && !name.startsWith('.') && !name.includes('..');
 }

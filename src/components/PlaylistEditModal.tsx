@@ -1,7 +1,6 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useSession } from '@/hooks/useClerkSession';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -43,7 +42,6 @@ interface PlaylistEditModalProps {
 }
 
 function PlaylistEditModal({ playlist, isOpen, onClose, onUpdate, onDelete }: PlaylistEditModalProps) {
-  const { data: session } = useSession();
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [inviting, setInviting] = useState(false);
@@ -71,9 +69,6 @@ function PlaylistEditModal({ playlist, isOpen, onClose, onUpdate, onDelete }: Pl
   if (!playlist) {
     return null;
   }
-
-  const isOwner = playlist?.userRole === 'owner';
-  const canEditSettings = isOwner;
 
   const fetchMembers = async () => {
     if (!playlist?.id) return;
@@ -293,22 +288,6 @@ function PlaylistEditModal({ playlist, isOpen, onClose, onUpdate, onDelete }: Pl
       toast.error('Erro ao reenviar convite');
     } finally {
       setResending(null);
-    }
-  };
-
-  const getVisibilityIcon = (vis: string) => {
-    switch (vis) {
-      case 'PUBLIC': return <Globe className="h-4 w-4" />;
-      case 'NOT_LISTED': return <Eye className="h-4 w-4" />;
-      default: return <Lock className="h-4 w-4" />;
-    }
-  };
-
-  const getVisibilityLabel = (vis: string) => {
-    switch (vis) {
-      case 'PUBLIC': return 'Pública';
-      case 'NOT_LISTED': return 'Não listada';
-      default: return 'Privada';
     }
   };
 

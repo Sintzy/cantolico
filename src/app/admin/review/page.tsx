@@ -50,7 +50,6 @@ export default function AdminReviewPage() {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalItems, setTotalItems] = useState(0);
-  const [jumpToPage, setJumpToPage] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [stats, setStats] = useState({
     pending: 0,
@@ -233,7 +232,7 @@ export default function AdminReviewPage() {
       } else {
         toast.error("Erro ao rejeitar submissão");
       }
-    } catch (error) {
+    } catch {
       toast.error("Erro ao rejeitar submissão");
     }
   };
@@ -241,16 +240,6 @@ export default function AdminReviewPage() {
   const openRejectDialog = (submissionId: string) => {
     setSubmissionToReject(submissionId);
     setShowRejectDialog(true);
-  };
-
-  const handleSort = (field: string) => {
-    if (sortBy === field) {
-      setSortOrder(sortOrder === "asc" ? "desc" : "asc");
-    } else {
-      setSortBy(field);
-      setSortOrder("desc");
-    }
-    setPage(1);
   };
 
   const clearFilters = () => {
@@ -265,20 +254,6 @@ export default function AdminReviewPage() {
 
   const goToPage = (pageNumber: number) => {
     setPage(Math.max(1, Math.min(totalPages, pageNumber)));
-  };
-
-  const handleJumpToPage = () => {
-    const pageNum = parseInt(jumpToPage);
-    if (!isNaN(pageNum) && pageNum >= 1 && pageNum <= totalPages) {
-      setPage(pageNum);
-      setJumpToPage("");
-    }
-  };
-
-  const handleJumpInputKeyPress = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter') {
-      handleJumpToPage();
-    }
   };
 
   const getStatusBadge = (status: string) => {

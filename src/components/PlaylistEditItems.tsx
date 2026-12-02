@@ -92,35 +92,6 @@ export default function PlaylistEditComponent({
     }
   };
 
-  const saveReorder = async (itemsToSave: PlaylistItem[]) => {
-    try {
-      setIsLoading(true);
-      const response = await fetch(`/api/playlists/${playlistId}/reorder`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          items: itemsToSave.map(item => ({
-            id: item.id,
-            order: item.order
-          }))
-        })
-      });
-
-      if (!response.ok) {
-        throw new Error('Erro ao salvar ordem');
-      }
-
-      toast.success('Ordem atualizada com sucesso');
-      onItemsChange?.(itemsToSave);
-    } catch (error) {
-      console.error('Error saving reorder:', error);
-      toast.error('Erro ao atualizar ordem');
-      setItems(initialItems);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
   const handleEditNote = (item: PlaylistItem) => {
     setEditingItemId(item.id);
     setEditingNote(item.note || '');

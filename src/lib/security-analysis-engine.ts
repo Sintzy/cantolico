@@ -565,8 +565,8 @@ class SecurityAnalysisEngine {
 
     // Retornar IPs com mais de 10 eventos suspeitos
     return Array.from(ipCounts.entries())
-      .filter(([_, count]) => count >= 10)
-      .map(([ip, _]) => ip);
+      .filter(([, count]) => count >= 10)
+      .map(([ip]) => ip);
   }
 
   private async analyzeThreatActor(ip: string): Promise<ThreatActor | null> {
@@ -685,7 +685,6 @@ class SecurityAnalysisEngine {
   // ================================================
 
   private async gatherPatternEvidence(pattern: SecurityPattern): Promise<any[]> {
-    const evidence: any[] = [];
     const timeWindow = new Date(Date.now() - pattern.timeWindow * 60 * 1000);
 
     // Buscar logs relevantes para o padrão

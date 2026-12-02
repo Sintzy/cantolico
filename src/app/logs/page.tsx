@@ -143,7 +143,7 @@ export default function LogsPage() {
         page: resetPage ? '1' : page.toString(),
         limit: limit.toString(),
         ...Object.fromEntries(
-          Object.entries(filters).filter(([_, value]) => value !== '')
+          Object.entries(filters).filter(([, value]) => value !== '')
         )
       });
 
@@ -230,7 +230,7 @@ export default function LogsPage() {
       const queryParams = new URLSearchParams({
         limit: '1000',
         ...Object.fromEntries(
-          Object.entries(filters).filter(([_, value]) => value !== '')
+          Object.entries(filters).filter(([, value]) => value !== '')
         )
       });
 

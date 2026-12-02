@@ -26,7 +26,6 @@ interface FileManagerProps {
   onUpload?: (file: FileUploadData) => Promise<void>; // Para modo edit
   onDelete?: (fileId: string) => Promise<void>; // Para modo edit
   onUpdateDescription?: (fileId: string, newDescription: string) => Promise<void>;
-  onlyPdf?: boolean; // Se true, só permite upload de PDFs (para partitura)
 }
 
 export function FileManager({ 
@@ -37,8 +36,7 @@ export function FileManager({
   onChange,
   onUpload,
   onDelete,
-  onUpdateDescription,
-  onlyPdf = false
+  onUpdateDescription
 }: FileManagerProps) {
   const [files, setFiles] = useState<FileUploadData[]>([]);
   const [playingAudio, setPlayingAudio] = useState<string | null>(null);
@@ -248,7 +246,7 @@ export function FileManager({
             setFiles(prev => [...prev, newFile]);
             await onUpload(newFile);
             successCount++;
-          } catch (error) {
+          } catch {
             errorCount++;
             setFiles(prev => prev.filter(f => f !== newFile));
           }
@@ -277,7 +275,7 @@ export function FileManager({
             ));
             
             successCount++;
-          } catch (error) {
+          } catch {
             errorCount++;
             setFiles(prev => prev.filter(f => f !== newFile));
           }
@@ -318,7 +316,7 @@ export function FileManager({
           setFiles(prev => prev.filter(f => f.id !== fileId));
           trackEvent('song_file_deleted', { mode: 'edit' });
           toast.success('Ficheiro eliminado');
-        } catch (error) {
+        } catch {
           trackEvent('song_file_delete_failed', { mode: 'edit', reason: 'callback_failed' });
           toast.error('Erro ao eliminar ficheiro');
         }
@@ -334,7 +332,7 @@ export function FileManager({
           setFiles(prev => prev.filter(f => f.id !== fileId));
           trackEvent('song_file_deleted', { mode: 'edit' });
           toast.success('Ficheiro eliminado');
-        } catch (error) {
+        } catch {
           trackEvent('song_file_delete_failed', { mode: 'edit', reason: 'request_failed' });
           toast.error('Erro ao eliminar ficheiro');
         }
@@ -622,7 +620,7 @@ export function FileManager({
                       }
                       
                       // Atualizar localmente
-                      const updatedFiles = files.map((f, idx) => ({
+                      const updatedFiles = files.map((f) => ({
                         ...f,
                         isMainPdf: file.isMainPdf 
                           ? false // Se clicou no principal, desmarcar todos

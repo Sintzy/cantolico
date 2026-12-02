@@ -145,21 +145,6 @@ export default function BannerManagement() {
     }
   }, [session, status, cachedData, dataLoading]);
 
-  const fetchBanners = async (forceFetch = false) => {
-    try {
-      setIsRefreshing(true);
-      
-      if (forceFetch) {
-        refreshData(); // This will trigger a fresh fetch
-      }
-    } catch (error) {
-      console.error('Erro ao carregar banners:', error);
-      toast.error('Erro ao carregar banners');
-    } finally {
-      setIsRefreshing(false);
-    }
-  };
-
   const handleManualRefresh = async () => {
     setIsRefreshing(true);
     refreshData(); // Use the refresh function from useStableData

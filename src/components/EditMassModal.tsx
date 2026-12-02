@@ -299,14 +299,6 @@ export default function EditMassModal({ mass, isOpen, onClose, onUpdate, onDelet
     }
   };
 
-  const getVisibilityIcon = (vis: MassVisibility) => {
-    switch (vis) {
-      case 'PUBLIC': return <Globe className="h-4 w-4" />;
-      case 'NOT_LISTED': return <Eye className="h-4 w-4" />;
-      default: return <Lock className="h-4 w-4" />;
-    }
-  };
-
   const toggleHiddenMoment = (moment: LiturgicalMoment) => {
     setHiddenMoments((current) => toggleMassMomentVisibility(current, moment, mass.items || []));
   };

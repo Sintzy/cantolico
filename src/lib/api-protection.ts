@@ -124,7 +124,7 @@ export function isAuthorizedOrigin(request: NextRequest): boolean {
         console.warn('[API_PROTECTION] Blocked Referer');
         return false;
       }
-    } catch (error) {
+    } catch {
       console.warn('[API_PROTECTION] Invalid Referer URL');
       return false;
     }

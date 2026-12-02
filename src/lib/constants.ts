@@ -77,10 +77,16 @@ export enum LiturgicalMoment {
     return InstrumentLabels[instrument as Instrument] || instrument;
   }
   
-  export enum SongType {
-    ACORDES = "Acordes",
-    PARTITURA = "Partitura",
-  }
+  // Values match the database enum.
+export enum SongType {
+  ACORDES = "ACORDES",
+  PARTITURA = "PARTITURA",
+}
+
+export const SongTypeLabels: Record<SongType, string> = {
+  [SongType.ACORDES]: "Acordes",
+  [SongType.PARTITURA]: "Partitura",
+};
   
   export enum SourceType {
     PDF = "PDF",

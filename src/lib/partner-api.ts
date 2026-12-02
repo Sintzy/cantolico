@@ -266,7 +266,7 @@ export function partnerApiData<T>(data: T, init?: ResponseInit) {
       ...init,
       headers: {
         ...partnerApiHeaders(),
-        ...(init?.headers || {}),
+        ...init?.headers,
       },
     },
   );

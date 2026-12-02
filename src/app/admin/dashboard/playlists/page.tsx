@@ -188,7 +188,7 @@ export default function PlaylistsManagement() {
       setPlaylists(playlists.map((p: Playlist) => p.id === updated.id ? { ...p, ...updated } : p));
       toast.success('Playlist atualizada!');
       closeEditDialog();
-    } catch (e) {
+    } catch {
       toast.error('Erro ao editar playlist');
     } finally {
       setSavingEdit(false);

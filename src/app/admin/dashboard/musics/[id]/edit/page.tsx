@@ -17,16 +17,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ChordGuideButton } from "@/components/ChordGuidePopup";
 import { ArrowLeft, Save, Music, Settings, Eye, FileText, Upload } from 'lucide-react';
 import { toast } from 'sonner';
-import { LiturgicalMoment, Instrument, SongType } from '@/lib/constants';
+import { LiturgicalMoment, Instrument, SongType, SongTypeLabels, InstrumentLabels, getLiturgicalMomentLabel } from '@/lib/constants';
 import { FileManager } from '@/components/FileManager';
-
-const allInstruments = ["ORGAO", "GUITARRA", "PIANO", "CORO", "OUTRO"];
-const allMoments = [
-  "ENTRADA", "ATO_PENITENCIAL", "GLORIA", "SALMO", "ACLAMACAO", "OFERTORIO",
-  "SANTO", "COMUNHAO", "ACAO_DE_GRACAS", "FINAL", "ADORACAO", "ASPERSAO",
-  "BAPTISMO", "BENCAO_DAS_ALIANCAS", "CORDEIRO_DE_DEUS", "CRISMA",
-  "INTRODUCAO_DA_PALAVRA", "LOUVOR", "PAI_NOSSO", "REFLEXAO", "TERCO_MISTERIO", "OUTROS",
-];
 
 interface SongData {
   id: string;
@@ -64,44 +56,6 @@ interface EditForm {
   spotifyLink: string;
   youtubeLink: string;
 }
-
-const liturgicalMomentLabels: Record<LiturgicalMoment, string> = {
-  [LiturgicalMoment.ENTRADA]: 'Entrada',
-  [LiturgicalMoment.ATO_PENITENCIAL]: 'Ato Penitencial',
-  [LiturgicalMoment.GLORIA]: 'Glória',
-  [LiturgicalMoment.SALMO]: 'Salmo',
-  [LiturgicalMoment.ACLAMACAO]: 'Aclamação',
-  [LiturgicalMoment.OFERTORIO]: 'Ofertório',
-  [LiturgicalMoment.SANTO]: 'Santo',
-  [LiturgicalMoment.COMUNHAO]: 'Comunhão',
-  [LiturgicalMoment.ACAO_DE_GRACAS]: 'Ação de Graças',
-  [LiturgicalMoment.FINAL]: 'Final',
-  [LiturgicalMoment.ADORACAO]: 'Adoração',
-  [LiturgicalMoment.ASPERSAO]: 'Aspersão',
-  [LiturgicalMoment.BAPTISMO]: 'Batismo',
-  [LiturgicalMoment.BENCAO_DAS_ALIANCAS]: 'Bênção das Alianças',
-  [LiturgicalMoment.CORDEIRO_DE_DEUS]: 'Cordeiro de Deus',
-  [LiturgicalMoment.CRISMA]: 'Crisma',
-  [LiturgicalMoment.INTRODUCAO_DA_PALAVRA]: 'Introdução da Palavra',
-  [LiturgicalMoment.LOUVOR]: 'Louvor',
-  [LiturgicalMoment.PAI_NOSSO]: 'Pai Nosso',
-  [LiturgicalMoment.REFLEXAO]: 'Reflexão',
-  [LiturgicalMoment.TERCO_MISTERIO]: 'Terço/Mistério',
-  [LiturgicalMoment.OUTROS]: 'Outros'
-};
-
-const instrumentLabels: Record<Instrument, string> = {
-  [Instrument.ORGAO]: 'Órgão',
-  [Instrument.GUITARRA]: 'Guitarra',
-  [Instrument.PIANO]: 'Piano',
-  [Instrument.CORO]: 'Coro',
-  [Instrument.OUTRO]: 'Outro'
-};
-
-const songTypeLabels: Record<SongType, string> = {
-  [SongType.ACORDES]: 'Acordes',
-  [SongType.PARTITURA]: 'Partitura'
-};
 
 export default function EditMusicPage() {
 
@@ -240,15 +194,6 @@ export default function EditMusicPage() {
     } finally {
       setIsLoading(false);
     }
-  };
-
-  const handleMomentToggle = (moment: LiturgicalMoment) => {
-    setForm(prev => ({
-      ...prev,
-      moments: prev.moments.includes(moment)
-        ? prev.moments.filter(m => m !== moment)
-        : [...prev.moments, moment]
-    }));
   };
 
   const toggleMoment = (moment: string) => {
@@ -406,7 +351,7 @@ export default function EditMusicPage() {
                       </SelectTrigger>
                       <SelectContent>
                         {Object.values(SongType).map((type) => (
-                          <SelectItem key={type} value={type}>{songTypeLabels[type]}</SelectItem>
+                          <SelectItem key={type} value={type}>{SongTypeLabels[type]}</SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
@@ -420,7 +365,7 @@ export default function EditMusicPage() {
                       </SelectTrigger>
                       <SelectContent>
                         {Object.values(Instrument).map((i) => (
-                          <SelectItem key={i} value={i}>{instrumentLabels[i]}</SelectItem>
+                          <SelectItem key={i} value={i}>{InstrumentLabels[i]}</SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
@@ -500,7 +445,7 @@ export default function EditMusicPage() {
                 <div>
                   <Label>Momentos Litúrgicos</Label>
                   <div className="flex flex-wrap gap-2 mt-2">
-                    {allMoments.map((moment) => (
+                    {Object.values(LiturgicalMoment).map((moment) => (
                       <button
                         key={moment}
                         type="button"
@@ -511,7 +456,7 @@ export default function EditMusicPage() {
                         }`}
                         onClick={() => toggleMoment(moment)}
                       >
-                        {moment.replaceAll("_", " ")}
+                        {getLiturgicalMomentLabel(moment)}
                       </button>
                     ))}
                   </div>
@@ -587,7 +532,7 @@ export default function EditMusicPage() {
                       <div className="flex flex-wrap gap-2 mt-2">
                         {form.moments.map(moment => (
                           <Badge key={moment} variant="outline">
-                            {moment.replaceAll("_", " ")}
+                            {getLiturgicalMomentLabel(moment)}
                           </Badge>
                         ))}
                         {form.tags.map(tag => (
@@ -619,7 +564,7 @@ export default function EditMusicPage() {
                     <div className="flex flex-wrap gap-2 mt-2">
                       {form.moments.map(moment => (
                         <Badge key={moment} variant="outline">
-                          {moment.replaceAll("_", " ")}
+                          {getLiturgicalMomentLabel(moment)}
                         </Badge>
                       ))}
                       {form.tags.map(tag => (
@@ -655,7 +600,6 @@ export default function EditMusicPage() {
                 <FileManager 
                   mode="edit"
                   songId={songId}
-                  onlyPdf={form.type === SongType.PARTITURA}
                   maxPdfs={30}
                   maxAudios={10}
                 />

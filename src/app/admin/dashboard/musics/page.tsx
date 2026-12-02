@@ -86,7 +86,6 @@ export default function MusicsManagement() {
   const [typeFilter, setTypeFilter] = useState<string>('all');
   const [deletingSong, setDeletingSong] = useState<string | null>(null);
   const [banningUser, setBanningUser] = useState<string | null>(null);
-  const [selectedSong, setSelectedSong] = useState<Song | null>(null);
   const [expandedSongs, setExpandedSongs] = useState<Set<string>>(new Set());
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [showBanDialog, setShowBanDialog] = useState(false);
@@ -122,7 +121,6 @@ export default function MusicsManagement() {
     hasMore,
     loading: infiniteLoading,
     error: infiniteError,
-    loadMore,
     refresh
   } = useInfiniteScroll<Song>(fetchSongsApi, [debouncedSearchTerm, typeFilter], { limit: 10 });
 
@@ -413,7 +411,7 @@ export default function MusicsManagement() {
           )}
           
           <div className="space-y-4">
-            {songs.map((song: Song, idx: number) => (
+            {songs.map((song: Song) => (
               <div
                 key={song.id}
                 className="border rounded-lg hover:bg-gray-50 transition-colors"
@@ -501,7 +499,7 @@ export default function MusicsManagement() {
                     
                     <Dialog>
                       <DialogTrigger asChild>
-                        <Button variant="outline" size="sm" onClick={() => setSelectedSong(song)}>
+                        <Button variant="outline" size="sm">
                           <FileText className="h-4 w-4" />
                           Detalhes
                         </Button>

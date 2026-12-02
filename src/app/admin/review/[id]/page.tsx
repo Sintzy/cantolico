@@ -21,14 +21,7 @@ import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { ChordGuideButton } from "@/components/ChordGuidePopup";
 import { CheckCircle, XCircle, AlertTriangle, Ban, User, Calendar, Clock, Music, FileText, Settings, Shield, Eye } from "lucide-react";
 import { MediaManager } from '@/components/media';
-
-const allInstruments = ["ORGAO", "GUITARRA", "PIANO", "CORO", "OUTRO"];
-const allMoments = [
-  "ENTRADA", "ATO_PENITENCIAL", "GLORIA", "SALMO", "ACLAMACAO", "OFERTORIO",
-  "SANTO", "COMUNHAO", "ACAO_DE_GRACAS", "FINAL", "ADORACAO", "ASPERSAO",
-  "BAPTISMO", "BENCAO_DAS_ALIANCAS", "CORDEIRO_DE_DEUS", "CRISMA",
-  "INTRODUCAO_DA_PALAVRA", "LOUVOR", "PAI_NOSSO", "REFLEXAO", "TERCO_MISTERIO", "OUTROS",
-];
+import { Instrument, InstrumentLabels, LiturgicalMoment, getLiturgicalMomentLabel } from '@/lib/constants';
 
 export default function ReviewSubmissionPage() {
   const router = useRouter();
@@ -47,8 +40,6 @@ export default function ReviewSubmissionPage() {
   const [markdown, setMarkdown] = useState("");
   const [spotifyLink, setSpotifyLink] = useState("");
   const [youtubeLink, setYoutubeLink] = useState("");
-  const [newPdf, setNewPdf] = useState<File | null>(null);
-  const [newMp3, setNewMp3] = useState<File | null>(null);
   const [instrument, setInstrument] = useState("ORGAO");
   const [capo, setCapo] = useState(0);
   const [moments, setMoments] = useState<string[]>([]);
@@ -172,8 +163,6 @@ export default function ReviewSubmissionPage() {
     formData.append("moments", JSON.stringify(moments));
     formData.append("tags", `{${tags}}`);
     formData.append("fileDescriptions", JSON.stringify(fileDescriptions));
-    if (newPdf) formData.append("pdf", newPdf);
-    if (newMp3) formData.append("mp3", newMp3);
 
     setApproving(true);
     try {
@@ -687,8 +676,8 @@ export default function ReviewSubmissionPage() {
                         <SelectValue placeholder="Escolher instrumento" />
                       </SelectTrigger>
                       <SelectContent>
-                        {allInstruments.map((i) => (
-                          <SelectItem key={i} value={i}>{i}</SelectItem>
+                        {Object.values(Instrument).map((i) => (
+                          <SelectItem key={i} value={i}>{InstrumentLabels[i]}</SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
@@ -729,7 +718,7 @@ export default function ReviewSubmissionPage() {
                 <div>
                   <Label>Momentos Litúrgicos</Label>
                   <div className="flex flex-wrap gap-2 mt-2">
-                    {allMoments.map((moment) => (
+                    {Object.values(LiturgicalMoment).map((moment) => (
                       <button
                         key={moment}
                         type="button"
@@ -740,7 +729,7 @@ export default function ReviewSubmissionPage() {
                         }`}
                         onClick={() => toggleMoment(moment)}
                       >
-                        {moment.replaceAll("_", " ")}
+                        {getLiturgicalMomentLabel(moment)}
                       </button>
                     ))}
                   </div>
@@ -817,7 +806,7 @@ export default function ReviewSubmissionPage() {
                       <div className="flex flex-wrap gap-2 mt-2">
                         {moments.map(moment => (
                           <Badge key={moment} variant="outline">
-                            {moment.replaceAll("_", " ")}
+                            {getLiturgicalMomentLabel(moment)}
                           </Badge>
                         ))}
                       </div>
@@ -862,7 +851,7 @@ export default function ReviewSubmissionPage() {
                     <div className="flex flex-wrap gap-2 mt-2">
                       {moments.map(moment => (
                         <Badge key={moment} variant="outline">
-                          {moment.replaceAll("_", " ")}
+                          {getLiturgicalMomentLabel(moment)}
                         </Badge>
                       ))}
                     </div>

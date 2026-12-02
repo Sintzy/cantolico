@@ -5,7 +5,7 @@ import { declaredFileType, detectFileType, isPlainObjectName, MAX_FILE_BYTES, sa
 const bytes = (...parts: Array<string | number[]>) => Uint8Array.from(
   parts.flatMap((part) => (typeof part === 'string' ? [...Buffer.from(part, 'binary')] : part)),
 );
-const pad = (head: Uint8Array) => Uint8Array.from([...head, ...new Array(16).fill(0)]);
+const pad = (head: Uint8Array) => Uint8Array.from([...head, ...Array<number>(16).fill(0)]);
 
 test('detects supported files from their magic bytes', () => {
   assert.equal(detectFileType(pad(bytes('%PDF-1.7')))?.mimeType, 'application/pdf');

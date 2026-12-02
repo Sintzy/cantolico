@@ -3,7 +3,7 @@ import test from 'node:test';
 import { PublishError, publishSubmission, songIdForSubmission } from './song-publishing';
 
 const submissionId = '0b8f3a52-1c1e-4f5a-9d0e-3c2b1a098765';
-const pdf = Uint8Array.from([...Buffer.from('%PDF-1.7'), ...new Array(16).fill(0)]);
+const pdf = Uint8Array.from([...Buffer.from('%PDF-1.7'), ...Array<number>(16).fill(0)]);
 
 /** A tiny in-memory stand-in for the parts of supabase-js that publishing uses. */
 function fakeDb({ failFileInsert = false } = {}) {
@@ -39,6 +39,8 @@ function fakeDb({ failFileInsert = false } = {}) {
         return { error: null };
       },
       maybeSingle: async () => { const result = run(); return { data: result.data[0] ?? null, error: null }; },
+      // Mimics the awaitable Supabase query builder.
+      // eslint-disable-next-line unicorn/no-thenable
       then: (resolve: (value: unknown) => unknown) => Promise.resolve(run()).then(resolve),
     };
     return query;

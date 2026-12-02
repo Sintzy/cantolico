@@ -23,7 +23,6 @@ const LOKI_PASSWORD = process.env.LOKI_PASSWORD;
 const APP_NAME = process.env.NEXT_PUBLIC_APP_NAME || 'cantolico';
 const SERVICE_NAME = 'nextjs';
 const ENVIRONMENT = (process.env.NODE_ENV || 'development') as 'development' | 'production' | 'staging' | 'test';
-const ENABLE_CONSOLE = process.env.ENABLE_CONSOLE_LOGS !== 'false' && ENVIRONMENT === 'development';
 const MIN_LOG_LEVEL = process.env.MIN_LOG_LEVEL || (ENVIRONMENT === 'production' ? 'info' : 'debug');
 
 /**

@@ -22,7 +22,7 @@ export function withAdminProtection<T = any>(
   }
 ) {
   return async (req: NextRequest, ...args: any[]): Promise<NextResponse<T>> => {
-    return withPerformanceMonitoring(async (request) => {
+    return withPerformanceMonitoring(async () => {
       try {
         // Verificar autenticação via Clerk
         const session = await getClerkSession();
@@ -96,7 +96,7 @@ export function withUserProtection<T = any>(
   }
 ) {
   return async (req: NextRequest, ...args: any[]): Promise<NextResponse<T>> => {
-    return withPerformanceMonitoring(async (request) => {
+    return withPerformanceMonitoring(async () => {
       try {
         const session = await getClerkSession();
 
@@ -145,13 +145,10 @@ interface PublicAPIHandler<T = any> {
 }
 
 export function withPublicMonitoring<T = any>(
-  handler: PublicAPIHandler<T>,
-  options?: {
-    logMetrics?: boolean;
-  }
+  handler: PublicAPIHandler<T>
 ) {
   return async (req: NextRequest, ...args: any[]): Promise<NextResponse<T>> => {
-    return withPerformanceMonitoring(async (request) => {
+    return withPerformanceMonitoring(async () => {
       try {
         return await handler(req, ...args);
       } catch (error) {

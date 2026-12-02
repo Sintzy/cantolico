@@ -28,7 +28,6 @@ export default function CreateNewMusicPage() {
   const router = useRouter();
   const [currentStep, setCurrentStep] = useState(1);
   const [isCheckingModeration, setIsCheckingModeration] = useState(true);
-  const [moderationStatus, setModerationStatus] = useState<any>(null);
 
   useEffect(() => {
     if (status === "loading") return;
@@ -39,7 +38,6 @@ export default function CreateNewMusicPage() {
     fetch("/api/user/moderation-status")
       .then(res => res.json())
       .then(data => {
-        setModerationStatus(data);
         if (data.status === "BANNED") { router.push("/banned"); return; }
         if (data.status === "SUSPENDED") {
           toast.error("A tua conta está suspensa. Não podes criar músicas.", {

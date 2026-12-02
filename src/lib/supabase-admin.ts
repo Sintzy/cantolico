@@ -81,7 +81,7 @@ export function createAdminSupabaseClient() {
   // Validate URL format
   try {
     new URL(supabaseUrl);
-  } catch (error) {
+  } catch {
     throw new Error(`Invalid Supabase URL: ${supabaseUrl}`);
   }
 

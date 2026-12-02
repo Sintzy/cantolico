@@ -21,7 +21,7 @@ test('validates moments and transposition', () => {
 test('caps, normalises and deduplicates invitations', () => {
   assert.deepEqual(parseInviteEmails([' A@x.pt', 'a@x.pt', 'me@x.pt'], 'ME@x.pt'), ['a@x.pt']);
   assert.throws(() => parseInviteEmails(['not-an-email']), ValidationError);
-  assert.throws(() => parseInviteEmails(new Array(MAX_INVITES_PER_REQUEST + 1).fill('a@x.pt')), ValidationError);
+  assert.throws(() => parseInviteEmails(Array<string>(MAX_INVITES_PER_REQUEST + 1).fill('a@x.pt')), ValidationError);
 });
 
 test('validates song fields from forms and legacy formats', () => {

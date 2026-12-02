@@ -56,7 +56,7 @@ export default function NewsAdminPage() {
       if (!res.ok) throw new Error('Erro ao carregar notícias');
       const data = await res.json();
       setItems(Array.isArray(data) ? data : []);
-    } catch (err) {
+    } catch {
       setLoadFailed(true);
       toast.error('Erro ao carregar notícias');
     } finally {
@@ -98,7 +98,7 @@ export default function NewsAdminPage() {
       setPublishedAt('');
       setIsPublished(true);
       await loadNews();
-    } catch (err) {
+    } catch {
       toast.error('Erro ao criar notícia');
     } finally {
       setSaving(false);

@@ -8,7 +8,7 @@
     "build": "node scripts/git-info.js && vinext build",
     "vercel-build": "node scripts/git-info.js && NITRO_PRESET=vercel vite build",
     "start": "node --env-file-if-exists=.env --env-file-if-exists=.env.local .output/server/index.mjs",
-    "lint": "oxlint src scripts",
+    "lint": "oxlint --deny-warnings src scripts",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test \"src/**/*.test.ts\"",
     "git-info": "node scripts/git-info.js"
