@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
-import { getClerkSession } from '@/lib/api-middleware';
 import { FileType } from '@/types/song-files';
 import { isSafeId, isUniqueViolation, isUuid } from '@/lib/postgrest';
-import { findSongByIdOrSlug } from '@/lib/song-lookup';
 import { MAX_DESCRIPTION_LENGTH } from '@/lib/song-payload';
 import { MAX_FILE_BYTES, SNIFF_BYTES, declaredFileType, sanitizeFileName, validateUpload } from '@/lib/upload-validation';
+import { denyAll, requireReviewer } from '@/lib/admin-auth';
+import { findSongByIdOrSlug } from '@/lib/data/songs';
 
 type UploadDetails = {
   fileName: string;
@@ -66,13 +66,7 @@ async function readObjectHead(storagePath: string): Promise<Uint8Array | null> {
   return Uint8Array.from(bytes);
 }
 
-async function requireUploadSession() {
-  const session = await getClerkSession();
-  if (!session || (session.user.role !== 'ADMIN' && session.user.role !== 'REVIEWER')) {
-    return null;
-  }
-  return session;
-}
+const DENIAL = denyAll({ status: 401, error: 'Não autorizado' });
 
 async function findSong(songIdOrSlug: string) {
   const { song, error } = await findSongByIdOrSlug(songIdOrSlug);
@@ -87,10 +81,8 @@ export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const session = await requireUploadSession();
-  if (!session) {
-    return NextResponse.json({ error: 'Não autorizado' }, { status: 401 });
-  }
+  const { error: denied } = await requireReviewer(DENIAL);
+  if (denied) return denied;
 
   try {
     const details = getUploadDetails(await req.json());
@@ -133,10 +125,8 @@ export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const session = await requireUploadSession();
-  if (!session) {
-    return NextResponse.json({ error: 'Não autorizado' }, { status: 401 });
-  }
+  const { error: denied, session } = await requireReviewer(DENIAL);
+  if (denied) return denied;
 
   try {
     const body = await req.json();

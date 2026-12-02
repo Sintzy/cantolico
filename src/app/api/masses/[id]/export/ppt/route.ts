@@ -3,7 +3,6 @@ import pptxgen from 'pptxgenjs';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
 import { getClerkSession } from '@/lib/api-middleware';
 import { isChord, normalizeSongSource, transposeSource } from '@/lib/music';
-import { findMembershipByEmail } from '@/lib/mass-collaboration';
 import { premiumRequiredResponse, userCanUseFeature } from '@/lib/premium';
 import {
   createSongSlideLayout,
@@ -12,6 +11,7 @@ import {
   sanitiseExportFilename,
   stripSongMarkup,
 } from '@/lib/mass-export';
+import { canViewMass } from '@/lib/data/masses';
 
 const SLIDE_WIDTH = 13.333;
 const SLIDE_HEIGHT = 7.5;
@@ -91,17 +91,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       return NextResponse.json({ error: 'Missa não encontrada' }, { status: 404 });
     }
 
-    const isOwner = session.user.id === massData.userId;
-    const isAdmin = session.user.role === 'ADMIN';
-    if (massData.visibility === 'PRIVATE' && !isOwner && !isAdmin) {
-      const { data: memberships, error: membershipError } = await supabase
-        .from('MassMember')
-        .select('userEmail, status')
-        .eq('massId', id);
-      const membership = membershipError ? null : findMembershipByEmail(memberships, session.user.email);
-      if (membership?.status !== 'ACCEPTED') {
-        return NextResponse.json({ error: 'Não tens permissão para exportar esta missa' }, { status: 403 });
-      }
+    if (!(await canViewMass(id, massData, session.user))) {
+      return NextResponse.json({ error: 'Não tens permissão para exportar esta missa' }, { status: 403 });
     }
 
     // The UI has always presented PowerPoint as Premium. Enforce that promise

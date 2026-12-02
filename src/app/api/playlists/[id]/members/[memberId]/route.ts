@@ -1,20 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase } from '@/lib/supabase-admin';
 import { logApiRequestError, logPlaylistSongRemoved, toErrorContext, logUserAction } from '@/lib/logging-helpers';
-import { withPlaylistLogging } from '@/lib/api-route-wrapper';
+import type { ClerkSession } from '@/lib/api-middleware';
+import { withRoute } from '@/lib/api/route';
+import { isOwnerOrAdmin } from '@/lib/auth/roles';
 
-import { getClerkSession } from '@/lib/api-middleware';
 async function DELETEHandler(
   request: NextRequest,
-  { params }: { params: Promise<{ id: string; memberId: string }> }
+  { params }: { params: Promise<{ id: string; memberId: string }> },
+  session: ClerkSession,
 ) {
   try {
-    const session = await getClerkSession();
     const { id: playlistId, memberId } = await params;
-
-    if (!session?.user?.id) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
 
     // Check if user is playlist owner
     const { data: playlist, error: playlistError } = await adminSupabase
@@ -27,7 +24,7 @@ async function DELETEHandler(
       return NextResponse.json({ error: 'Playlist not found' }, { status: 404 });
     }
 
-    if (playlist.userId !== session.user.id && session.user.role !== 'ADMIN') {
+    if (!isOwnerOrAdmin(playlist.userId, session.user)) {
       return NextResponse.json({ error: 'Access denied' }, { status: 403 });
     }
 
@@ -89,4 +86,4 @@ async function DELETEHandler(
   }
 }
 
-export const DELETE = withPlaylistLogging(DELETEHandler as any);
+export const DELETE = withRoute({ auth: 'user', deny: { unauthenticated: { status: 401, error: 'Unauthorized' } } }, DELETEHandler);

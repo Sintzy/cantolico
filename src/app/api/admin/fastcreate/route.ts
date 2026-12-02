@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
 import { randomUUID } from 'crypto';
-import { getClerkSession } from '@/lib/api-middleware';
 import { normalizeSongSource, toLyricsText } from '@/lib/music';
 import { firstFreeSlug, slugify } from '@/lib/slugs';
 import { isUniqueViolation } from '@/lib/postgrest';
@@ -16,6 +15,10 @@ import {
   MAX_FILES_PER_REQUEST, MAX_TOTAL_UPLOAD_BYTES, sanitizeFileName, validateUpload,
   type DetectedFile,
 } from '@/lib/upload-validation';
+import { denyAll, requireReviewer } from '@/lib/admin-auth';
+import { isSongSlugTaken } from '@/lib/data/songs';
+
+const DENIAL = denyAll({ status: 403, error: 'Acesso negado' });
 
 interface PreparedFile {
   bytes: Uint8Array;
@@ -57,10 +60,8 @@ async function readFiles(formData: FormData): Promise<PreparedFile[]> {
 }
 
 export async function POST(req: NextRequest) {
-  const session = await getClerkSession();
-  if (!session || (session.user.role !== 'ADMIN' && session.user.role !== 'REVIEWER')) {
-    return NextResponse.json({ error: 'Acesso negado' }, { status: 403 });
-  }
+  const { error: denied, session } = await requireReviewer(DENIAL);
+  if (denied) return denied;
 
   let songId: string | null = null;
   const uploaded: string[] = [];
@@ -87,15 +88,10 @@ export async function POST(req: NextRequest) {
     const files = await readFiles(formData);
 
     const base = slugify(song.title) || 'cantico';
-    const isTaken = async (candidate: string) => {
-      const { data, error } = await supabase.from('Song').select('id').eq('slug', candidate).limit(1);
-      if (error) throw error;
-      return Boolean(data?.length);
-    };
     const id = randomUUID();
     let slug = '';
     for (let attempt = 0; ; attempt++) {
-      slug = await firstFreeSlug(base, isTaken);
+      slug = await firstFreeSlug(base, (candidate) => isSongSlugTaken(candidate));
       const { error } = await supabase.from('Song').insert({ id, ...song, slug });
       if (!error) break;
       if (!isUniqueViolation(error) || attempt >= 2) throw error;

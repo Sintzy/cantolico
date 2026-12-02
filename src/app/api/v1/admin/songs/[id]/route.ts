@@ -1,42 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase } from '@/lib/supabase-admin';
 import { partnerApiData, partnerApiError, partnerApiHeaders, withPartnerApiAuth } from '@/lib/partner-api';
-import { partnerSongSelect, titleToApiSlug, toPartnerSong, updateSongSchema, versionTextColumns } from '@/lib/partner-api-songs';
-import { firstFreeSlug } from '@/lib/slugs';
-import { isMissingRelation, isSafeId, isUniqueViolation } from '@/lib/postgrest';
+import { partnerSongSelect, toPartnerSong, updateSongSchema, versionTextColumns } from '@/lib/partner-api-songs';
+import { isSafeId, isUniqueViolation } from '@/lib/postgrest';
 import { countSongReferences, deleteSong } from '@/lib/song-deletion';
 import { revalidateSongs } from '@/lib/revalidate-songs';
+import { auditApiMutation, getApiActorId, uniqueApiSlug } from '@/lib/data/partner-songs';
 
 type RouteContext = { params: Promise<{ id: string }> };
-
-async function getApiActorId() {
-  const configuredId = Number.parseInt(process.env.CANTOLICO_API_ACTOR_USER_ID || '', 10);
-  if (!Number.isInteger(configuredId) || configuredId < 1) return null;
-  const { data: actor, error } = await adminSupabase.from('User').select('id, role').eq('id', configuredId).maybeSingle();
-  return !error && (actor?.role === 'ADMIN' || actor?.role === 'SUPER_ADMIN') ? actor.id : null;
-}
-
-async function uniqueSlug(title: string, excludeId: string, requestedSlug: string) {
-  const base = requestedSlug || titleToApiSlug(title);
-  const isTaken = async (candidate: string) => {
-    const { data, error } = await adminSupabase.from('Song').select('id').eq('slug', candidate).neq('id', excludeId).maybeSingle();
-    if (error) throw error;
-    return Boolean(data);
-  };
-  // A requested slug is used as given or refused.
-  return (await isTaken(base)) ? undefined : firstFreeSlug(base, isTaken);
-}
-
-async function auditApiMutation(actorId: number, apiKeyName: string, action: string, entityId: string, metadata: Record<string, unknown>) {
-  const { error } = await adminSupabase.from('AuditLog').insert({
-    userId: actorId,
-    action,
-    entity: 'Song',
-    entityId,
-    metadata: { api_key_name: apiKeyName, ...metadata },
-  });
-  if (error && !isMissingRelation(error)) console.error('[PARTNER_API_AUDIT]', { code: error.code });
-}
 
 export async function PATCH(request: NextRequest, context: RouteContext) {
   const access = await withPartnerApiAuth(request, 'songs:write');
@@ -70,7 +41,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
   let slug: string | undefined;
   if (input.slug !== undefined) {
     try {
-      slug = await uniqueSlug(input.title || existing.title, id, input.slug);
+      slug = (await uniqueApiSlug(input.title || existing.title, input.slug, id)) ?? undefined;
     } catch (error) {
       console.error('[PARTNER_API_SONG_SLUG]', { message: (error as { message?: string })?.message });
       return partnerApiError('internal_error', 'Não foi possível gerar a slug da música.', 500);

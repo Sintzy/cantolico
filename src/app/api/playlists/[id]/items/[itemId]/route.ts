@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
-import { getClerkSession } from '@/lib/api-middleware';
 import { getPlaylistAccess } from '@/lib/data/playlists';
 import { isMissingFunction, isSafeId } from '@/lib/postgrest';
 import { MAX_NOTE_LENGTH } from '@/lib/request-validation';
 import { logUserAction } from '@/lib/logging-helpers';
-import { withPlaylistLogging } from '@/lib/api-route-wrapper';
+import type { ClerkSession } from '@/lib/api-middleware';
+import { withRoute } from '@/lib/api/route';
 interface Params {
   id: string;
   itemId: string;
@@ -14,17 +14,10 @@ interface Params {
 // PUT - Atualizar nota de um item da playlist
 async function PUTHandler(
   request: NextRequest,
-  { params }: { params: Promise<Params> }
+  { params }: { params: Promise<Params> },
+  session: ClerkSession,
 ) {
   try {
-    const session = await getClerkSession();
-
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { error: 'Unauthorized' },
-        { status: 401 }
-      );
-    }
 
     const { id: playlistId, itemId } = await params;
     const body = await request.json().catch(() => null);
@@ -90,14 +83,10 @@ async function removePlaylistItem(playlistId: string, itemId: string) {
 // DELETE - Remover item da playlist
 async function DELETEHandler(
   request: NextRequest,
-  { params }: { params: Promise<Params> }
+  { params }: { params: Promise<Params> },
+  session: ClerkSession,
 ) {
   try {
-    const session = await getClerkSession();
-
-    if (!session?.user?.id) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
 
     const { id: playlistId, itemId } = await params;
 
@@ -140,5 +129,5 @@ async function DELETEHandler(
   }
 }
 
-export const PUT = withPlaylistLogging(PUTHandler as any);
-export const DELETE = withPlaylistLogging(DELETEHandler as any);
+export const PUT = withRoute({ auth: 'user', deny: { unauthenticated: { status: 401, error: 'Unauthorized' } } }, PUTHandler);
+export const DELETE = withRoute({ auth: 'user', deny: { unauthenticated: { status: 401, error: 'Unauthorized' } } }, DELETEHandler);

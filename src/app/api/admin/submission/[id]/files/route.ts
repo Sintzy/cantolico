@@ -4,12 +4,14 @@ import { adminSupabase as supabase } from '@/lib/supabase-admin';
 import { logger } from '@/lib/logger';
 import { LogCategory } from '@/types/logging';
 import { getClientIP } from '@/lib/utils';
-import { getClerkSession } from '@/lib/api-middleware';
 import { isUuid } from '@/lib/postgrest';
 import {
   MAX_FILES_PER_REQUEST, MAX_TOTAL_UPLOAD_BYTES, sanitizeFileName, validateUpload,
 } from '@/lib/upload-validation';
 import { listSubmissionObjects, readSubmissionMetadata, writeSubmissionMetadata } from '@/lib/submission-files';
+import { denyAll, requireAdmin, requireReviewer } from '@/lib/admin-auth';
+
+const DENIAL = denyAll({ status: 401, error: 'Não autorizado' });
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -21,10 +23,8 @@ const kindOf = (name: string) =>
  * Buscar ficheiros de uma submissão (PDF e MP3 no storage)
  */
 export async function GET(req: NextRequest, { params }: RouteContext) {
-  const session = await getClerkSession();
-  if (!session || (session.user.role !== 'ADMIN' && session.user.role !== 'REVIEWER')) {
-    return NextResponse.json({ error: 'Não autorizado' }, { status: 401 });
-  }
+  const { error: denied } = await requireReviewer(DENIAL);
+  if (denied) return denied;
   const { id: submissionId } = await params;
   if (!isUuid(submissionId)) return NextResponse.json({ error: 'Submissão não encontrada' }, { status: 404 });
 
@@ -73,10 +73,8 @@ export async function GET(req: NextRequest, { params }: RouteContext) {
  * Upload new files to a submission. All files are validated before any is stored.
  */
 export async function POST(req: NextRequest, { params }: RouteContext) {
-  const session = await getClerkSession();
-  if (!session || session.user.role !== 'ADMIN') {
-    return NextResponse.json({ error: 'Não autorizado' }, { status: 401 });
-  }
+  const { error: denied } = await requireAdmin(DENIAL);
+  if (denied) return denied;
   const { id: submissionId } = await params;
   if (!isUuid(submissionId)) return NextResponse.json({ error: 'Submissão não encontrada' }, { status: 404 });
 

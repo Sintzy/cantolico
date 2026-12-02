@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
 import { LogCategory } from '@/types/logging';
-import { getClerkSession } from '@/lib/api-middleware';
 import { isUuid } from '@/lib/postgrest';
 import { MAX_DESCRIPTION_LENGTH } from '@/lib/song-payload';
 import { isPlainObjectName, sanitizeFileName } from '@/lib/upload-validation';
 import { listSubmissionObjects, readSubmissionMetadata, writeSubmissionMetadata } from '@/lib/submission-files';
+import { denyAll, requireReviewer } from '@/lib/admin-auth';
+
+const DENIAL = denyAll({ status: 401, error: 'Não autorizado' });
 
 export const runtime = 'nodejs';
 
@@ -19,10 +21,8 @@ export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const session = await getClerkSession();
-  if (!session || (session.user.role !== 'ADMIN' && session.user.role !== 'REVIEWER')) {
-    return NextResponse.json({ error: 'Não autorizado' }, { status: 401 });
-  }
+  const { error: denied } = await requireReviewer(DENIAL);
+  if (denied) return denied;
   const { id: submissionId } = await params;
   if (!isUuid(submissionId)) return NextResponse.json({ error: 'Submissão não encontrada' }, { status: 404 });
 

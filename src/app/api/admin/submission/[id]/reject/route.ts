@@ -1,21 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
 import { adminSupabase as supabase } from "@/lib/supabase-admin";
 import { logApiRequestError, logUnauthorizedAccess, logForbiddenAccess, toErrorContext, logUserAction } from '@/lib/logging-helpers';
-import { withAdminLogging } from '@/lib/api-route-wrapper';
 import { sendEmail, createRejectionEmailTemplate } from '@/lib/email';
 import { isUuid } from '@/lib/postgrest';
+import type { ClerkSession } from '@/lib/api-middleware';
+import { withRoute } from '@/lib/api/route';
+import { denyAll } from '@/lib/admin-auth';
 
-import { getClerkSession } from '@/lib/api-middleware';
+const STAFF_ONLY = denyAll({ status: 403, error: 'Acesso negado' });
+
 async function POSTHandler(
   req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id: string }> },
+  session: ClerkSession,
 ) {
   try {
-    const session = await getClerkSession();
     
-    if (!session || (session.user.role !== 'ADMIN' && session.user.role !== 'REVIEWER')) {
-      return NextResponse.json({ error: 'Acesso negado' }, { status: 403 });
-    }
 
     const { id } = await params;
     if (!isUuid(id)) {
@@ -139,4 +139,4 @@ async function POSTHandler(
   }
 }
 
-export const POST = withAdminLogging(POSTHandler as any);
+export const POST = withRoute({ auth: 'reviewer', deny: STAFF_ONLY }, POSTHandler);

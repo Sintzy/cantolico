@@ -3,6 +3,7 @@ import { adminSupabase } from '@/lib/supabase-admin';
 import { logApiRequestError, logPlaylistSongRemoved, toErrorContext } from '@/lib/logging-helpers';
 
 import { getClerkSession } from '@/lib/api-middleware';
+import { isOwnerOrAdmin } from '@/lib/auth/roles';
 export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string; inviteId: string }> }
@@ -26,7 +27,7 @@ export async function DELETE(
       return NextResponse.json({ error: 'Playlist not found' }, { status: 404 });
     }
 
-    if (playlist.userId !== session.user.id && session.user.role !== 'ADMIN') {
+    if (!isOwnerOrAdmin(playlist.userId, session.user)) {
       return NextResponse.json({ error: 'Access denied - only playlist owner can cancel invites' }, { status: 403 });
     }
 

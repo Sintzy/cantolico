@@ -1,10 +1,8 @@
 import { randomUUID } from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
-import { getClerkSession } from '@/lib/api-middleware';
 import { sendEmail, createMassInviteEmailTemplate } from '@/lib/email';
 import { logUserAction } from '@/lib/logging-helpers';
-import { withLogging } from '@/lib/api-route-wrapper';
 import {
   canManageMassMembers,
   emailsMatch,
@@ -17,18 +15,15 @@ import { isSafeId, isUniqueViolation } from '@/lib/postgrest';
 import { enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import { MAX_MEMBERS_PER_RESOURCE } from '@/lib/request-validation';
 import { findUsersByEmails } from '@/lib/user-lookup';
+import type { ClerkSession } from '@/lib/api-middleware';
+import { withRoute } from '@/lib/api/route';
 
 interface RouteParams {
   params: Promise<{ id: string }>;
 }
 
 // POST - Invite user to mass by email
-async function POSTHandler(request: NextRequest, { params }: RouteParams) {
-  const session = await getClerkSession();
-  if (!session?.user?.id) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
+async function POSTHandler(request: NextRequest, { params }: RouteParams, session: ClerkSession) {
   const { id: massId } = await params;
   let body: { email?: unknown };
   try {
@@ -166,4 +161,4 @@ async function POSTHandler(request: NextRequest, { params }: RouteParams) {
   return NextResponse.json({ success: true, member: invite });
 }
 
-export const POST = withLogging(POSTHandler as any, { tags: ['masses'] });
+export const POST = withRoute({ auth: 'user', deny: { unauthenticated: { status: 401, error: 'Unauthorized' } } }, POSTHandler);

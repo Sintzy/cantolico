@@ -1,15 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withAdminProtection } from '@/lib/enhanced-api-protection';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
 import { parseUserId } from '@/lib/auth/admins';
 import { fetchClerkUser, listClerkSessions } from '@/lib/auth/clerk-api';
 import { errorResponse } from '@/lib/auth/http';
+import { withRoute } from '@/lib/api/route';
 
-export const GET = withAdminProtection<any>(async (
-  _request: NextRequest,
-  _session,
-  { params }: { params: Promise<{ id: string }> }
-) => {
+export const GET = withRoute({
+  auth: 'admin',
+  audit: { action: 'admin_user_detail_view', description: 'Visualização detalhada de utilizador' },
+}, async (_request: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
   try {
     const id = parseUserId((await params).id);
 
@@ -104,8 +103,4 @@ export const GET = withAdminProtection<any>(async (
   } catch (error) {
     return errorResponse(error, 'CLERK_DATA', 'Erro ao carregar dados do utilizador');
   }
-}, {
-  requiredRole: 'ADMIN',
-  logAction: 'admin_user_detail_view',
-  actionDescription: 'Visualização detalhada de utilizador',
 });

@@ -2,10 +2,11 @@ import { cache } from 'react';
 
 import { adminSupabase } from '@/lib/supabase-admin';
 import { isPremiumState } from '@/lib/premium';
+import { isSafeId } from '@/lib/postgrest';
 import { isLikelySongId, normalizeSongIdentifier } from '@/lib/song-identifier';
 import { parseMomentsFromPostgreSQL, parseTagsFromPostgreSQL } from '@/lib/utils';
 
-/** Server-only reads for the public song page. */
+/** Server-only song reads. */
 
 const SONG_SELECT = `
   id, title, slug, moments, type, mainInstrument, capo, tags, author, createdAt, currentVersionId,
@@ -137,4 +138,39 @@ export async function getPublicSongFiles(song: PublicSong): Promise<PublicSongFi
       .map(async ({ fileKey, ...file }) => ({ ...file, signedUrl: await sign(fileKey) })),
   );
   return signed.filter((file): file is PublicSongFile => file.signedUrl !== null);
+}
+
+/**
+ * Looks a song up by id, then by slug, without building filter strings.
+ * `anySlug` also accepts slugs outside the id alphabet (old public links).
+ */
+export async function findSongByIdOrSlug<T = { id: string; currentVersionId: string | null }>(
+  identifier: unknown,
+  select = 'id, currentVersionId',
+  { anySlug = false } = {},
+): Promise<{ song: T | null; error: { message: string; code?: string } | null }> {
+  if (typeof identifier !== 'string') return { song: null, error: null };
+  const value = normalizeSongIdentifier(identifier);
+  if (!anySlug && !isSafeId(value)) return { song: null, error: null };
+
+  // Legacy ids are not all uuid/cuid shaped, so both columns are tried for safe values.
+  const columns: Array<'id' | 'slug'> = isLikelySongId(value)
+    ? ['id', 'slug']
+    : anySlug ? ['slug'] : ['slug', 'id'];
+  let firstError: { message: string; code?: string } | null = null;
+  for (const column of columns) {
+    const { data, error } = await adminSupabase.from('Song').select(select).eq(column, value).limit(1);
+    if (error) firstError ??= error;
+    else if (data?.[0]) return { song: data[0] as T, error: null };
+  }
+  return { song: null, error: firstError };
+}
+
+/** Whether a song other than `excludeId` already uses `slug`. Throws on database errors. */
+export async function isSongSlugTaken(slug: string, excludeId?: string): Promise<boolean> {
+  let query = adminSupabase.from('Song').select('id').eq('slug', slug);
+  if (excludeId) query = query.neq('id', excludeId);
+  const { data, error } = await query.limit(1);
+  if (error) throw error;
+  return Boolean(data?.length);
 }

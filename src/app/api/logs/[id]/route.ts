@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
 
-import { getClerkSession } from '@/lib/api-middleware';
 import { isSafeId } from '@/lib/postgrest';
+import { denyAll, requireAdmin, requireReviewer } from '@/lib/admin-auth';
+
+const DENIAL = denyAll({ status: 401, error: 'Não autorizado' });
 // ================================================
 // API PARA LOG ESPECÍFICO - GET
 // ================================================
@@ -13,12 +15,8 @@ export async function GET(
 ) {
   try {
     const { id } = await context.params;
-    const session = await getClerkSession();
-    
-    // Verificar autorização
-    if (!session || !['ADMIN', 'REVIEWER'].includes(session.user.role)) {
-      return NextResponse.json({ error: 'Não autorizado' }, { status: 401 });
-    }
+    const { error: denied, session } = await requireReviewer(DENIAL);
+    if (denied) return denied;
 
     const logId = id;
     if (!isSafeId(logId)) {
@@ -107,12 +105,8 @@ export async function PATCH(
 ) {
   try {
     const { id } = await context.params;
-    const session = await getClerkSession();
-    
-    // Apenas admins podem atualizar logs
-    if (!session || session.user.role !== 'ADMIN') {
-      return NextResponse.json({ error: 'Não autorizado' }, { status: 401 });
-    }
+    const { error: denied, session } = await requireAdmin(DENIAL);
+    if (denied) return denied;
 
     const logId = id;
     const updates = await req.json().catch(() => null);

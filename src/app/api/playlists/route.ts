@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
 import { getClerkSession } from '@/lib/api-middleware';
-import { withUserProtection, withPublicMonitoring, logPlaylistAction } from '@/lib/enhanced-api-protection';
+import { logCriticalAction } from '@/lib/api/request-log';
 import { randomUUID } from 'crypto';
 import { requireEmailVerification } from '@/lib/email';
 import { invitePlaylistMember } from '@/lib/data/playlists';
@@ -12,6 +12,7 @@ import { parseOptionalText, ValidationError } from '@/lib/song-payload';
 import { getVisibilityFlags, getVisibilityFromPlaylist } from '@/types/playlist';
 import { extractUserContext, logUserCreate, logUserRead } from '@/lib/logging-helpers';
 import { canCreatePlaylist, premiumRequiredResponse } from '@/lib/premium';
+import { withRoute } from '@/lib/api/route';
 
 // Public projection: owners are identified by name and picture, never by email.
 const PLAYLIST_LIST_SELECT = `
@@ -45,7 +46,7 @@ function toListEntry(playlist: any) {
   };
 }
 
-export const GET = withPublicMonitoring<any>(async (request: NextRequest) => {
+export const GET = withRoute({ auth: 'public' }, async (request: NextRequest) => {
   try {
     const session = await getClerkSession();
     const { searchParams } = new URL(request.url);
@@ -91,7 +92,10 @@ export const GET = withPublicMonitoring<any>(async (request: NextRequest) => {
   }
 });
 
-export const POST = withUserProtection<any>(async (request: NextRequest, session: any) => {
+export const POST = withRoute({
+  auth: 'user',
+  audit: { action: 'playlist_create', description: 'Criação de nova playlist' },
+}, async (request: NextRequest, _context: unknown, session) => {
   const limited = await enforceRateLimit(RATE_LIMITS.playlistCreate, `user:${session.user.id}`);
   if (limited) return limited as NextResponse;
 
@@ -178,21 +182,23 @@ export const POST = withUserProtection<any>(async (request: NextRequest, session
     if (!outcome.ok) failedInvites += 1;
   }
 
-  await logPlaylistAction('create', playlist.id.toString(), playlist.name, session, request, {
+  logCriticalAction('playlist_create', `Playlist criada: ${playlist.name}`, {
+    playlistId: playlist.id,
+    playlistName: playlist.name,
     isPublic: playlist.isPublic,
     hasDescription: !!playlist.description
-  });
+  }, session, request);
 
   return NextResponse.json(
     { ...playlist, user: playlist.User || null, _count: { items: 0 }, failedInvites },
     { status: 201 }
   );
-}, {
-  logAction: 'playlist_create',
-  actionDescription: 'Criação de nova playlist'
 });
 
-export const DELETE = withUserProtection<any>(async (request: NextRequest, session: any) => {
+export const DELETE = withRoute({
+  auth: 'user',
+  audit: { action: 'playlists_bulk_delete', description: 'Eliminação em massa de playlists' },
+}, async (request: NextRequest, _context: unknown, session) => {
   const { searchParams } = new URL(request.url);
   const deleteAll = searchParams.get('deleteAll') === 'true';
 
@@ -265,7 +271,4 @@ export const DELETE = withUserProtection<any>(async (request: NextRequest, sessi
     
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
-}, {
-  logAction: 'playlists_bulk_delete',
-  actionDescription: 'Eliminação em massa de playlists'
 });

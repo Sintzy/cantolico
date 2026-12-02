@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { logApiRequestError, toErrorContext, logUserAction } from '@/lib/logging-helpers';
-import { withAdminLogging } from '@/lib/api-route-wrapper';
 import { sendEmail, createWarningEmailTemplate, createBanEmailTemplate, createSuspensionEmailTemplate } from '@/lib/email';
-import { requireReviewer } from '@/lib/admin-auth';
 import { parseUserId } from '@/lib/auth/admins';
 import { errorResponse } from '@/lib/auth/http';
 import { moderateUser } from '@/lib/auth/moderation-service';
 import { ServiceError } from '@/lib/auth/service-error';
+import { withRoute } from '@/lib/api/route';
+import type { ClerkSession } from '@/lib/api-middleware';
 
 const ModerateUserSchema = z.object({
   // 'WARN' is what the review page sends.
@@ -57,14 +57,17 @@ function failure(request: NextRequest, error: unknown) {
   return errorResponse(error, 'MODERATION');
 }
 
+const ROLE_DENIAL = {
+  unauthenticated: { status: 401, error: 'Não autenticado' },
+  forbidden: { status: 403, error: 'Acesso negado' },
+} as const;
+
 async function POSTHandler(
   request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id: string }> },
+  session: ClerkSession,
 ) {
   try {
-    const { error: authError, session } = await requireReviewer();
-    if (authError) return authError;
-
     const targetId = parseUserId((await params).id);
     const parsed = ModerateUserSchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) {
@@ -73,7 +76,7 @@ async function POSTHandler(
     const { action, reason, moderatorNote, duration } = parsed.data;
 
     const { target, expiresAt, warnings } = await moderateUser({
-      actor: { id: session!.user.id, role: session!.user.actualRole },
+      actor: { id: session.user.id, role: session.user.actualRole },
       targetId,
       action,
       reason,
@@ -84,7 +87,7 @@ async function POSTHandler(
 
     if (target.email) {
       try {
-        await notify(action, target.email, target.name || 'Utilizador', reason, session!.user.name || 'Equipa de Moderação', expiresAt);
+        await notify(action, target.email, target.name || 'Utilizador', reason, session.user.name || 'Equipa de Moderação', expiresAt);
       } catch (emailError) {
         console.error('[MODERATION] Email failed:', emailError instanceof Error ? emailError.message : 'unknown error');
       }
@@ -103,16 +106,14 @@ async function POSTHandler(
 
 async function DELETEHandler(
   request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id: string }> },
+  session: ClerkSession,
 ) {
   try {
     // Reviewers may only lift warnings; the moderation service enforces it.
-    const { error: authError, session } = await requireReviewer();
-    if (authError) return authError;
-
     const targetId = parseUserId((await params).id);
     const { warnings } = await moderateUser({
-      actor: { id: session!.user.id, role: session!.user.actualRole },
+      actor: { id: session.user.id, role: session.user.actualRole },
       targetId,
       action: 'LIFT',
     });
@@ -128,5 +129,5 @@ async function DELETEHandler(
   }
 }
 
-export const POST = withAdminLogging(POSTHandler as any);
-export const DELETE = withAdminLogging(DELETEHandler as any);
+export const POST = withRoute({ auth: 'reviewer', deny: ROLE_DENIAL }, POSTHandler);
+export const DELETE = withRoute({ auth: 'reviewer', deny: ROLE_DENIAL }, DELETEHandler);

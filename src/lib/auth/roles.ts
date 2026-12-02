@@ -33,6 +33,11 @@ export function hasRole(role: unknown, minimum: UserRole): boolean {
   return parsed !== null && RANK[parsed] >= RANK[minimum];
 }
 
+/** Resource rule shared by playlists and masses: the owner, or an administrator. */
+export function isOwnerOrAdmin(ownerId: number, user: { id: number; role: string }): boolean {
+  return user.id === ownerId || hasRole(user.role, 'ADMIN');
+}
+
 /**
  * The role exposed on sessions. SUPER_ADMIN is presented as ADMIN so that every
  * `role === 'ADMIN'` check grants it the same access; the real role stays

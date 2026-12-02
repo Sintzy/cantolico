@@ -5,10 +5,10 @@ import { toLyricsText } from '@/lib/music';
 import { flowBlocks, layoutSong, loadSongFonts, pdfSafe, type Frame } from '@/lib/music/pdf';
 import { getClerkSession } from '@/lib/api-middleware';
 import { premiumRequiredResponse, userCanUseFeature } from '@/lib/premium';
-import { findMembershipByEmail } from '@/lib/mass-collaboration';
 import { MASS_MOMENT_LABELS, MASS_MOMENT_ORDER } from '@/lib/mass-export';
 import * as fs from 'fs';
 import * as path from 'path';
+import { canViewMass } from '@/lib/data/masses';
 
 const splitVerses = (text: string) => text.split(/\n{2,}/).map(v => v.trim()).filter(Boolean);
 const extractLyricLines = (text: string) => text.split('\n').map(l => l.trim()).filter(Boolean);
@@ -76,17 +76,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       return NextResponse.json({ error: 'Missa não encontrada' }, { status: 404 });
     }
 
-    const isOwner = session?.user?.id === massData.userId;
-    const isAdmin = session?.user?.role === 'ADMIN';
-    if (massData.visibility === 'PRIVATE' && !isOwner && !isAdmin) {
-      const { data: memberships, error: membershipError } = await supabase
-        .from('MassMember')
-        .select('userEmail, status')
-        .eq('massId', id);
-      const membership = membershipError ? null : findMembershipByEmail(memberships, session?.user?.email);
-      if (membership?.status !== 'ACCEPTED') {
-        return NextResponse.json({ error: 'Não tens permissão para exportar esta missa' }, { status: 403 });
-      }
+    if (!(await canViewMass(id, massData, session?.user))) {
+      return NextResponse.json({ error: 'Não tens permissão para exportar esta missa' }, { status: 403 });
     }
 
     const pdfDoc = await PDFDocument.create();
@@ -324,7 +315,6 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
           const version = Array.isArray(song.SongVersion) ? song.SongVersion[0] : song.SongVersion;
           const rawText = toLyricsText(version?.sourceText || version?.lyricsPlain || '', { keepBold: true });
           if (!rawText) continue;
-
 
           // Render one or more lyric slides for a block of lines
           const renderLyricSlides = (lines: string[], slideNumber?: number, totalSlides?: number) => {

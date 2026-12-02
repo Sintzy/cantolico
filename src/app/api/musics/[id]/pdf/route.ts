@@ -7,9 +7,19 @@ import { parseMomentsFromPostgreSQL } from '@/lib/utils';
 import { getLiturgicalMomentLabel } from '@/lib/constants';
 import { getClerkSession } from '@/lib/api-middleware';
 import { premiumRequiredResponse, userCanUseFeature } from '@/lib/premium';
-import { isLikelySongId, normalizeSongIdentifier } from '@/lib/song-identifier';
 import * as fs from 'fs';
 import * as path from 'path';
+import { findSongByIdOrSlug } from '@/lib/data/songs';
+
+interface PdfSong {
+  id: string;
+  title: string;
+  author: string | null;
+  tags: any;
+  moments: any;
+  mainInstrument: string | null;
+  currentVersionId: string | null;
+}
 
 export const dynamic = 'force-dynamic';
 
@@ -33,42 +43,6 @@ const getMomentDisplayName = (momentKey: string): string => {
     .map(word => word.charAt(0).toUpperCase() + word.slice(1))
     .join(' ');
 };
-
-async function findSongByIdOrSlug(id: string) {
-  const songIdOrSlug = normalizeSongIdentifier(id);
-  const looksLikeId = isLikelySongId(songIdOrSlug);
-  let idLookupError: any = null;
-
-  if (looksLikeId) {
-    const { data, error } = await supabase
-      .from('Song')
-      .select('id, title, author, tags, moments, mainInstrument, currentVersionId')
-      .eq('id', songIdOrSlug)
-      .limit(1);
-
-    if (error) {
-      idLookupError = error;
-    } else if (data?.[0]) {
-      return { song: data[0], error: null };
-    }
-  }
-
-  const { data, error } = await supabase
-    .from('Song')
-    .select('id, title, author, tags, moments, mainInstrument, currentVersionId')
-    .eq('slug', songIdOrSlug)
-    .limit(1);
-
-  if (error) {
-    return { song: null, error };
-  }
-
-  if (!data?.[0] && idLookupError) {
-    return { song: null, error: idLookupError };
-  }
-
-  return { song: data?.[0] ?? null, error: null };
-}
 
 export async function GET(
   request: NextRequest,
@@ -101,7 +75,7 @@ export async function GET(
 
     const showBranding = canRemoveBranding ? forceBranding : true;
 
-    const { song, error: songError } = await findSongByIdOrSlug(id);
+    const { song, error: songError } = await findSongByIdOrSlug<PdfSong>(id, 'id, title, author, tags, moments, mainInstrument, currentVersionId', { anySlug: true });
 
     if (songError) {
       console.error('Error loading song for PDF:', { message: songError.message });

@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
 import { getClerkSession } from '@/lib/api-middleware';
-import { withUserProtection, withPublicMonitoring } from '@/lib/enhanced-api-protection';
 import { randomUUID } from 'crypto';
 import { requireEmailVerification } from '@/lib/email';
 import { normalizeHiddenMoments } from '@/types/mass';
@@ -11,6 +10,7 @@ import { chunk, fetchAllRows, firstOf } from '@/lib/postgrest';
 import { parseVisibility } from '@/lib/request-validation';
 import { ValidationError } from '@/lib/song-payload';
 import { parseMassFields } from '@/lib/mass-payload';
+import { withRoute } from '@/lib/api/route';
 
 // Public projection: owners are identified by name and picture, never by email.
 const MASS_LIST_SELECT = `
@@ -22,7 +22,7 @@ const MASS_LIST_SELECT = `
 const MAX_PUBLIC_MASSES = 200;
 
 // GET - List masses
-export const GET = withPublicMonitoring<any>(async (request: NextRequest) => {
+export const GET = withRoute({ auth: 'public' }, async (request: NextRequest) => {
   try {
     const session = await getClerkSession();
     const { searchParams } = new URL(request.url);
@@ -97,7 +97,7 @@ export const GET = withPublicMonitoring<any>(async (request: NextRequest) => {
 });
 
 // POST - Create a new mass
-export const POST = withUserProtection<any>(async (request: NextRequest, session: any) => {
+export const POST = withRoute({ auth: 'user' }, async (request: NextRequest, _context: unknown, session) => {
   try {
     const body = await request.json().catch(() => null);
     if (!body || typeof body !== 'object') {

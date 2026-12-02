@@ -1,37 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
-import { withUserProtection } from '@/lib/enhanced-api-protection';
 import { firstOf, isSafeId, isUniqueViolation } from '@/lib/postgrest';
 import { MAX_NOTE_LENGTH, parseMassMoment, parseOrder, parseTranspose } from '@/lib/request-validation';
 import { parseOptionalText, ValidationError } from '@/lib/song-payload';
 import { unhideMassMoment } from '@/lib/mass-moments-store';
-import { canEditMass as canEditMassForMembership, findMembershipByEmail } from '@/lib/mass-collaboration';
+import { canEditMassById } from '@/lib/data/masses';
+import { withRoute } from '@/lib/api/route';
 
 interface RouteParams {
   params: Promise<{ id: string; itemId: string }>;
 }
 
-// Helper to check if user can edit mass
-async function canEditMass(massId: string, userId: number, userEmail: string | undefined, userRole: string): Promise<boolean> {
-  const { data: mass } = await supabase
-    .from('Mass')
-    .select('userId')
-    .eq('id', massId)
-    .single();
-
-  if (!mass) return false;
-
-  const { data: memberships, error } = await supabase
-    .from('MassMember')
-    .select('userEmail, role, status')
-    .eq('massId', massId);
-
-  if (error) return false;
-  return canEditMassForMembership(mass.userId, userId, userRole, findMembershipByEmail(memberships, userEmail));
-}
-
 // PUT - Update a mass item
-export const PUT = withUserProtection<any>(async (request: NextRequest, session: any, context: RouteParams) => {
+export const PUT = withRoute({ auth: 'user' }, async (request: NextRequest, context: RouteParams, session) => {
   try {
     const { id: massId, itemId } = await context.params;
     const body = await request.json().catch(() => null);
@@ -40,7 +21,7 @@ export const PUT = withUserProtection<any>(async (request: NextRequest, session:
     }
 
     // Check permissions
-    const canEdit = await canEditMass(massId, session.user.id, session.user.email, session.user.role);
+    const canEdit = await canEditMassById(massId, session.user);
     if (!canEdit) {
       return NextResponse.json(
         { error: 'Não tens permissão para editar esta missa' },
@@ -117,12 +98,12 @@ export const PUT = withUserProtection<any>(async (request: NextRequest, session:
 });
 
 // DELETE - Remove a song from the mass
-export const DELETE = withUserProtection<any>(async (request: NextRequest, session: any, context: RouteParams) => {
+export const DELETE = withRoute({ auth: 'user' }, async (request: NextRequest, context: RouteParams, session) => {
   try {
     const { id: massId, itemId } = await context.params;
 
     // Check permissions
-    const canEdit = await canEditMass(massId, session.user.id, session.user.email, session.user.role);
+    const canEdit = await canEditMassById(massId, session.user);
     if (!canEdit) {
       return NextResponse.json(
         { error: 'Não tens permissão para editar esta missa' },

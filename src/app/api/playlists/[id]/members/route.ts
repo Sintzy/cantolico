@@ -1,23 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase } from '@/lib/supabase-admin';
 import { logApiRequestError, logPlaylistSongRemoved, toErrorContext, logUserAction } from '@/lib/logging-helpers';
-import { withPlaylistLogging } from '@/lib/api-route-wrapper';
 import { emailsMatch, normalizeEmail } from '@/lib/mass-collaboration';
 import { findUsersByEmails } from '@/lib/user-lookup';
 import { isSafeId } from '@/lib/postgrest';
-import { getClerkSession } from '@/lib/api-middleware';
+import type { ClerkSession } from '@/lib/api-middleware';
+import { withRoute } from '@/lib/api/route';
+import { isOwnerOrAdmin } from '@/lib/auth/roles';
 // GET: List playlist members
 async function GETHandler(
   request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id: string }> },
+  session: ClerkSession,
 ) {
   try {
-    const session = await getClerkSession();
     const { id: playlistId } = await params;
-
-    if (!session?.user?.id) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
 
     // Check if user is playlist owner
     const { data: playlist, error: playlistError } = await adminSupabase
@@ -30,7 +27,7 @@ async function GETHandler(
       return NextResponse.json({ error: 'Playlist not found' }, { status: 404 });
     }
 
-    if (playlist.userId !== session.user.id && session.user.role !== 'ADMIN') {
+    if (!isOwnerOrAdmin(playlist.userId, session.user)) {
       return NextResponse.json({ error: 'Access denied' }, { status: 403 });
     }
 
@@ -120,17 +117,13 @@ async function GETHandler(
 // DELETE: Remove member or cancel invitation
 async function DELETEHandler(
   request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id: string }> },
+  session: ClerkSession,
 ) {
   try {
-    const session = await getClerkSession();
     const { id: playlistId } = await params;
     const url = new URL(request.url);
     const memberId = url.searchParams.get('memberId');
-
-    if (!session?.user?.id) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
 
     if (!isSafeId(memberId)) {
       return NextResponse.json({ error: 'Member ID is required' }, { status: 400 });
@@ -147,7 +140,7 @@ async function DELETEHandler(
       return NextResponse.json({ error: 'Playlist not found' }, { status: 404 });
     }
 
-    if (playlist.userId !== session.user.id && session.user.role !== 'ADMIN') {
+    if (!isOwnerOrAdmin(playlist.userId, session.user)) {
       return NextResponse.json({ error: 'Access denied' }, { status: 403 });
     }
 
@@ -199,5 +192,5 @@ async function DELETEHandler(
   }
 }
 
-export const GET = withPlaylistLogging(GETHandler as any);
-export const DELETE = withPlaylistLogging(DELETEHandler as any);
+export const GET = withRoute({ auth: 'user', deny: { unauthenticated: { status: 401, error: 'Unauthorized' } } }, GETHandler);
+export const DELETE = withRoute({ auth: 'user', deny: { unauthenticated: { status: 401, error: 'Unauthorized' } } }, DELETEHandler);

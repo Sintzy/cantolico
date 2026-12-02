@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { adminSupabase as supabase } from '@/lib/supabase-admin'
-import { withAuthApiProtection, getClerkSession} from '@/lib/api-middleware'
+import { withRoute } from '@/lib/api/route'
 import { errorResponse } from '@/lib/auth/http'
 import { escapeLikePattern } from '@/lib/mass-collaboration'
 
@@ -11,14 +11,17 @@ const PLAYLIST_SELECT = `
   PlaylistMember(id, userEmail, role, status)
 `
 
-export const GET = withAuthApiProtection(async () => {
+const AUTH_REQUIRED = {
+  unauthenticated: {
+    status: 401,
+    error: 'Authentication required',
+    message: 'Esta API requer autenticação. Faça login para continuar.',
+    code: 'AUTH_REQUIRED',
+  },
+} as const
+
+export const GET = withRoute({ auth: 'user', sameOrigin: true, deny: AUTH_REQUIRED }, async (_request, _context, session) => {
   try {
-    const session = await getClerkSession()
-
-    if (!session?.user?.id) {
-      return NextResponse.json({ error: 'Não autorizado' }, { status: 401 })
-    }
-
     const userId = session.user.id
     const email = session.user.email
 

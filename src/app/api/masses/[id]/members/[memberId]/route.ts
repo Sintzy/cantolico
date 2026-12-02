@@ -1,21 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
-import { getClerkSession } from '@/lib/api-middleware';
 import { logUserAction } from '@/lib/logging-helpers';
-import { withLogging } from '@/lib/api-route-wrapper';
 import { canManageMassMembers } from '@/lib/mass-collaboration';
+import type { ClerkSession } from '@/lib/api-middleware';
+import { withRoute } from '@/lib/api/route';
 
 interface RouteParams {
   params: Promise<{ id: string; memberId: string }>;
 }
 
 // DELETE - Remove member / cancel invite
-async function DELETEHandler(request: NextRequest, { params }: RouteParams) {
-  const session = await getClerkSession();
-  if (!session?.user?.id) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
+async function DELETEHandler(request: NextRequest, { params }: RouteParams, session: ClerkSession) {
   const { id: massId, memberId } = await params;
 
   const { data: mass } = await supabase
@@ -57,4 +52,4 @@ async function DELETEHandler(request: NextRequest, { params }: RouteParams) {
   return NextResponse.json({ success: true });
 }
 
-export const DELETE = withLogging(DELETEHandler as any, { tags: ['masses'] });
+export const DELETE = withRoute({ auth: 'user', deny: { unauthenticated: { status: 401, error: 'Unauthorized' } } }, DELETEHandler);

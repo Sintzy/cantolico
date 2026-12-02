@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
 import { logApiRequestError, logForbiddenAccess, toErrorContext, logPlaylistUpdated, logUserAction } from '@/lib/logging-helpers';
-import { withPlaylistLogging } from '@/lib/api-route-wrapper';
 
-import { getClerkSession } from '@/lib/api-middleware';
+import { getClerkSession, type ClerkSession } from '@/lib/api-middleware';
 import { getPlaylistAccess } from '@/lib/data/playlists';
 import { fetchAllRows, firstOf, isSafeId } from '@/lib/postgrest';
 import { parseVisibility } from '@/lib/request-validation';
 import { ValidationError } from '@/lib/song-payload';
+import { withRoute } from '@/lib/api/route';
+import { isOwnerOrAdmin } from '@/lib/auth/roles';
 async function GETHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -99,17 +100,10 @@ async function GETHandler(
 
 async function PUTHandler(
   request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id: string }> },
+  session: ClerkSession,
 ) {
   try {
-    const session = await getClerkSession();
-
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { error: 'Authentication required' },
-        { status: 401 }
-      );
-    }
 
     const { id: playlistId } = await params;
     if (!isSafeId(playlistId)) {
@@ -151,7 +145,7 @@ async function PUTHandler(
       );
     }
 
-  if (playlist.userId !== session.user.id && session.user.role !== 'ADMIN') {
+  if (!isOwnerOrAdmin(playlist.userId, session.user)) {
       await logForbiddenAccess({
         event_type: 'forbidden_access',
         resource: `/api/playlists/${playlistId}`,
@@ -256,17 +250,11 @@ async function PUTHandler(
 
 async function DELETEHandler(
   request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id: string }> },
+  session: ClerkSession,
 ) {
   try {
-    const session = await getClerkSession();
     
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { error: 'Authentication required' },
-        { status: 401 }
-      );
-    }
 
     const { id } = await params;
     const playlistId = id;
@@ -298,7 +286,7 @@ async function DELETEHandler(
       );
     }
 
-  if (playlist.userId !== session.user.id && session.user.role !== 'ADMIN') {
+  if (!isOwnerOrAdmin(playlist.userId, session.user)) {
       await logForbiddenAccess({
         event_type: 'forbidden_access',
         resource: `/api/playlists/${playlistId}`,
@@ -344,17 +332,10 @@ async function DELETEHandler(
 
 async function PATCHHandler(
   request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id: string }> },
+  session: ClerkSession,
 ) {
   try {
-    const session = await getClerkSession();
-
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { error: 'Unauthorized' },
-        { status: 401 }
-      );
-    }
 
     const { id } = await params;
     const playlistId = id;
@@ -481,7 +462,7 @@ async function PATCHHandler(
   }
 }
 
-export const GET = withPlaylistLogging(GETHandler as any);
-export const PUT = withPlaylistLogging(PUTHandler as any);
-export const DELETE = withPlaylistLogging(DELETEHandler as any);
-export const PATCH = withPlaylistLogging(PATCHHandler as any);
+export const GET = withRoute({ auth: 'public' }, GETHandler);
+export const PUT = withRoute({ auth: 'user', deny: { unauthenticated: { status: 401, error: 'Authentication required' } } }, PUTHandler);
+export const DELETE = withRoute({ auth: 'user', deny: { unauthenticated: { status: 401, error: 'Authentication required' } } }, DELETEHandler);
+export const PATCH = withRoute({ auth: 'user', deny: { unauthenticated: { status: 401, error: 'Unauthorized' } } }, PATCHHandler);

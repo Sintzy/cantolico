@@ -1,15 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getClerkSession } from '@/lib/api-middleware';
 import { logUserAction } from '@/lib/logging-helpers';
-import { withLogging } from '@/lib/api-route-wrapper';
 import { loadInvite, markInviteAccepted } from '@/lib/invite-store';
 import { enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
+import type { ClerkSession } from '@/lib/api-middleware';
+import { withRoute } from '@/lib/api/route';
 
-async function POSTHandler(request: NextRequest) {
-  const session = await getClerkSession();
-  if (!session) {
-    return NextResponse.json({ error: 'Não autenticado' }, { status: 401 });
-  }
+async function POSTHandler(request: NextRequest, _context: unknown, session: ClerkSession) {
   const limited = await enforceRateLimit(RATE_LIMITS.inviteLookup, `user:${session.user.id}`);
   if (limited) return limited as NextResponse;
 
@@ -33,4 +29,4 @@ async function POSTHandler(request: NextRequest) {
   return NextResponse.json({ success: true, massId: member.massId });
 }
 
-export const POST = withLogging(POSTHandler, { tags: ['masses'] });
+export const POST = withRoute({ auth: 'user', deny: { unauthenticated: { status: 401, error: 'Não autenticado' } } }, POSTHandler);

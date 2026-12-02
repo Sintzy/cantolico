@@ -4,9 +4,14 @@ import { logger } from '@/lib/logger';
 import { LogCategory } from '@/types/logging';
 import { getClientIP } from '@/lib/utils';
 
-import { getClerkSession } from '@/lib/api-middleware';
 import { isSafeId, isUuid } from '@/lib/postgrest';
 import { MAX_DESCRIPTION_LENGTH } from '@/lib/song-payload';
+import { requireReviewer } from '@/lib/admin-auth';
+const DENIAL = {
+  unauthenticated: { status: 401, error: 'Não autenticado' },
+  forbidden: { status: 403, error: 'Sem permissão' },
+} as const;
+
 /**
  * PATCH /api/admin/songs/[id]/files/[fileId]
  * Atualiza informações de um ficheiro (ex: descrição)
@@ -19,16 +24,8 @@ export async function PATCH(
   const startTime = Date.now();
 
   try {
-    const session = await getClerkSession();
-    if (!session?.user) {
-      return NextResponse.json({ error: 'Não autenticado' }, { status: 401 });
-    }
-
-    // Verificar permissões (admin ou reviewer)
-    const userRole = (session.user as any).role;
-    if (!['ADMIN', 'REVIEWER'].includes(userRole)) {
-      return NextResponse.json({ error: 'Sem permissão' }, { status: 403 });
-    }
+    const { error: denied, session } = await requireReviewer(DENIAL);
+    if (denied) return denied;
 
     const { id: songId, fileId } = await params;
     if (!isSafeId(songId) || !isUuid(fileId)) {
@@ -130,16 +127,8 @@ export async function DELETE(
   const startTime = Date.now();
 
   try {
-    const session = await getClerkSession();
-    if (!session?.user) {
-      return NextResponse.json({ error: 'Não autenticado' }, { status: 401 });
-    }
-
-    // Verificar permissões (admin ou reviewer)
-    const userRole = (session.user as any).role;
-    if (!['ADMIN', 'REVIEWER'].includes(userRole)) {
-      return NextResponse.json({ error: 'Sem permissão' }, { status: 403 });
-    }
+    const { error: denied, session } = await requireReviewer(DENIAL);
+    if (denied) return denied;
 
     const { id: songId, fileId } = await params;
     if (!isSafeId(songId) || !isUuid(fileId)) {

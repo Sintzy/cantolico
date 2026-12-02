@@ -1,15 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withAdminProtection } from '@/lib/enhanced-api-protection';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
 import { mirrorRole } from '@/lib/auth/admins';
 import { fetchClerkUser, isClerkUserId, mergeClerkMetadata, primaryVerifiedEmail } from '@/lib/auth/clerk-api';
 import { errorResponse } from '@/lib/auth/http';
 import { parseRole, type UserRole } from '@/lib/auth/roles';
 import { escapeLikePattern } from '@/lib/mass-collaboration';
+import { withRoute } from '@/lib/api/route';
 
 const fail = (error: string, status: number) => NextResponse.json({ error }, { status });
 
-export const POST = withAdminProtection<any>(async (request: NextRequest, session) => {
+export const POST = withRoute({
+  auth: 'admin',
+  audit: { action: 'admin_sync_clerk_user', description: 'Sincronizar utilizador do Clerk' },
+}, async (request: NextRequest, _context: unknown, session) => {
   try {
     const body = await request.json().catch(() => null);
     const clerkUserId = typeof body?.clerkUserId === 'string' ? body.clerkUserId.trim() : '';
@@ -82,8 +85,4 @@ export const POST = withAdminProtection<any>(async (request: NextRequest, sessio
   } catch (error) {
     return errorResponse(error, 'SYNC_FROM_CLERK', 'Erro ao sincronizar utilizador');
   }
-}, {
-  requiredRole: 'ADMIN',
-  logAction: 'admin_sync_clerk_user',
-  actionDescription: 'Sincronizar utilizador do Clerk',
 });

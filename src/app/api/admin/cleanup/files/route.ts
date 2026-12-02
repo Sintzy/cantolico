@@ -6,6 +6,7 @@ import { LogCategory, LogLevel } from '@/types/logging';
 import { getClientIP } from '@/lib/utils';
 
 import { getClerkSession } from '@/lib/api-middleware';
+import { hasRole } from '@/lib/auth/roles';
 /**
  * API para limpeza automática de ficheiros
  * 
@@ -41,7 +42,7 @@ export async function GET(request: NextRequest) {
         );
       }
       
-      if (session.user.role !== 'ADMIN') {
+      if (!hasRole(session.user.role, 'ADMIN')) {
         logger.warn('Unauthorized cleanup attempt - not admin', {
           category: LogCategory.SECURITY,
           level: LogLevel.WARN,
@@ -167,7 +168,7 @@ export async function POST(request: NextRequest) {
       );
     }
     
-    if (session.user.role !== 'ADMIN') {
+    if (!hasRole(session.user.role, 'ADMIN')) {
       logger.warn('Unauthorized orphan scan attempt - not admin', {
         category: LogCategory.SECURITY,
         level: LogLevel.WARN,

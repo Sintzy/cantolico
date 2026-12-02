@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
-import { withUserProtection } from '@/lib/enhanced-api-protection';
 import { randomUUID } from 'crypto';
 import { requireEmailVerification } from '@/lib/email';
 import { canCreateMass, premiumRequiredResponse, userCanUseFeature } from '@/lib/premium';
@@ -8,6 +7,7 @@ import { findMembershipByEmail } from '@/lib/mass-collaboration';
 import { fetchAllRows, isMissingFunction, isSafeId } from '@/lib/postgrest';
 import { parseMassFields } from '@/lib/mass-payload';
 import { ValidationError } from '@/lib/song-payload';
+import { withRoute } from '@/lib/api/route';
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -51,7 +51,7 @@ async function duplicateWithoutTransaction(
 }
 
 // POST - Duplicate a mass
-export const POST = withUserProtection<any>(async (request: NextRequest, session: any, context: RouteParams) => {
+export const POST = withRoute({ auth: 'user' }, async (request: NextRequest, context: RouteParams, session) => {
   try {
     const { id: massId } = await context.params;
     if (!isSafeId(massId)) {

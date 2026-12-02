@@ -1,17 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
-import { getClerkSession } from '@/lib/api-middleware';
 import { logger } from '@/lib/logger';
 import { LogCategory } from '@/types/logging';
 import { isSafeId } from '@/lib/postgrest';
-import { findSongByIdOrSlug } from '@/lib/song-lookup';
+import { denyAll, requireReviewer } from '@/lib/admin-auth';
+import { findSongByIdOrSlug } from '@/lib/data/songs';
 
 type RouteContext = { params: Promise<{ id: string }> };
 
-async function requireStaff() {
-  const session = await getClerkSession();
-  return session && (session.user.role === 'ADMIN' || session.user.role === 'REVIEWER') ? session : null;
-}
+const DENIAL = denyAll({ status: 401, error: 'Não autorizado' });
 
 function logFailure(message: string, songId: string, error: unknown) {
   logger.error(message, {
@@ -26,7 +23,8 @@ function logFailure(message: string, songId: string, error: unknown) {
  * Retorna todos os ficheiros de uma música
  */
 export async function GET(_req: NextRequest, { params }: RouteContext) {
-  if (!(await requireStaff())) return NextResponse.json({ error: 'Não autorizado' }, { status: 401 });
+  const { error: denied } = await requireReviewer(DENIAL);
+  if (denied) return denied;
   const { id: songIdOrSlug } = await params;
 
   try {
@@ -64,7 +62,8 @@ export async function GET(_req: NextRequest, { params }: RouteContext) {
  * Atualiza a flag isPrincipal de um ficheiro PDF (marca como partitura principal)
  */
 export async function PATCH(req: NextRequest, { params }: RouteContext) {
-  if (!(await requireStaff())) return NextResponse.json({ error: 'Não autorizado' }, { status: 401 });
+  const { error: denied } = await requireReviewer(DENIAL);
+  if (denied) return denied;
   const { id: songIdOrSlug } = await params;
   const body = await req.json().catch(() => null);
   const fileId = body?.fileId;

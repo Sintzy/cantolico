@@ -2,10 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase } from '@/lib/supabase-admin';
 import { parsePositiveInteger, partnerApiError, partnerApiHeaders, withPartnerApiAuth } from '@/lib/partner-api';
-import { createSongSchema, partnerSongSelect, titleToApiSlug, toPartnerSong, versionTextColumns } from '@/lib/partner-api-songs';
-import { firstFreeSlug } from '@/lib/slugs';
+import { createSongSchema, partnerSongSelect, toPartnerSong, versionTextColumns } from '@/lib/partner-api-songs';
 import { revalidateSongs } from '@/lib/revalidate-songs';
-import { isMissingRelation, isUniqueViolation } from '@/lib/postgrest';
+import { isUniqueViolation } from '@/lib/postgrest';
+import { auditApiMutation, getApiActorId, uniqueApiSlug } from '@/lib/data/partner-songs';
 
 function validationError(error: { issues: Array<{ path: PropertyKey[]; message: string; code: string }> }) {
   return partnerApiError(
@@ -14,49 +14,6 @@ function validationError(error: { issues: Array<{ path: PropertyKey[]; message: 
     422,
     error.issues.map(issue => ({ field: issue.path.join('.'), message: issue.message, code: issue.code })),
   );
-}
-
-async function getApiActorId() {
-  const configuredId = Number.parseInt(process.env.CANTOLICO_API_ACTOR_USER_ID || '', 10);
-  if (!Number.isInteger(configuredId) || configuredId < 1) return null;
-
-  const { data: actor, error } = await adminSupabase
-    .from('User')
-    .select('id, role')
-    .eq('id', configuredId)
-    .maybeSingle();
-
-  if (error || !actor || (actor.role !== 'ADMIN' && actor.role !== 'SUPER_ADMIN')) return null;
-  return actor.id;
-}
-
-async function uniqueSlug(title: string, requestedSlug?: string) {
-  const base = requestedSlug || titleToApiSlug(title);
-  if (!base) return null;
-
-  if (requestedSlug) {
-    const { data, error } = await adminSupabase.from('Song').select('id').eq('slug', base).maybeSingle();
-    if (error) throw error;
-    return data ? undefined : base;
-  }
-
-  return firstFreeSlug(base, async (candidate) => {
-    const { data, error } = await adminSupabase.from('Song').select('id').eq('slug', candidate).maybeSingle();
-    if (error) throw error;
-    return Boolean(data);
-  });
-}
-
-async function auditApiMutation(actorId: number, apiKeyName: string, action: string, entityId: string, metadata: Record<string, unknown>) {
-  const { error } = await adminSupabase.from('AuditLog').insert({
-    userId: actorId,
-    action,
-    entity: 'Song',
-    entityId,
-    metadata: { api_key_name: apiKeyName, ...metadata },
-  });
-
-  if (error && !isMissingRelation(error)) console.error('[PARTNER_API_AUDIT]', { code: error.code });
 }
 
 export async function GET(request: NextRequest) {
@@ -117,7 +74,7 @@ export async function POST(request: NextRequest) {
 
   let slug: string | null | undefined;
   try {
-    slug = await uniqueSlug(input.title, input.slug);
+    slug = await uniqueApiSlug(input.title, input.slug);
   } catch (error) {
     console.error('[PARTNER_API_SONG_SLUG]', error);
     return partnerApiError('internal_error', 'Não foi possível gerar a slug da música.', 500);

@@ -2,9 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
 import { logger } from '@/lib/logger';
 import { LogCategory } from '@/types/logging';
-import { getClerkSession } from '@/lib/api-middleware';
 import { isUuid } from '@/lib/postgrest';
 import { listSubmissionObjects } from '@/lib/submission-files';
+import { denyAll, requireAdmin } from '@/lib/admin-auth';
+
+const DENIAL = denyAll({ status: 401, error: 'Não autorizado' });
 
 /**
  * DELETE /api/admin/submission/[id]/files/[fileId]
@@ -15,10 +17,8 @@ export async function DELETE(
   req: NextRequest,
   { params }: { params: Promise<{ id: string; fileId: string }> }
 ) {
-  const session = await getClerkSession();
-  if (!session || session.user.role !== 'ADMIN') {
-    return NextResponse.json({ error: 'Não autorizado' }, { status: 401 });
-  }
+  const { error: denied, session } = await requireAdmin(DENIAL);
+  if (denied) return denied;
   const { id: submissionId, fileId } = await params;
   if (!isUuid(submissionId)) return NextResponse.json({ error: 'Submissão não encontrada' }, { status: 404 });
 

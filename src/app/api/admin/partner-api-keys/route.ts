@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { withAdminProtection } from '@/lib/enhanced-api-protection';
 import { adminSupabase } from '@/lib/supabase-admin';
 import { generatePartnerApiKey } from '@/lib/partner-api';
+import { withRoute } from '@/lib/api/route';
 
 const createKeySchema = z.object({
   name: z.string().trim().min(2, 'Indica um nome para o cliente.').max(80),
@@ -25,7 +25,10 @@ function toKeySummary(key: any) {
   };
 }
 
-export const GET = withAdminProtection<any>(async () => {
+export const GET = withRoute({
+  auth: 'admin',
+  audit: { action: 'partner_api_keys_view', description: 'Visualização das credenciais da API de parceiros' },
+}, async () => {
   const { data, error } = await adminSupabase
     .from('PartnerApiKey')
     .select('id,name,keyPrefix,scopes,rateLimit,isActive,expiresAt,lastUsedAt,createdAt,updatedAt')
@@ -37,12 +40,12 @@ export const GET = withAdminProtection<any>(async () => {
   }
 
   return NextResponse.json({ data: (data || []).map(toKeySummary) });
-}, {
-  logAction: 'partner_api_keys_view',
-  actionDescription: 'Visualização das credenciais da API de parceiros',
 });
 
-export const POST = withAdminProtection<any>(async (request: NextRequest, session) => {
+export const POST = withRoute({
+  auth: 'admin',
+  audit: { action: 'partner_api_key_create', description: 'Criação de uma credencial de leitura para a API de parceiros' },
+}, async (request: NextRequest, _context: unknown, session) => {
   let body: unknown;
   try {
     body = await request.json();
@@ -81,7 +84,4 @@ export const POST = withAdminProtection<any>(async (request: NextRequest, sessio
   // `key` is intentionally included only in this response. It is never stored
   // and therefore cannot be retrieved later.
   return NextResponse.json({ data: toKeySummary(data), key }, { status: 201 });
-}, {
-  logAction: 'partner_api_key_create',
-  actionDescription: 'Criação de uma credencial de leitura para a API de parceiros',
 });

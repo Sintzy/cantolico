@@ -9,7 +9,7 @@ import {
   LiturgicalMoment 
 } from '@/types/mass';
 import { extractChords, toLyricsText, transposeSource } from '@/lib/music';
-import { findMembershipByEmail } from '@/lib/mass-collaboration';
+import { canViewMass } from '@/lib/data/masses';
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -84,23 +84,8 @@ export const GET = async (request: NextRequest, context: RouteParams) => {
       );
     }
 
-    // Check access
-    const isOwner = session?.user?.id === mass.userId;
-    const isAdmin = session?.user?.role === 'ADMIN';
-
-    if (mass.visibility === 'PRIVATE' && !isOwner && !isAdmin) {
-      const { data: memberships, error: membershipError } = await supabase
-        .from('MassMember')
-        .select('userEmail, status')
-        .eq('massId', massId);
-
-      const membership = membershipError ? null : findMembershipByEmail(memberships, session?.user?.email);
-      if (membership?.status !== 'ACCEPTED') {
-        return NextResponse.json(
-          { error: 'Não tens permissão para exportar esta missa' },
-          { status: 403 }
-        );
-      }
+    if (!(await canViewMass(massId, mass, session?.user))) {
+      return NextResponse.json({ error: 'Não tens permissão para exportar esta missa' }, { status: 403 });
     }
 
     // Sort items by moment order, then by item order

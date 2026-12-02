@@ -6,18 +6,15 @@
  */
 
 import { logger } from './logger';
+import { currentCorrelation } from './correlation-context';
 import { getAuthenticatedUser } from '@/lib/clerk-auth';
 import { NextRequest } from 'next/server';
 import { ClerkSession } from '@/lib/api-middleware';
 import {
   LogCategory,
-  ApiRequestLogData,
-  ApiResponseLogData,
   ApiErrorLogData,
-  SongLogData,
   PlaylistLogData,
   EmailLogData,
-  PerformanceLogData,
   SecurityLogData,
   ErrorContext,
 } from '@/types/logging';
@@ -57,54 +54,6 @@ export function toErrorContext(error: any): ErrorContext {
  */
 
 /**
- * Log de início de request API
- */
-export function logApiRequestStart(data: ApiRequestLogData): void {
-  logger.info('API request started', {
-    category: LogCategory.API,
-    user: data.user,
-    http: {
-      method: data.method as any,
-      url: data.url,
-      path: data.path,
-      query_params: data.query_params,
-    },
-    network: data.network,
-    correlation: data.correlation,
-    domain: data.domain,
-    tags: ['api', 'request-start', data.method.toLowerCase()],
-    details: {
-      body_params: data.body_params,
-    },
-  });
-}
-
-/**
- * Log de fim de request API (sucesso)
- */
-export function logApiRequestEnd(data: ApiResponseLogData): void {
-  logger.info('API request finished', {
-    category: LogCategory.API,
-    user: data.user,
-    http: {
-      method: data.method as any,
-      url: data.url,
-      path: data.path,
-      status_code: data.status_code,
-      response_time_ms: data.response_time_ms,
-    },
-    network: data.network,
-    correlation: data.correlation,
-    domain: data.domain,
-    tags: ['api', 'request-end', data.method.toLowerCase(), `status-${data.status_code}`],
-    details: {
-      result_count: data.result_count,
-      ...data.details,
-    },
-  });
-}
-
-/**
  * Log de erro em request API
  */
 export function logApiRequestError(data: ApiErrorLogData): void {
@@ -123,29 +72,6 @@ export function logApiRequestError(data: ApiErrorLogData): void {
     domain: data.domain,
     error: data.error,
     tags: ['api', 'error', data.method.toLowerCase(), `status-${data.status_code}`],
-  });
-}
-
-/**
- * ==========================================
- * HELPERS PARA SONGS
- * ==========================================
- */
-
-/**
- * Log de visualização de música
- */
-export function logSongViewed(data: SongLogData): void {
-  logger.debug('Song viewed', {
-    category: LogCategory.SONG,
-    user: data.user,
-    correlation: data.correlation,
-    domain: {
-      song_id: data.song_id,
-      song_slug: data.song_slug,
-    },
-    tags: ['song', 'viewed'],
-    details: data.details,
   });
 }
 
@@ -172,23 +98,6 @@ export function logPlaylistUpdated(data: PlaylistLogData): void {
       operation: data.operation,
       ...data.details,
     },
-  });
-}
-
-/**
- * Log de adição de música a playlist
- */
-export function logPlaylistSongAdded(data: PlaylistLogData & { song_id: string | number }): void {
-  logger.info('Song added to playlist', {
-    category: LogCategory.PLAYLIST,
-    user: data.user,
-    correlation: data.correlation,
-    domain: {
-      playlist_id: data.playlist_id,
-      song_id: data.song_id,
-    },
-    tags: ['playlist', 'song-added'],
-    details: data.details,
   });
 }
 
@@ -326,53 +235,6 @@ export function logSongStarred(data: { song_id: string | number; user?: any; cor
 
 /**
  * ==========================================
- * HELPERS PARA PERFORMANCE
- * ==========================================
- */
-
-// Threshold de performance (configurável via env)
-const SLOW_REQUEST_THRESHOLD_MS = parseInt(process.env.SLOW_REQUEST_THRESHOLD_MS || '500', 10);
-const VERY_SLOW_REQUEST_THRESHOLD_MS = parseInt(process.env.VERY_SLOW_REQUEST_THRESHOLD_MS || '2000', 10);
-
-/**
- * Log de request lenta (> 500ms)
- */
-export function logSlowRequest(data: PerformanceLogData): void {
-  const isVerySlow = data.response_time_ms > VERY_SLOW_REQUEST_THRESHOLD_MS;
-  
-  logger.warn('Slow API request detected', {
-    category: LogCategory.PERFORMANCE,
-    user: data.user,
-    http: {
-      method: data.http?.method,
-      url: data.http?.url,
-      path: data.http?.path,
-      status_code: data.http?.status_code,
-      response_time_ms: data.response_time_ms,
-    },
-    network: data.network,
-    correlation: data.correlation,
-    performance: {
-      response_time_ms: data.response_time_ms,
-      is_slow: true,
-      is_very_slow: isVerySlow,
-      threshold_ms: SLOW_REQUEST_THRESHOLD_MS,
-      very_slow_threshold_ms: VERY_SLOW_REQUEST_THRESHOLD_MS,
-    },
-    domain: data.domain,
-    tags: [
-      'performance',
-      'slow-request',
-      isVerySlow ? 'very-slow' : 'moderately-slow',
-      data.http?.method?.toLowerCase() || 'unknown-method',
-      ...(data.tags || []),
-    ],
-    details: data.details,
-  });
-}
-
-/**
- * ==========================================
  * USER ACTION LOGGING
  * ==========================================
  */
@@ -399,6 +261,7 @@ export async function logUserAction(
   logger.info(`User action: ${action}`, {
     category: LogCategory.USER,
     user: userPayload,
+    correlation: currentCorrelation(),
     details: { action, ...details },
     tags: ['user-action', action.toLowerCase().replace(/[\s./]/g, '-')],
   });

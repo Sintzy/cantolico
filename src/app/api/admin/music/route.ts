@@ -1,18 +1,32 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
 import { logUserAction } from '@/lib/logging-helpers';
-import { withAdminLogging } from '@/lib/api-route-wrapper';
-import { getClerkSession } from '@/lib/api-middleware';
 import { escapeLike, isSafeId, parsePagination } from '@/lib/postgrest';
 import { countSongReferences, deleteSong } from '@/lib/song-deletion';
 import { revalidateSongs } from '@/lib/revalidate-songs';
+import { withRoute } from '@/lib/api/route';
+import { denyAll } from '@/lib/admin-auth';
+const NOT_AUTHORIZED = denyAll({ status: 401, error: 'Não autorizado' });
+
+/** Which of these users have a ban as their latest moderation record. Only decorates the list. */
+async function bannedUserIds(userIds: number[]): Promise<Set<number>> {
+  if (!userIds.length) return new Set();
+  const { data, error } = await supabase
+    .from('UserModeration')
+    .select('userId, status')
+    .in('userId', [...new Set(userIds)])
+    .order('moderatedAt', { ascending: false });
+  if (error) {
+    console.error('Error fetching author moderation:', { code: error.code });
+    return new Set();
+  }
+  const latest = new Map<number, string>();
+  for (const row of data ?? []) if (!latest.has(row.userId)) latest.set(row.userId, row.status);
+  return new Set([...latest].filter(([, status]) => status === 'BANNED').map(([id]) => id));
+}
+
 async function GETHandler(req: NextRequest) {
   try {
-    const session = await getClerkSession();
-    if (!session || (session.user.role !== 'ADMIN' && session.user.role !== 'REVIEWER')) {
-      return NextResponse.json({ error: 'Não autorizado' }, { status: 401 });
-    }
-
     const { searchParams } = new URL(req.url);
     const { page, limit, offset } = parsePagination(searchParams.get('page'), searchParams.get('limit'), { defaultLimit: 10 });
     const search = (searchParams.get('search') || '').slice(0, 100);
@@ -67,6 +81,11 @@ async function GETHandler(req: NextRequest) {
 
     const totalPages = Math.ceil((count || 0) / limit);
 
+    const banned = await bannedUserIds((songs || []).flatMap(song => {
+      const version = Array.isArray(song.currentVersion) ? song.currentVersion[0] : song.currentVersion;
+      return version?.createdById ?? [];
+    }));
+
     // Mapear dados para incluir informações do autor
     const formattedSongs = (songs || []).map(song => {
       const currentVersion = Array.isArray(song.currentVersion) ? song.currentVersion[0] : song.currentVersion;
@@ -79,7 +98,7 @@ async function GETHandler(req: NextRequest) {
       return {
         ...song,
         // Mapear o autor da versão atual como autor principal
-        author: author || {
+        author: author ? { ...author, banned: banned.has(author.id) } : {
           id: 'unknown',
           name: 'Utilizador desconhecido',
           email: '',
@@ -112,11 +131,6 @@ async function GETHandler(req: NextRequest) {
 
 async function DELETEHandler(req: NextRequest) {
   try {
-    const session = await getClerkSession();
-    if (!session || session.user.role !== 'ADMIN') {
-      return NextResponse.json({ error: 'Não autorizado' }, { status: 401 });
-    }
-
     const body = await req.json().catch(() => null);
     const songId = body?.songId;
     if (!isSafeId(songId)) {
@@ -148,5 +162,5 @@ async function DELETEHandler(req: NextRequest) {
   }
 }
 
-export const GET = withAdminLogging(GETHandler as any);
-export const DELETE = withAdminLogging(DELETEHandler as any);
+export const GET = withRoute({ auth: 'reviewer', deny: NOT_AUTHORIZED }, GETHandler);
+export const DELETE = withRoute({ auth: 'admin', deny: NOT_AUTHORIZED }, DELETEHandler);

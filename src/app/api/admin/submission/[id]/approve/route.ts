@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { withAdminLogging } from '@/lib/api-route-wrapper';
-import { getClerkSession } from '@/lib/api-middleware';
 import { approveSubmission } from '@/lib/submission-approval';
 import type { ApprovalOverrides } from '@/lib/song-publishing';
+import type { ClerkSession } from '@/lib/api-middleware';
+import { withRoute } from '@/lib/api/route';
+import { denyAll } from '@/lib/admin-auth';
 
 /** Accepts the reviewer's edits as JSON or form data. */
 async function readOverrides(req: NextRequest): Promise<ApprovalOverrides> {
@@ -26,15 +27,13 @@ async function readOverrides(req: NextRequest): Promise<ApprovalOverrides> {
   };
 }
 
+const STAFF_ONLY = denyAll({ status: 403, error: 'Acesso negado' });
+
 async function POSTHandler(
   req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id: string }> },
+  session: ClerkSession,
 ) {
-  const session = await getClerkSession();
-  if (!session || (session.user.role !== 'ADMIN' && session.user.role !== 'REVIEWER')) {
-    return NextResponse.json({ error: 'Acesso negado' }, { status: 403 });
-  }
-
   let overrides: ApprovalOverrides;
   try {
     overrides = await readOverrides(req);
@@ -52,4 +51,4 @@ async function POSTHandler(
   });
 }
 
-export const POST = withAdminLogging(POSTHandler as any);
+export const POST = withRoute({ auth: 'reviewer', deny: STAFF_ONLY }, POSTHandler);

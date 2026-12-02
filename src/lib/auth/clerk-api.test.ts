@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { isClerkSessionId, isClerkUserId, primaryVerifiedEmail } from './clerk-api';
-import { sanitizeFilterTerm } from '../query-params';
 
 test('ids that could change a Clerk API path are rejected', () => {
   assert.equal(isClerkUserId('user_2abcDEF'), true);
@@ -18,8 +17,4 @@ test('only the verified primary email counts', () => {
   ];
   assert.equal(primaryVerifiedEmail({ primary_email_address_id: 'b', email_addresses: addresses }), 'primary@x.pt');
   assert.equal(primaryVerifiedEmail({ primary_email_address_id: 'c', email_addresses: addresses }), null);
-});
-
-test('search terms cannot add PostgREST filters', () => {
-  assert.equal(/[,()"%]/.test(sanitizeFilterTerm('x,role.eq.ADMIN)%"')), false);
 });

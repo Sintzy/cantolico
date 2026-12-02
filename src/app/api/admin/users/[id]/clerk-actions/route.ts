@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withAdminProtection } from '@/lib/enhanced-api-protection';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
 import { deleteUserAccount } from '@/lib/auth/account-deletion-service';
 import { countOtherAdmins, loadManagedUser, parseUserId } from '@/lib/auth/admins';
@@ -15,16 +14,16 @@ import { sanitizeMetadataUpdate } from '@/lib/auth/metadata';
 import { moderateUser } from '@/lib/auth/moderation-service';
 import { changeUserRole } from '@/lib/auth/role-service';
 import { checkAccountDeletion, hasRole, type Actor } from '@/lib/auth/roles';
+import { withRoute } from '@/lib/api/route';
 
 const fail = (error: string, status: number) => NextResponse.json({ error }, { status });
 const done = (message: string, warning?: string) => NextResponse.json({ success: true, message, warning });
 
 // POST - Executar ações no Clerk
-export const POST = withAdminProtection<any>(async (
-  request: NextRequest,
-  session,
-  { params }: { params: Promise<{ id: string }> }
-) => {
+export const POST = withRoute({
+  auth: 'admin',
+  audit: { action: 'admin_user_action', description: 'Ação administrativa em utilizador' },
+}, async (request: NextRequest, { params }: { params: Promise<{ id: string }> }, session) => {
   try {
     const targetId = parseUserId((await params).id);
     const body = await request.json().catch(() => null);
@@ -114,8 +113,4 @@ export const POST = withAdminProtection<any>(async (
   } catch (error) {
     return errorResponse(error, 'CLERK_ACTION', 'Erro ao executar ação');
   }
-}, {
-  requiredRole: 'ADMIN',
-  logAction: 'admin_user_action',
-  actionDescription: 'Ação administrativa em utilizador',
 });

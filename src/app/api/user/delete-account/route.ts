@@ -1,23 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { logForbiddenAccess, logUserAction } from "@/lib/logging-helpers";
-import { withLogging } from "@/lib/api-route-wrapper";
-import { getClerkSession } from '@/lib/api-middleware';
 import { deleteUserAccount } from '@/lib/auth/account-deletion-service';
 import { countOtherAdmins, loadManagedUser, parseUserId } from '@/lib/auth/admins';
 import { errorResponse } from '@/lib/auth/http';
 import { isRestricted } from '@/lib/auth/moderation-state';
 import { checkAccountDeletion, hasRole } from '@/lib/auth/roles';
+import type { ClerkSession } from '@/lib/api-middleware';
+import { withRoute } from '@/lib/api/route';
 
-async function DELETEHandler(req: NextRequest) {
+async function DELETEHandler(req: NextRequest, _context: unknown, session: ClerkSession) {
   try {
-    const session = await getClerkSession();
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { error: "Não autorizado. É necessário fazer login." },
-        { status: 401 }
-      );
-    }
-
     if (isRestricted(session.user.moderation)) {
       return NextResponse.json(
         { error: "A tua conta está restringida. Contacta a administração para a eliminar." },
@@ -67,4 +59,4 @@ async function DELETEHandler(req: NextRequest) {
   }
 }
 
-export const DELETE = withLogging(DELETEHandler, { tags: ['user'] });
+export const DELETE = withRoute({ auth: 'user', deny: { unauthenticated: { status: 401, error: "Não autorizado. É necessário fazer login." } } }, DELETEHandler);

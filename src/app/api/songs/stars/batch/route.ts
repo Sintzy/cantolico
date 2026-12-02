@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
-import { withApiProtection, getClerkSession} from '@/lib/api-middleware';
+import { getClerkSession } from '@/lib/api-middleware';
+import { withRoute } from '@/lib/api/route';
 import { fetchAllRows, isSafeId } from '@/lib/postgrest';
 
 /**
@@ -11,7 +12,7 @@ import { fetchAllRows, isSafeId } from '@/lib/postgrest';
  * Body: { songIds: string[] }
  * Response: { stars: { [songId: string]: { starCount: number, isStarred: boolean } } }
  */
-export const POST = withApiProtection(async (request: NextRequest) => {
+export const POST = withRoute({ auth: 'public', sameOrigin: true }, async (request: NextRequest) => {
   try {
     const session = await getClerkSession();
     const userId = session?.user?.id;

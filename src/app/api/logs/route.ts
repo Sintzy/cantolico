@@ -1,20 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
 
-import { getClerkSession } from '@/lib/api-middleware';
 import { ilikeAnyFilter, parsePagination } from '@/lib/postgrest';
+import { denyAll, requireAdmin, requireReviewer } from '@/lib/admin-auth';
+
+const DENIAL = denyAll({ status: 401, error: 'Não autorizado' });
 // ================================================
 // API PRINCIPAL DE LOGS - GET (Listar logs)
 // ================================================
 
 export async function GET(req: NextRequest) {
   try {
-    const session = await getClerkSession();
-    
-    // Verificar se é admin ou reviewer
-    if (!session || !['ADMIN', 'REVIEWER'].includes(session.user.role)) {
-      return NextResponse.json({ error: 'Não autorizado' }, { status: 401 });
-    }
+    const { error: denied } = await requireReviewer(DENIAL);
+    if (denied) return denied;
 
     const { searchParams } = new URL(req.url);
     
@@ -28,7 +26,6 @@ export async function GET(req: NextRequest) {
     const endDate = searchParams.get('endDate') || '';
     const ip = searchParams.get('ip') || '';
     const correlationId = searchParams.get('correlationId') || '';
-
 
     // Construir query
     let query = supabase
@@ -103,12 +100,8 @@ export async function GET(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   try {
-    const session = await getClerkSession();
-    
-    // Apenas admins podem apagar logs
-    if (!session || session.user.role !== 'ADMIN') {
-      return NextResponse.json({ error: 'Não autorizado' }, { status: 401 });
-    }
+    const { error: denied, session } = await requireAdmin(DENIAL);
+    if (denied) return denied;
 
     const { searchParams } = new URL(req.url);
     const olderThan = searchParams.get('olderThan'); // Data ISO

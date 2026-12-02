@@ -2,25 +2,19 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
 import { randomUUID } from "crypto";
 import { extractUserContext, logUserCreate, logUserAction } from '@/lib/logging-helpers';
-import { withPlaylistLogging } from '@/lib/api-route-wrapper';
 
-import { getClerkSession } from '@/lib/api-middleware';
 import { getPlaylistAccess } from '@/lib/data/playlists';
 import { firstOf, isUniqueViolation } from '@/lib/postgrest';
-import { findSongByIdOrSlug } from '@/lib/song-lookup';
+import type { ClerkSession } from '@/lib/api-middleware';
+import { withRoute } from '@/lib/api/route';
+import { findSongByIdOrSlug } from '@/lib/data/songs';
 async function POSTHandler(
   request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id: string }> },
+  session: ClerkSession,
 ) {
   try {
-    const session = await getClerkSession();
     
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { error: 'Authentication required' },
-        { status: 401 }
-      );
-    }
 
     const { id: playlistId } = await params;
     const body = await request.json().catch(() => null);
@@ -162,17 +156,11 @@ async function POSTHandler(
 
 async function DELETEHandler(
   request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id: string }> },
+  session: ClerkSession,
 ) {
   try {
-    const session = await getClerkSession();
     
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { error: 'Authentication required' },
-        { status: 401 }
-      );
-    }
 
     const { id } = await params;
     const playlistId = id;
@@ -227,5 +215,5 @@ async function DELETEHandler(
   }
 }
 
-export const POST = withPlaylistLogging(POSTHandler as any);
-export const DELETE = withPlaylistLogging(DELETEHandler as any);
+export const POST = withRoute({ auth: 'user', deny: { unauthenticated: { status: 401, error: 'Authentication required' } } }, POSTHandler);
+export const DELETE = withRoute({ auth: 'user', deny: { unauthenticated: { status: 401, error: 'Authentication required' } } }, DELETEHandler);

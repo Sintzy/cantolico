@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withAdminProtection, logUserModerationAction } from '@/lib/enhanced-api-protection';
+import { logCriticalAction } from '@/lib/api/request-log';
+import type { ClerkSession } from '@/lib/api-middleware';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
 import { z } from 'zod';
 import { countOtherAdmins, loadManagedUser, parseUserId } from '@/lib/auth/admins';
@@ -8,7 +9,8 @@ import { errorResponse } from '@/lib/auth/http';
 import { moderateUser } from '@/lib/auth/moderation-service';
 import { changeUserRole } from '@/lib/auth/role-service';
 import { checkAccountDeletion, hasRole, type Actor } from '@/lib/auth/roles';
-import { boundedInt, sanitizeFilterTerm } from '@/lib/query-params';
+import { ilikeAnyFilter, parsePagination } from '@/lib/postgrest';
+import { withRoute } from '@/lib/api/route';
 
 const UpdateUserSchema = z.object({
   userId: z.coerce.string(),
@@ -20,6 +22,23 @@ const UpdateUserSchema = z.object({
 const DeleteUserSchema = z.object({
   userId: z.coerce.string(),
 });
+
+function logUserModerationAction(
+  action: 'ban' | 'unban' | 'promote' | 'demote',
+  targetUserId: string,
+  reason: string,
+  session: ClerkSession,
+  request: NextRequest,
+  details: Record<string, unknown> = {},
+) {
+  logCriticalAction(
+    `user_moderation_${action}`,
+    `Ação de moderação (${action}) aplicada ao utilizador ${targetUserId}: ${reason}`,
+    { targetUserId, action, reason, moderatorId: session.user.id, ...details },
+    session,
+    request,
+  );
+}
 
 const RESTRICTIVE = ['WARNING', 'SUSPENDED', 'BANNED'];
 const MAX_MODERATION_ROWS = 5000;
@@ -47,12 +66,14 @@ function effectiveStatus(row: { status: string; expiresAt?: string | null }): st
   return expired ? 'ACTIVE' : row.status;
 }
 
-export const GET = withAdminProtection<any>(async (request: NextRequest) => {
+export const GET = withRoute({
+  auth: 'admin',
+  audit: { action: 'admin_users_view', description: 'Visualização da lista de utilizadores (Admin)' },
+}, async (request: NextRequest) => {
   try {
     const { searchParams } = new URL(request.url);
-    const page = boundedInt(searchParams.get('page'), 1, 100_000);
-    const limit = boundedInt(searchParams.get('limit'), 10, 100);
-    const search = sanitizeFilterTerm(searchParams.get('search') || '');
+    const { page, limit, offset: from } = parsePagination(searchParams.get('page'), searchParams.get('limit'), { defaultLimit: 10 });
+    const search = (searchParams.get('search') || '').trim().slice(0, 100);
     const role = searchParams.get('role') || '';
     const status = searchParams.get('status') || '';
 
@@ -60,7 +81,7 @@ export const GET = withAdminProtection<any>(async (request: NextRequest) => {
       .from('User')
       .select('id, name, email, role, createdAt, image', { count: 'exact' });
 
-    if (search) query = query.or(`name.ilike.%${search}%,email.ilike.%${search}%`);
+    if (search) query = query.or(ilikeAnyFilter(['name', 'email'], search));
     if (role && role !== 'all') query = query.eq('role', role);
 
     if (status && status !== 'all') {
@@ -79,7 +100,6 @@ export const GET = withAdminProtection<any>(async (request: NextRequest) => {
       }
     }
 
-    const from = (page - 1) * limit;
     const { data: users, error, count } = await query
       .order('createdAt', { ascending: false })
       .range(from, from + limit - 1);
@@ -117,8 +137,6 @@ export const GET = withAdminProtection<any>(async (request: NextRequest) => {
         const moderator = record?.moderatedById ? moderatorMap.get(record.moderatedById) : null;
         return {
           ...user,
-          totalSongs: 0, // Fetch on detail page if needed
-          totalSubmissions: 0, // Fetch on detail page if needed
           moderation: record ? {
             id: record.id,
             status: effectiveStatus(record),
@@ -139,12 +157,12 @@ export const GET = withAdminProtection<any>(async (request: NextRequest) => {
   } catch (error) {
     return errorResponse(error, 'ADMIN_USERS_LIST', 'Erro ao carregar utilizadores');
   }
-}, {
-  logAction: 'admin_users_view',
-  actionDescription: 'Visualização da lista de utilizadores (Admin)'
 });
 
-export const PATCH = withAdminProtection<any>(async (request: NextRequest, session) => {
+export const PATCH = withRoute({
+  auth: 'admin',
+  audit: { action: 'admin_user_role_update', description: 'Atualização de role de utilizador' },
+}, async (request: NextRequest, _context: unknown, session) => {
   try {
     const parsed = UpdateUserSchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success || (parsed.data.role === undefined && parsed.data.banned === undefined)) {
@@ -160,7 +178,7 @@ export const PATCH = withAdminProtection<any>(async (request: NextRequest, sessi
         action: parsed.data.banned ? 'BAN' : 'LIFT',
         reason: parsed.data.reason || 'Banido pelo administrador',
       });
-      await logUserModerationAction(
+      logUserModerationAction(
         parsed.data.banned ? 'ban' : 'unban',
         String(targetId),
         parsed.data.reason || 'Alteração pelo administrador',
@@ -172,7 +190,7 @@ export const PATCH = withAdminProtection<any>(async (request: NextRequest, sessi
 
     const change = await changeUserRole(actor, targetId, parsed.data.role);
 
-    await logUserModerationAction(
+    logUserModerationAction(
       change.newRole === 'USER' ? 'demote' : 'promote',
       String(targetId),
       `Role alterada de ${change.oldRole} para ${change.newRole}`,
@@ -185,12 +203,12 @@ export const PATCH = withAdminProtection<any>(async (request: NextRequest, sessi
   } catch (error) {
     return errorResponse(error, 'ADMIN_USERS_UPDATE', 'Erro ao atualizar utilizador');
   }
-}, {
-  logAction: 'admin_user_role_update',
-  actionDescription: 'Atualização de role de utilizador'
 });
 
-export const DELETE = withAdminProtection<any>(async (request: NextRequest, session) => {
+export const DELETE = withRoute({
+  auth: 'admin',
+  audit: { action: 'admin_user_delete', description: 'Eliminação permanente de utilizador' },
+}, async (request: NextRequest, _context: unknown, session) => {
   try {
     const parsed = DeleteUserSchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return NextResponse.json({ error: 'userId é obrigatório' }, { status: 400 });
@@ -210,7 +228,7 @@ export const DELETE = withAdminProtection<any>(async (request: NextRequest, sess
 
     await deleteUserAccount(targetId);
 
-    await logUserModerationAction(
+    logUserModerationAction(
       'ban',
       String(targetId),
       'Utilizador eliminado permanentemente do sistema',
@@ -223,7 +241,4 @@ export const DELETE = withAdminProtection<any>(async (request: NextRequest, sess
   } catch (error) {
     return errorResponse(error, 'ADMIN_USERS_DELETE', 'Erro ao eliminar utilizador. Podes repetir a operação.');
   }
-}, {
-  logAction: 'admin_user_delete',
-  actionDescription: 'Eliminação permanente de utilizador'
 });

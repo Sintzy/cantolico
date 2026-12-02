@@ -1,6 +1,5 @@
 import { NextResponse, NextRequest } from "next/server";
 import { randomUUID } from "crypto";
-import { withUserProtection } from "@/lib/enhanced-api-protection";
 import { adminSupabase as supabase } from "@/lib/supabase-admin";
 import { logger } from "@/lib/logger";
 import { LogCategory } from "@/types/logging";
@@ -15,6 +14,7 @@ import {
   MAX_FILES_PER_REQUEST, MAX_TOTAL_UPLOAD_BYTES, sanitizeFileName, validateUpload,
   type DetectedFile, type UploadKind,
 } from "@/lib/upload-validation";
+import { withRoute } from '@/lib/api/route';
 
 interface PreparedFile {
   bytes: Uint8Array;
@@ -81,7 +81,7 @@ async function readFiles(formData: FormData): Promise<PreparedFile[]> {
   return prepared;
 }
 
-export const POST = withUserProtection<any>(async (req: NextRequest, session: any) => {
+export const POST = withRoute({ auth: 'user' }, async (req: NextRequest, _context: unknown, session) => {
   const limited = await enforceRateLimit(RATE_LIMITS.submission, `user:${session.user.id}`);
   if (limited) return limited as NextResponse;
 

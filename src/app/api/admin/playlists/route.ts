@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/admin-auth';
 import { adminSupabase } from '@/lib/supabase-admin';
-import { boundedInt } from '@/lib/query-params';
 import { escapeLikePattern } from '@/lib/mass-collaboration';
+import { parsePagination } from '@/lib/postgrest';
 
 export async function GET(request: NextRequest) {
   try {
@@ -10,11 +10,8 @@ export async function GET(request: NextRequest) {
     if (authError) return authError;
 
     const { searchParams } = new URL(request.url);
-    const page = boundedInt(searchParams.get('page'), 1, 100_000);
-    const limit = boundedInt(searchParams.get('limit'), 20, 100);
+    const { page, limit, offset } = parsePagination(searchParams.get('page'), searchParams.get('limit'));
     const search = escapeLikePattern(searchParams.get('search')?.trim().slice(0, 100) || '');
-
-    const offset = (page - 1) * limit;
 
     // Buscar playlists com dados do criador (usando adminSupabase para performance)
     let playlistsQuery = adminSupabase

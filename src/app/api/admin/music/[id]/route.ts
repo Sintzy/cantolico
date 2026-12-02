@@ -10,19 +10,17 @@ import {
   parseSongType, parseSourceText, parseTags, parseTitle,
 } from '@/lib/song-payload';
 import { logUserAction } from '@/lib/logging-helpers';
-import { withAdminLogging } from '@/lib/api-route-wrapper';
+import { withRoute } from '@/lib/api/route';
+import { denyAll } from '@/lib/admin-auth';
+import { isSongSlugTaken } from '@/lib/data/songs';
 
-import { getClerkSession } from '@/lib/api-middleware';
+const NOT_AUTHORIZED = denyAll({ status: 401, error: 'Não autorizado' });
+
 async function GETHandler(
   req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    const session = await getClerkSession();
-    if (!session || (session.user.role !== 'ADMIN' && session.user.role !== 'REVIEWER')) {
-      return NextResponse.json({ error: 'Não autorizado' }, { status: 401 });
-    }
-
     const { id: songId } = await params;
     if (!isSafeId(songId)) return NextResponse.json({ error: 'Música não encontrada' }, { status: 404 });
 
@@ -79,14 +77,9 @@ async function GETHandler(
 
 async function PUTHandler(
   req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    const session = await getClerkSession();
-    if (!session || (session.user.role !== 'ADMIN' && session.user.role !== 'REVIEWER')) {
-      return NextResponse.json({ error: 'Não autorizado' }, { status: 401 });
-    }
-
     const { id: songId } = await params;
     if (!isSafeId(songId)) return NextResponse.json({ error: 'Música não encontrada' }, { status: 404 });
     const body = await req.json().catch(() => null);
@@ -135,11 +128,7 @@ async function PUTHandler(
     const requested = typeof body.slug === 'string' && body.slug !== existingSong.slug ? body.slug : null;
     if (requested || body.regenerateSlug === true || !slug) {
       const base = slugify(requested ?? title) || 'cantico';
-      slug = await firstFreeSlug(base, async (candidate) => {
-        const { data, error } = await supabase.from('Song').select('id').eq('slug', candidate).neq('id', songId).limit(1);
-        if (error) throw error;
-        return Boolean(data?.length);
-      });
+      slug = await firstFreeSlug(base, (candidate) => isSongSlugTaken(candidate, songId));
       songUpdate.slug = slug;
     }
 
@@ -172,5 +161,5 @@ async function PUTHandler(
   }
 }
 
-export const GET = withAdminLogging(GETHandler as any);
-export const PUT = withAdminLogging(PUTHandler as any);
+export const GET = withRoute({ auth: 'reviewer', deny: NOT_AUTHORIZED }, GETHandler);
+export const PUT = withRoute({ auth: 'reviewer', deny: NOT_AUTHORIZED }, PUTHandler);

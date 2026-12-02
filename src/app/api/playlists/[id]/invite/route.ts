@@ -1,20 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getClerkSession } from '@/lib/api-middleware';
-import { withPlaylistLogging } from '@/lib/api-route-wrapper';
 import { getPlaylistAccess, invitePlaylistMember } from '@/lib/data/playlists';
 import { logUserAction } from '@/lib/logging-helpers';
 import { normalizeEmail } from '@/lib/mass-collaboration';
 import { enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
+import type { ClerkSession } from '@/lib/api-middleware';
+import { withRoute } from '@/lib/api/route';
 
 async function POSTHandler(
   request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id: string }> },
+  session: ClerkSession,
 ) {
   try {
-    const session = await getClerkSession();
-    if (!session) {
-      return NextResponse.json({ error: 'Não autenticado' }, { status: 401 });
-    }
     const { id: playlistId } = await params;
     const body = await request.json().catch(() => null);
     const email = normalizeEmail(body?.email);
@@ -46,4 +43,4 @@ async function POSTHandler(
   }
 }
 
-export const POST = withPlaylistLogging(POSTHandler as any);
+export const POST = withRoute({ auth: 'user', deny: { unauthenticated: { status: 401, error: 'Não autenticado' } } }, POSTHandler);

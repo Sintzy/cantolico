@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { adminSupabase } from "@/lib/supabase-admin";
-import { getClerkSession } from "@/lib/api-middleware";
 import { ilikeAnyFilter, parsePagination } from "@/lib/postgrest";
+import { denyAll, requireReviewer } from '@/lib/admin-auth';
+
+const DENIAL = denyAll({ status: 403, error: 'Acesso negado' });
 
 const SORTABLE = new Set(["createdAt", "title", "status", "type"]);
 const STATUSES = new Set(["PENDING", "APPROVED", "REJECTED"]);
@@ -11,11 +13,8 @@ const INSTRUMENTS = new Set(["ORGAO", "GUITARRA", "PIANO", "CORO", "OUTRO"]);
 // /api/admin/submissions?page=1&limit=20&q=&status=
 export async function GET(req: NextRequest) {
   try {
-    const session = await getClerkSession();
-    
-    if (!session || (session.user.role !== 'ADMIN' && session.user.role !== 'REVIEWER')) {
-      return NextResponse.json({ error: 'Acesso negado' }, { status: 403 });
-    }
+    const { error: denied } = await requireReviewer(DENIAL);
+    if (denied) return denied;
 
     const { searchParams } = new URL(req.url);
     const q = (searchParams.get("q") || "").trim().slice(0, 100);

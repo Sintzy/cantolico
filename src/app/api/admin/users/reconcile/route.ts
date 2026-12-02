@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withAdminProtection } from '@/lib/enhanced-api-protection';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
 import { fetchClerkUser, mergeClerkMetadata, setClerkBan } from '@/lib/auth/clerk-api';
 import { errorResponse } from '@/lib/auth/http';
 import { hasModerationMetadata, moderationMetadataPatch, readModerationState } from '@/lib/auth/moderation-state';
 import { parseRole } from '@/lib/auth/roles';
+import { withRoute } from '@/lib/api/route';
 
 const PAGE = 50;
 
@@ -15,7 +15,10 @@ const PAGE = 50;
  * - Reports role differences between Clerk and the database mirror; roles are never changed.
  * Processes one page of users per call: POST { "after": <last id>, "apply": false }.
  */
-export const POST = withAdminProtection<any>(async (request: NextRequest) => {
+export const POST = withRoute({
+  auth: 'admin',
+  audit: { action: 'admin_reconcile_clerk', description: 'Reconciliação de roles e moderação com o Clerk' },
+}, async (request: NextRequest) => {
   try {
     const body = await request.json().catch(() => ({}));
     const apply = body?.apply === true;
@@ -83,8 +86,4 @@ export const POST = withAdminProtection<any>(async (request: NextRequest) => {
   } catch (error) {
     return errorResponse(error, 'RECONCILE');
   }
-}, {
-  requiredRole: 'ADMIN',
-  logAction: 'admin_reconcile_clerk',
-  actionDescription: 'Reconciliação de roles e moderação com o Clerk',
 });

@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
 import { logUserAction } from '@/lib/logging-helpers';
-import { withPlaylistLogging } from '@/lib/api-route-wrapper';
-import { getClerkSession } from '@/lib/api-middleware';
 import { getPlaylistAccess } from '@/lib/data/playlists';
 import { chunk, fetchAllRows, isMissingFunction } from '@/lib/postgrest';
 import { parseReorderItems } from '@/lib/request-validation';
 import { ValidationError } from '@/lib/song-payload';
+import type { ClerkSession } from '@/lib/api-middleware';
+import { withRoute } from '@/lib/api/route';
 interface Params {
   id: string;
 }
@@ -14,17 +14,10 @@ interface Params {
 // PUT - Reordenar músicas na playlist
 async function PUTHandler(
   request: NextRequest,
-  { params }: { params: Promise<Params> }
+  { params }: { params: Promise<Params> },
+  session: ClerkSession,
 ) {
   try {
-    const session = await getClerkSession();
-
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { error: 'Unauthorized' },
-        { status: 401 }
-      );
-    }
 
     const { id: playlistId } = await params;
     const body = await request.json().catch(() => null);
@@ -81,4 +74,4 @@ async function PUTHandler(
   }
 }
 
-export const PUT = withPlaylistLogging(PUTHandler as any);
+export const PUT = withRoute({ auth: 'user', deny: { unauthenticated: { status: 401, error: 'Unauthorized' } } }, PUTHandler);

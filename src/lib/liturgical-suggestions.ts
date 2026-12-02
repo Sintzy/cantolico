@@ -3,6 +3,13 @@ import { parseMomentsFromPostgreSQL, parseTagsFromPostgreSQL } from '@/lib/utils
 export const SNL_CALENDAR_URL = 'https://www.liturgia.pt/agenda/agenda.ics';
 export const PARTNER_CATALOG_URL = process.env.CANTOLICO_SUGGESTIONS_API_URL || 'https://cantolico.pt/api/v1/songs';
 
+/** A real calendar date written as YYYY-MM-DD. */
+export function isIsoDate(value: string | null): value is string {
+  return Boolean(value && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T12:00:00Z`)));
+}
+
+export const todayInLisbon = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Lisbon' });
+
 export type LiturgicalColor = 'VERDE' | 'ROXO' | 'BRANCO' | 'VERMELHO' | 'ROSA' | null;
 
 export interface CalendarCelebration {

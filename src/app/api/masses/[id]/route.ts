@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
-import { withUserProtection, withPublicMonitoring } from '@/lib/enhanced-api-protection';
 import { getHideableMassMoments, normalizeHiddenMoments } from '@/types/mass';
 import { canEditMass, findMembershipByEmail } from '@/lib/mass-collaboration';
 import { firstOf, isSafeId } from '@/lib/postgrest';
@@ -9,12 +8,13 @@ import { ValidationError } from '@/lib/song-payload';
 import { parseMassFields } from '@/lib/mass-payload';
 
 import { getClerkSession } from '@/lib/api-middleware';
+import { withRoute } from '@/lib/api/route';
 interface RouteParams {
   params: Promise<{ id: string }>;
 }
 
 // GET - Get a single mass by ID
-export const GET = withPublicMonitoring<any>(async (request: NextRequest, context: RouteParams) => {
+export const GET = withRoute({ auth: 'public' }, async (request: NextRequest, context: RouteParams) => {
   try {
     const { id } = await context.params;
     if (!isSafeId(id)) {
@@ -150,7 +150,7 @@ export const GET = withPublicMonitoring<any>(async (request: NextRequest, contex
 });
 
 // PUT - Update a mass
-export const PUT = withUserProtection<any>(async (request: NextRequest, session: any, context: RouteParams) => {
+export const PUT = withRoute({ auth: 'user' }, async (request: NextRequest, context: RouteParams, session) => {
   try {
     const { id } = await context.params;
     if (!isSafeId(id)) {
@@ -268,7 +268,7 @@ export const PUT = withUserProtection<any>(async (request: NextRequest, session:
 });
 
 // DELETE - Delete a mass
-export const DELETE = withUserProtection<any>(async (request: NextRequest, session: any, context: RouteParams) => {
+export const DELETE = withRoute({ auth: 'user' }, async (request: NextRequest, context: RouteParams, session) => {
   try {
     const { id } = await context.params;
 

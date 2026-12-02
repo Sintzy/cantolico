@@ -1,18 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { adminSupabase as supabase } from "@/lib/supabase-admin";
 import { isUuid } from "@/lib/postgrest";
+import { denyAll, requireReviewer } from '@/lib/admin-auth';
 
-import { getClerkSession } from '@/lib/api-middleware';
+const DENIAL = denyAll({ status: 403, error: 'Acesso negado' });
+
 export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await getClerkSession();
-    
-    if (!session || (session.user.role !== 'ADMIN' && session.user.role !== 'REVIEWER')) {
-      return NextResponse.json({ error: 'Acesso negado' }, { status: 403 });
-    }
+    const { error: denied } = await requireReviewer(DENIAL);
+    if (denied) return denied;
 
     const { id } = await params;
     if (!isUuid(id)) {

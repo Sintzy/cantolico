@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase } from '@/lib/supabase-admin';
-import { withAuthApiProtection, withApiProtection, getClerkSession } from '@/lib/api-middleware';
+import { withRoute } from '@/lib/api/route';
+import { getClerkSession } from '@/lib/api-middleware';
 import { logSongStarred, logUserAction } from '@/lib/logging-helpers';
-import { findSongByIdOrSlug as lookupSong } from '@/lib/song-lookup';
+import { findSongByIdOrSlug } from '@/lib/data/songs';
 import { isUniqueViolation } from '@/lib/postgrest';
 
 type SongLookup = {
@@ -11,26 +12,27 @@ type SongLookup = {
   slug?: string | null;
 };
 
-const findSongByIdOrSlug = (identifier: string, select: string) => lookupSong<SongLookup>(identifier, select);
+const findSong = (identifier: string, select: string) => findSongByIdOrSlug<SongLookup>(identifier, select);
 
-export const POST = withAuthApiProtection(async (
+const AUTH_REQUIRED = {
+  unauthenticated: {
+    status: 401,
+    error: 'Authentication required',
+    message: 'Esta API requer autenticação. Faça login para continuar.',
+    code: 'AUTH_REQUIRED',
+  },
+} as const;
+
+export const POST = withRoute({ auth: 'user', sameOrigin: true, deny: AUTH_REQUIRED }, async (
   request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id: string }> },
+  session,
 ) => {
   try {
-    const session = await getClerkSession();
-
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { error: 'Authentication required' },
-        { status: 401 }
-      );
-    }
-
     const { id } = await params;
     const userId = session.user.id;
 
-    const { song, error: songError } = await findSongByIdOrSlug(id, 'id, title, slug');
+    const { song, error: songError } = await findSong(id, 'id, title, slug');
 
     if (songError) {
       throw songError;
@@ -111,24 +113,16 @@ export const POST = withAuthApiProtection(async (
   }
 });
 
-export const DELETE = withAuthApiProtection(async (
+export const DELETE = withRoute({ auth: 'user', sameOrigin: true, deny: AUTH_REQUIRED }, async (
   request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id: string }> },
+  session,
 ) => {
   try {
-    const session = await getClerkSession();
-
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { error: 'Authentication required' },
-        { status: 401 }
-      );
-    }
-
     const { id } = await params;
     const userId = session.user.id;
 
-    const { song, error: songError } = await findSongByIdOrSlug(id, 'id, title, slug');
+    const { song, error: songError } = await findSong(id, 'id, title, slug');
 
     if (songError) {
       throw songError;
@@ -177,7 +171,7 @@ export const DELETE = withAuthApiProtection(async (
   }
 });
 
-export const GET = withApiProtection(async (
+export const GET = withRoute({ auth: 'public', sameOrigin: true }, async (
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) => {
@@ -185,7 +179,7 @@ export const GET = withApiProtection(async (
     const session = await getClerkSession();
     const { id } = await params;
 
-    const { song, error: songError } = await findSongByIdOrSlug(id, 'id');
+    const { song, error: songError } = await findSong(id, 'id');
 
     if (songError) {
       throw songError;
