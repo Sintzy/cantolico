@@ -419,7 +419,7 @@
       "targets": [
         {
           "datasource": { "type": "loki", "uid": "${DS_LOKI}" },
-          "expr": "sum by (user_email) (count_over_time({app=\"cantolico\",level=\"security\"} | json [$__range]))",
+          "expr": "sum by (user_email) (count_over_time({app=\"cantolico\",level=\"security\"} | json | json user_email=\"user.user_email\" [$__range]))",
           "legendFormat": "{{user_email}}",
           "refId": "A",
           "queryType": "instant"

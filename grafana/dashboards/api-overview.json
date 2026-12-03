@@ -372,7 +372,7 @@
       "targets": [
         {
           "datasource": { "type": "loki", "uid": "${DS_LOKI}" },
-          "expr": "count(count_over_time({app=\"cantolico\"} | json | user_email != \"\" [$__range]) by (user_email))",
+          "expr": "count(count_over_time({app=\"cantolico\"} | json | json user_email=\"user.user_email\" | user_email != \"\" [$__range]) by (user_email))",
           "legendFormat": "Active Users",
           "refId": "A",
           "queryType": "instant"
@@ -405,7 +405,7 @@
       "targets": [
         {
           "datasource": { "type": "loki", "uid": "${DS_LOKI}" },
-          "expr": "{app=\"cantolico\",category=\"api\"} | json | line_format \"{{.user_email}} {{.http_method}} {{.http_path}} \\u2192 {{.http_status_code}} ({{.http_response_time_ms}}ms)\"",
+          "expr": "{app=\"cantolico\",category=\"api\"} | json | json user_email=\"user.user_email\" | line_format \"{{.user_email}} {{.http_method}} {{.http_path}} \\u2192 {{.http_status_code}} ({{.http_response_time_ms}}ms)\"",
           "refId": "A"
         }
       ]

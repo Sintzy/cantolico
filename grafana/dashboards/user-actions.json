@@ -65,7 +65,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "count(count by (user_email) (rate({app=\"cantolico\"} |= \"user-action\" | json [24h])))",
+          "expr": "count(count by (user_email) (rate({app=\"cantolico\"} |= \"user-action\" | json | json user_email=\"user.user_email\" [24h])))",
           "legendFormat": "Utilizadores únicos"
         }
       ],
@@ -116,7 +116,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "{app=\"cantolico\"} |= \"user-action\" | json | line_format \"[{{.details_action}}] user={{.user_email}} {{.message}}\"",
+          "expr": "{app=\"cantolico\"} |= \"user-action\" | json | json user_email=\"user.user_email\" | line_format \"[{{.details_action}}] user={{.user_email}} {{.message}}\"",
           "legendFormat": ""
         }
       ],
@@ -131,7 +131,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "topk(10, sum by (user_email) (count_over_time({app=\"cantolico\", user_email!=\"\"} |= \"user-action\" [1h])))",
+          "expr": "topk(10, sum by (user_email) (count_over_time({app=\"cantolico\"} |= \"user-action\" | json user_email=\"user.user_email\" | user_email!=\"\" [1h])))",
           "legendFormat": "{{user_email}}"
         }
       ],
@@ -146,7 +146,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "{app=\"cantolico\"} |= \"user-action\" |= \"admin\" | json | line_format \"[{{.details_action}}] admin={{.user_email}}\"",
+          "expr": "{app=\"cantolico\"} |= \"user-action\" |= \"admin\" | json | json user_email=\"user.user_email\" | line_format \"[{{.details_action}}] admin={{.user_email}}\"",
           "legendFormat": ""
         }
       ],

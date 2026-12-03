@@ -100,7 +100,7 @@ function formatLogEventForLoki(event: LogEvent): Record<string, any> {
  * Extrair labels do Loki a partir do evento
  * Labels são usados para indexação e filtros rápidos no Loki
  */
-function extractLokiLabels(event: LogEvent): Record<string, string> {
+export function extractLokiLabels(event: LogEvent): Record<string, string> {
   const labels: Record<string, string> = {
     ...DEFAULT_LABELS,
     level: event.level,
@@ -113,11 +113,8 @@ function extractLokiLabels(event: LogEvent): Record<string, string> {
     labels.user_id = String(userId);
   }
 
-  // Adicionar user_email como label se existir (suporta user_email ou email)
-  const userEmail = event.user?.user_email || event.user?.email;
-  if (userEmail) {
-    labels.user_email = userEmail;
-  }
+  // O email fica só dentro da linha do log (user.user_email), nunca como label:
+  // as labels são indexadas e cada valor cria um stream.
 
   // Adicionar user_role como label se existir (suporta user_role ou role)
   const userRole = event.user?.user_role || event.user?.role;
