@@ -6,14 +6,18 @@ import { ChevronLeft, ChevronRight, Headphones, ListMusic, Minus, Pause, Play, P
 
 import { detectKey, formatKeyLabel, transposeSource } from "@/lib/music";
 import { spotifyEmbed, youtubeId } from "@/lib/media-links";
+import { MAX_BPM, MIN_BPM } from "@/lib/tempo";
 import { SongSheet } from "./SongSheet";
 import { SPEEDS, useAutoScroll } from "./useAutoScroll";
 import { useFitToScreen } from "./useFitToScreen";
+import { METERS, useMetronome } from "./useMetronome";
 import { useStageSettings } from "./useStageSettings";
 
 export interface PerformanceSong {
   /** Unique within the list. */
   id: string;
+  /** The song itself, which keeps its tempo from one list to another. */
+  songId?: string;
   title: string;
   source: string;
   /** The moment of the Mass, for example. */
@@ -78,7 +82,7 @@ function Recording({ song }: { song: PerformanceSong }) {
  */
 export function PerformanceMode({ kind, title, songs, onClose, onSaveTranspose }: PerformanceModeProps) {
   const [index, setIndex] = useState(0);
-  const [panel, setPanel] = useState<"list" | "tools" | "listen" | null>(null);
+  const [panel, setPanel] = useState<"list" | "tools" | "tempo" | "listen" | null>(null);
   const [shifts, setShifts] = useState<Record<string, number>>({});
   const [capos, setCapos] = useState<Record<string, number>>({});
   const [showChords, setShowChords] = useState(true);
@@ -92,6 +96,8 @@ export function PerformanceMode({ kind, title, songs, onClose, onSaveTranspose }
   const scroll = useAutoScroll(scroller, song.id);
   const stage = useStageSettings();
   const { canKeepAwake, setKeepAwake } = stage;
+  // A celebration starts silent: the beat is only seen until sound is asked for.
+  const metronome = useMetronome(song.songId ?? song.id, { sound: kind === "rehearse" });
 
   // The screen must not go dark in the middle of a song.
   useEffect(() => { if (canKeepAwake) setKeepAwake(true); }, [canKeepAwake, setKeepAwake]);
@@ -155,13 +161,22 @@ export function PerformanceMode({ kind, title, songs, onClose, onSaveTranspose }
               <p className="truncate text-xs font-medium uppercase tracking-widest text-stone-500">
                 <span className="text-rose-700" aria-hidden="true">✝</span> {song.section || heading} · {index + 1} de {songs.length}
               </p>
-              <Dialog.Title className="truncate font-display text-xl text-stone-900 sm:text-2xl">{song.title}</Dialog.Title>
+              <Dialog.Title className="line-clamp-2 font-display text-lg leading-tight text-stone-900 sm:line-clamp-1 sm:text-2xl">{song.title}</Dialog.Title>
               <p className="sr-only">{heading}: {title}</p>
             </div>
             <span className="shrink-0 text-right text-xs text-stone-500">
               <span className="block text-sm font-semibold text-stone-900">{sounding}</span>
               {capo > 0 && <span className="block">capo {capo}ª</span>}
             </span>
+            <button
+              type="button"
+              aria-label={`Metrónomo, ${metronome.bpm} batidas por minuto${metronome.running ? ", a tocar" : ""}`}
+              aria-expanded={panel === "tempo"}
+              onClick={() => open("tempo")}
+              className={`${round} flex-col !gap-0 text-xs font-semibold leading-tight tabular-nums aria-expanded:border-rose-700 ${metronome.running && metronome.beat === 0 ? "!border-rose-700 !bg-rose-700 !text-white" : metronome.running && metronome.beat > 0 && "!bg-rose-50"}`}
+            >
+              <span aria-hidden="true" className="text-base leading-none">♩</span>{metronome.bpm}
+            </button>
             {kind === "rehearse" && <button type="button" className={`${round} aria-expanded:border-rose-700 aria-expanded:bg-rose-50`} aria-label="Ouvir a gravação" aria-expanded={panel === "listen"} onClick={() => open("listen")}><Headphones className="h-5 w-5" aria-hidden="true" /></button>}
           </header>
 
@@ -172,7 +187,7 @@ export function PerformanceMode({ kind, title, songs, onClose, onSaveTranspose }
               ref={scroller}
               tabIndex={0}
               aria-label="Letra e acordes. Toca para começar ou parar a deslocação."
-              onClick={() => { if (panel === "list" || panel === "tools") setPanel(null); else scroll.setPlaying(value => !value); }}
+              onClick={() => { if (panel && panel !== "listen") setPanel(null); else scroll.setPlaying(value => !value); }}
               onTouchStart={event => { scroll.held.current = true; touch.current = event.touches.length === 1 ? { x: event.touches[0].clientX, y: event.touches[0].clientY } : null; }}
               onTouchEnd={onTouchEnd}
               onTouchCancel={() => { scroll.held.current = false; touch.current = null; }}
@@ -210,6 +225,32 @@ export function PerformanceMode({ kind, title, songs, onClose, onSaveTranspose }
                   ))}
                 </ol>
               </nav>
+            )}
+
+            {panel === "tempo" && (
+              <div role="group" aria-label="Metrónomo" className="absolute inset-x-0 bottom-0 max-h-full space-y-3 overflow-y-auto border-t border-stone-200 bg-white p-4 shadow-xl sm:left-auto sm:w-96 sm:rounded-tl-2xl sm:border-l">
+                <div aria-hidden="true" className="flex h-8 items-center justify-center gap-3">
+                  {Array.from({ length: metronome.meter }, (_, position) => (
+                    <span key={position} className={`rounded-full ${position === 0 ? "h-5 w-5" : "h-4 w-4"} ${metronome.beat === position ? "bg-rose-700" : "bg-stone-200"}`} />
+                  ))}
+                </div>
+                <Stepper name="Tempo" value={`${metronome.bpm} bpm`} min={metronome.bpm <= MIN_BPM} max={metronome.bpm >= MAX_BPM} onStep={direction => metronome.setBpm(metronome.bpm + direction * 2)} />
+                <input type="range" aria-label="Tempo em batidas por minuto" min={MIN_BPM} max={MAX_BPM} value={metronome.bpm} onChange={event => metronome.setBpm(Number(event.target.value))} className="my-2 h-2 w-full rounded-full !bg-stone-200 accent-rose-700" />
+                <div role="group" aria-label="Tempos por compasso" className="flex items-center justify-between gap-3">
+                  <span className={label}>Compasso</span>
+                  <span className="flex gap-1.5">
+                    {METERS.map(value => <button key={value} type="button" className={`${toggle} !px-0 w-12`} aria-pressed={metronome.meter === value} onClick={() => metronome.setMeter(value)}>{value}</button>)}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button type="button" className={toggle} onPointerDown={metronome.tapTempo} onKeyDown={event => { if ((event.key === "Enter" || event.key === " ") && !event.repeat) metronome.tapTempo(); }}>Bater o tempo</button>
+                  <button type="button" className={toggle} aria-pressed={metronome.sound} onClick={() => metronome.setSound(!metronome.sound)}>{metronome.sound ? "Com som" : "Sem som"}</button>
+                </div>
+                <button type="button" onClick={metronome.toggle} className="flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-stone-900 text-base font-medium text-white active:bg-rose-800">
+                  {metronome.running ? <Pause className="h-5 w-5" aria-hidden="true" /> : <Play className="h-5 w-5" aria-hidden="true" />}
+                  {metronome.running ? "Parar" : "Começar"}
+                </button>
+              </div>
             )}
 
             {panel === "tools" && (
