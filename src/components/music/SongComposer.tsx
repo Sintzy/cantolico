@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Eye, PencilLine } from "lucide-react";
 
 import {
-  detectKey, explainLine, extractChords, formatKeyLabel, parseSong, proposeLegacyFixes, savedLyrics, suggestChords, transposeSource,
+  detectKey, explainLine, extractChords, formatKeyLabel, parseSong, proposeLegacyFixes, suggestChords, transposeSource,
 } from "@/lib/music";
 import { ChordPlacer } from "./ChordPlacer";
 import { EditorToolbar, ToolButton } from "./EditorToolbar";
@@ -14,8 +14,6 @@ import { PreviewPane } from "./PreviewPane";
 import { applyExternalEdit, lineIndexAt, offsetOfLine, replaceRange } from "./textarea-edits";
 
 interface SongComposerProps {
-  /** The published lyrics when editing; unchanged text is shown as it is stored. */
-  stored?: string;
   value: string;
   onChange: (value: string) => void;
   id?: string;
@@ -25,7 +23,7 @@ interface SongComposerProps {
  * The song editor used everywhere songs are written: lyrics with [bracketed]
  * chords on the left, the published result on the right.
  */
-export function SongComposer({ value, stored, onChange, id = "song-source" }: SongComposerProps) {
+export function SongComposer({ value, onChange, id = "song-source" }: SongComposerProps) {
   const field = useRef<HTMLTextAreaElement>(null);
   const [cursor, setCursor] = useState(0);
   const [view, setView] = useState<"write" | "preview">("write");
@@ -33,10 +31,8 @@ export function SongComposer({ value, stored, onChange, id = "song-source" }: So
   const [placing, setPlacing] = useState(false);
 
   const chords = useMemo(() => suggestChords(value), [value]);
-  // Warnings, fixes and the preview describe what saving will publish.
-  const saved = useMemo(() => savedLyrics(value, stored), [value, stored]);
-  const warnings = useMemo(() => parseSong(saved).warnings, [saved]);
-  const fixes = useMemo(() => proposeLegacyFixes(saved), [saved]);
+  const warnings = useMemo(() => parseSong(value).warnings, [value]);
+  const fixes = useMemo(() => proposeLegacyFixes(value), [value]);
   const [reviewing, setReviewing] = useState(false);
   const key = useMemo(() => detectKey(value), [value]);
   const chordCount = useMemo(() => extractChords(value).length, [value]);
@@ -170,12 +166,12 @@ export function SongComposer({ value, stored, onChange, id = "song-source" }: So
           />
         </div>
         <div className={`${view === "preview" ? "block" : "hidden"} min-w-0 xl:block`}>
-          {placing ? <ChordPlacer source={value} onChange={place} /> : <PreviewPane source={saved} />}
+          {placing ? <ChordPlacer source={value} onChange={place} /> : <PreviewPane source={value} />}
         </div>
       </div>
 
       <div id={`${id}-status`} className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-stone-200 bg-stone-50 px-4 py-2.5 text-xs text-stone-600">
-        {!placing && <span><strong className="font-semibold text-stone-900">Linha {line + 1}:</strong> {explainLine(saved, line)}</span>}
+        {!placing && <span><strong className="font-semibold text-stone-900">Linha {line + 1}:</strong> {explainLine(value, line)}</span>}
         <span className="ml-auto tabular-nums">Tom: {formatKeyLabel(key)} · {chordCount} acordes diferentes</span>
       </div>
 
@@ -199,7 +195,7 @@ export function SongComposer({ value, stored, onChange, id = "song-source" }: So
       <LegacyFixDialog
         key={reviewing ? "open" : "closed"}
         open={reviewing && fixes.length > 0}
-        source={saved}
+        source={value}
         fixes={fixes}
         onClose={() => setReviewing(false)}
         onApply={next => { replaceAll(next); setReviewing(false); }}

@@ -51,7 +51,6 @@ export type WarningCode =
   | 'unclosed-bracket'
   | 'unknown-chord'
   | 'unbracketed-chords'
-  | 'spaced-chords-above-lyric'
   | 'grouped-chords-without-lyric'
   | 'grouped-chords-after-instrumental-label'
   | 'mixed-chord-spacing';
@@ -417,11 +416,10 @@ export function parseSong(source: string): SongDocument {
         const opens = ['**', '__', '~~'].filter(marker => (trimmed.split(marker).length - 1) % 2 === 1).join('');
         pending = { items, number, opens };
       } else {
-        if (spacing === 'mixed') warn('mixed-chord-spacing', number, 'Linha mistura acordes juntos e separados; mostrada como passagem.');
+        // Sitting on a lyric, a row is shown above it as written: nothing to review.
         const next = rows[index + 1]?.text.trim();
-        if (next && !next.includes('[') && !SECTION.test(stripMarkers(next))) {
-          warn('spaced-chords-above-lyric', number, 'Acordes separados logo acima da letra: tratados como passagem independente. Junta-os se pertencerem à linha de baixo.');
-        }
+        const onLyric = next && !next.includes('[') && !SECTION.test(stripMarkers(next));
+        if (spacing === 'mixed' && !onLyric) warn('mixed-chord-spacing', number, 'Linha mistura acordes juntos e separados; mostrada como passagem.');
         drafts.push({ kind: 'passage', items });
       }
       lastLabel = '';
@@ -555,7 +553,7 @@ export function isInstrumentalSection(lines: SongLine[], index: number): boolean
 
 const PURE_CHORD_ROW = /^\s*(?:\[[^[\]]*\]\s*)+$/;
 
-export type LegacyFixKind = 'attach-row' | 'separate-passage' | 'remove-marker';
+export type LegacyFixKind = 'separate-passage' | 'remove-marker';
 
 /** One proposed change to an old layout, for a person to accept or skip. */
 export interface LegacyFix {
@@ -566,16 +564,10 @@ export interface LegacyFix {
   /** The new line; null removes it. */
   after: string | null;
   reason: string;
-  /**
-   * For a row that opens a stanza: the same chords kept as an introduction,
-   * set apart from the lyric. Only the person knows which of the two it is.
-   */
-  asIntroduction?: string;
 }
 
 const REASONS: Record<LegacyFixKind, string> = {
-  'attach-row': 'Acordes da linha de baixo: passam a aparecer por cima dela.',
-  'separate-passage': 'Acordes sem letra por baixo (introdução ou passagem): ficam separados e continuam a aparecer sozinhos.',
+  'separate-passage': 'Introdução ou passagem: os acordes ficam separados por espaços, numa linha só deles.',
   'remove-marker': 'Marcador antigo #mic#, que já não faz nada.',
 };
 
@@ -587,13 +579,14 @@ function chordBrackets(row: string): string[] | null {
 }
 
 /**
- * Proposes, for human review, fixes for old layouts. Introductions are kept:
- *  - a spaced row directly above a lyric line is joined, so it belongs to that line
- *    (never after an instrumental label such as "Intro:");
- *  - a grouped row with no lyric below, or right after an instrumental label, is
- *    spaced out so it stays an independent passage;
+ * Proposes, for human review, fixes for old layouts:
+ *  - a grouped row with no lyric below, or right after an instrumental label
+ *    such as "Intro:", is spaced out so it stays an independent passage;
+ *  - so is a row of mixed spacing with no lyric below;
  *  - the obsolete #mic# marker is removed.
- * Rows with anything but chords are left alone. Nothing applies these automatically.
+ * A spaced row above a lyric is a valid layout and is never joined to it (owner's
+ * rule). Rows with anything but chords are left alone. Nothing applies these
+ * automatically.
  */
 export function proposeLegacyFixes(source: string): LegacyFix[] {
   const rows = source.replace(/\r\n?/g, '\n').split('\n');
@@ -602,26 +595,15 @@ export function proposeLegacyFixes(source: string): LegacyFix[] {
     if (!fixes.has(line) && after !== rows[line - 1]) fixes.set(line, { line, kind, before: rows[line - 1], after, reason: REASONS[kind] });
   };
 
-  const warnings = parseSong(source).warnings;
-  // A row that sits on a lyric is that line's chords, even if its spacing is mixed.
-  const onLyric = new Set(warnings.filter(warning => warning.code === 'spaced-chords-above-lyric').map(warning => warning.line));
-  for (const { code, line } of warnings) {
+  for (const { code, line } of parseSong(source).warnings) {
     const row = rows[line - 1];
     if (code === 'legacy-marker') {
       propose(line, 'remove-marker', /^\s*#mic#\s*$/i.test(row) ? null : row.replace(LEGACY_MARKER, ''));
       continue;
     }
+    if (code !== 'grouped-chords-without-lyric' && code !== 'grouped-chords-after-instrumental-label' && code !== 'mixed-chord-spacing') continue;
     const brackets = chordBrackets(row);
-    if (!brackets) continue;
-    if (code === 'spaced-chords-above-lyric') {
-      const above = stripMarkers((rows[line - 2] ?? '').trim()).trim();
-      if (INSTRUMENTAL_LABEL.test(above)) continue;
-      propose(line, 'attach-row', brackets.join(''));
-      const fix = fixes.get(line);
-      if (fix && !(rows[line - 2] ?? '').trim()) fix.asIntroduction = `${brackets.join(' ')}\n`;
-    } else if (code === 'grouped-chords-without-lyric' || code === 'grouped-chords-after-instrumental-label' || (code === 'mixed-chord-spacing' && !onLyric.has(line))) {
-      propose(line, 'separate-passage', brackets.join(' '));
-    }
+    if (brackets) propose(line, 'separate-passage', brackets.join(' '));
   }
   return [...fixes.values()].sort((a, b) => a.line - b.line);
 }
@@ -635,19 +617,4 @@ export function applyLegacyFixes(source: string, fixes: LegacyFix[]): string {
     if (!fix || fix.before !== row) return [row];
     return fix.after === null ? [] : [fix.after];
   }).join('\n');
-}
-
-/** The "join rows above lyrics" subset, kept for the read-only legacy report. */
-export function proposeGroupedRows(source: string): { source: string; lines: number[] } {
-  const fixes = proposeLegacyFixes(source).filter(fix => fix.kind === 'attach-row');
-  return fixes.length ? { source: applyLegacyFixes(source, fixes), lines: fixes.map(fix => fix.line) } : { source, lines: [] };
-}
-
-/**
- * The lyrics the editor saves (owner's rule): a spaced chord row sitting on a
- * lyric line is joined, so it belongs to that line. A blank line or an "Intro:"
- * label keeps it a passage. Lyrics left as `stored` are not touched.
- */
-export function savedLyrics(source: string, stored?: string): string {
-  return source === stored ? source : proposeGroupedRows(source).source;
 }

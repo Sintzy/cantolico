@@ -12,7 +12,6 @@ export default function robots(): MetadataRoute.Robots {
           '/api/', 
           '/auth/',
           '/banned/',
-          '/logs/',
           '/*.pdf$',
           '/melhor-alternativa/'
         ],
@@ -36,7 +35,6 @@ export default function robots(): MetadataRoute.Robots {
           '/api/',
           '/auth/',
           '/banned/',
-          '/logs/',
           '/melhor-alternativa/',
           '/*.pdf$',
         ],

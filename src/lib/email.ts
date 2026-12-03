@@ -1,6 +1,5 @@
 import { Resend } from 'resend';
 import { logOperation } from '@/lib/logging-helpers';
-import { logger } from '@/lib/logger';
 import { LogCategory } from '@/types/logging';
 import { escapeHtml, maskEmail, sanitizeSubject } from './html-escape';
 import { normalizeEmail } from './mass-collaboration';
@@ -9,7 +8,6 @@ const resend = new Resend(process.env.RESEND_API_KEY);
 
 export type EmailType =
   | 'welcome'
-  | 'security_alert'
   | 'moderation_warning'
   | 'moderation_suspension'
   | 'moderation_ban'
@@ -633,59 +631,6 @@ export function createBanEmailTemplate(
   );
 }
 
-export function createSecurityAlertTemplate(
-  alertType: string,
-  severity: number,
-  description: string,
-  details: any
-): string {
-  const severityText = severity === 5 ? 'EMERGÊNCIA' : severity >= 4 ? 'CRÍTICO' : severity >= 3 ? 'ALTO' : severity >= 2 ? 'MÉDIO' : 'BAIXO';
-  const severityColor = severity === 5 ? '#dc3545' : severity >= 4 ? '#fd7e14' : severity >= 3 ? '#ffc107' : severity >= 2 ? '#17a2b8' : '#28a745';
-  const severityIcon = severity === 5 ? '🚨' : severity >= 4 ? '⚠️' : severity >= 3 ? '⚡' : severity >= 2 ? '💡' : '✅';
-
-  const alertDetails = [
-    {label: 'Tipo de Evento', value: alertType},
-    {label: 'Nível de Severidade', value: `${severityIcon} ${severityText}`},
-    {label: 'Descrição', value: description},
-    {label: 'Data e Hora', value: new Date().toLocaleString('pt-PT')}
-  ];
-
-  if (details.ip) alertDetails.push({label: 'Endereço IP', value: details.ip});
-  if (details.userAgent) alertDetails.push({label: 'User Agent', value: details.userAgent});
-  if (details.userId) alertDetails.push({label: 'ID do Utilizador', value: details.userId});
-
-  const urgentActions = severity >= 4 ? [
-    '🚨 URGENTE: Contacta a equipa de segurança imediatamente'
-  ] : [];
-
-  const content = `
-    <p style="margin:0;Margin:0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:500;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">Foi detectado um evento de segurança no sistema Cantólico que requer a tua atenção ${severity >= 4 ? 'imediata' : ''}.</p>
-    
-    ${createDetailsBox('Detalhes do Alerta', alertDetails)}
-    
-    <p style="margin:20px 0 8px 0;Margin:20px 0 8px 0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:500;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">🛡️ Ações Recomendadas:</p>
-    ${createSimpleList([
-      'Verifica os logs de segurança detalhados na plataforma',
-      'Analisa se este evento representa uma ameaça real',
-      'Toma as medidas apropriadas conforme o protocolo de segurança',
-      'Monitoriza eventos subsequentes relacionados',
-      ...urgentActions
-    ])}
-    
-    <p style="margin:16px 0 8px 0;Margin:16px 0 8px 0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:400;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#333333;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px;">Este alerta foi gerado automaticamente pelo sistema de monitorização de segurança do Cantólico. ${severity >= 4 ? '<strong>Devido à severidade deste alerta, requer ação imediata.</strong>' : 'Recomenda-se uma revisão dentro de 24 horas.'}</p>
-  `;
-
-  return createModernEmailTemplate(
-    `${severityIcon} Alerta de Segurança`,
-    content,
-    {
-      text: 'Ver Logs de Segurança',
-      url: 'https://cantolico.pt/logs',
-      color: severityColor
-    }
-  );
-}
-
 export function createPlaylistInviteEmailTemplate(
   invitedUserName: string,
   playlistName: string,
@@ -809,39 +754,6 @@ export function createWelcomeEmailTemplate(userName: string): string {
       color: '#28a745'
     }
   );
-}
-
-export async function sendSecurityAlert(
-  alertType: string,
-  severity: number,
-  description: string,
-  details: any
-): Promise<{ success: boolean; error?: string }> {
-  try {
-    const securityEmail = process.env.SECURITY_EMAIL;
-    if (!securityEmail) {
-      logger.warn('SECURITY_EMAIL not configured. Security alert was not sent.', {
-        category: LogCategory.EMAIL,
-        details: { alertType, severity },
-      });
-      return { success: false, error: 'SECURITY_EMAIL não configurado' };
-    }
-    
-    const template: EmailTemplate = {
-      type: 'security_alert',
-      to: securityEmail,
-      subject: `[${severity === 5 ? 'EMERGÊNCIA' : severity >= 4 ? 'CRÍTICO' : 'ALERTA'}] ${alertType} - Cantólico`,
-      html: createSecurityAlertTemplate(alertType, severity, description, details)
-    };
-
-    return await sendEmail(template);
-  } catch (error) {
-    console.error('Erro ao enviar alerta de segurança:', error);
-    return { 
-      success: false, 
-      error: error instanceof Error ? error.message : 'Erro desconhecido' 
-    };
-  }
 }
 
 export async function sendWelcomeEmail(

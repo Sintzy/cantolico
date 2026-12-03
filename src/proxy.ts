@@ -31,7 +31,6 @@ const isProtectedRoute = createRouteMatcher([
 const isAdminRoute = createRouteMatcher([
   '/admin(.*)',
   '/studio/review(.*)',
-  '/logs(.*)',
 ]);
 
 // Rotas exclusivas para ADMIN (não REVIEWER)

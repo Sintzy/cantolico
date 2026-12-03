@@ -46,7 +46,7 @@ export function explainLine(source: string, index: number): string {
   const chords = (line.match(/\[[^[\]]*\]/g) ?? []).filter(bracket => parseChord(bracket.slice(1, -1)));
   if (chords.length === 0) return 'Letra sem acordes.';
   if (CHORDS_ONLY.test(line.replace(SECTION_START, ''))) {
-    if (/\]\s+[([]/.test(line)) return 'Passagem instrumental: acordes separados por espaços.';
+    if (/\]\s+[([]/.test(line)) return 'Passagem: acordes separados por espaços, numa linha própria.';
     const below = (lines[index + 1] ?? '').trim();
     return below
       ? 'Acordes juntos: pertencem à linha de letra por baixo.'

@@ -16,7 +16,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { SongType } from "@/lib/constants";
-import { savedLyrics } from "@/lib/music";
 import { useStudioSong } from "./useStudioSong";
 
 const link = "inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-lg px-3 text-sm text-stone-600 hover:text-stone-900";
@@ -61,7 +60,7 @@ export default function StudioSongPage() {
       note={canPublish ? (dirty ? "Alterações por guardar (Ctrl+S)" : "Tudo guardado") : "Nada muda até alguém da equipa aceitar"}
       sidebar={
         <>
-          <QualityCard song={{ ...song, markdown: savedLyrics(song.markdown, studio.stored) }} hasAudio={studio.hasAudio} />
+          <QualityCard song={song} hasAudio={studio.hasAudio} />
           <Card title={canPublish ? "Nota da alteração" : "Explica a sugestão"}>
             <Label htmlFor="change-note" className="sr-only">Nota</Label>
             <Textarea id="change-note" rows={3} maxLength={1000} value={studio.note} onChange={event => studio.setNote(event.target.value)} placeholder={canPublish ? "O que mudaste? (opcional)" : "Ex.: o acorde da 2.ª estrofe está errado"} />
@@ -93,7 +92,7 @@ export default function StudioSongPage() {
       }
     >
       {!canPublish && studio.blocked && <Notice tone="warning">{studio.blocked}</Notice>}
-      {song.type === SongType.ACORDES && <SongComposer value={song.markdown} stored={studio.stored} onChange={markdown => update({ markdown })} />}
+      {song.type === SongType.ACORDES && <SongComposer value={song.markdown} onChange={markdown => update({ markdown })} />}
       {canPublish && (
         <Card title={song.type === SongType.PARTITURA ? "Partituras (PDF)" : "Ficheiros (PDF e MP3)"}>
           <p className="text-sm text-stone-500">Os ficheiros são guardados de imediato e não fazem parte do histórico de versões.</p>
