@@ -8,7 +8,7 @@ let statsCache: any = null;
 let cacheTime = 0;
 const CACHE_TTL = 15 * 60 * 1000; // 15 minutes
 
-const ROLES = ['USER', 'REVIEWER', 'ADMIN'] as const;
+const ROLES = ['USER', 'TRUSTED', 'REVIEWER', 'ADMIN'] as const;
 
 /** Counts are done in the database: row selects are silently truncated at 1000. */
 function head(table: string) {
@@ -81,15 +81,8 @@ export async function GET() {
         recentModerations
       },
       usersByRole: byRole,
-      songsByType: [
-        { type: 'Publicadas', count: totalSongs },
-        { type: 'Pendentes', count: pendingSubmissions }
-      ],
       submissionsByMonth: monthly,
-      recentActivities: [],
-      topAuthors: [],
       newUsersByRole: newByRole,
-      songsByMoment: [],
       lastUpdated: new Date().toISOString(),
       cached: false
     };

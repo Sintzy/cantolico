@@ -1,414 +1,229 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useFormStatus } from 'react-dom';
-import { useSession } from '@/hooks/useClerkSession';
-import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { Spinner } from '@/components/ui/shadcn-io/spinner';
-import dynamic from 'next/dynamic';
-import { Users, Music, Clock, TrendingUp, Activity, AlertCircle, CalendarDays, Church } from 'lucide-react';
+import {
+  ArrowRight, BarChart3, CalendarDays, CheckCircle2, Church, ExternalLink, Image as ImageIcon, Inbox, KeyRound,
+  ListMusic, Loader2, Music, Newspaper, PlusCircle, RefreshCw, ScrollText, Users, type LucideIcon,
+} from 'lucide-react';
 import BannerDisplay from '@/components/BannerDisplay';
-import { toast } from 'sonner';
+import { ErrorState } from '@/components/ErrorState';
+import { PageHeader } from '@/components/PageHeader';
+import { Panel } from '@/components/admin/Panel';
+import { ROLE_META } from '@/components/admin/RoleBadge';
+import { useRequireAdmin } from '@/components/admin/useRequireAdmin';
 import { syncLiturgicalCalendarAction } from './liturgia/actions';
 
 interface DashboardStats {
   totalUsers: number;
   totalSongs: number;
-  pendingSubmissions: number;
+  totalPlaylists: number;
   totalSubmissions: number;
+  pendingSubmissions: number;
+  recentUsers: number;
+  recentSongs: number;
+  moderation: { bannedUsers: number; suspendedUsers: number };
   usersByRole: { role: string; count: number }[];
-  newUsersByRole?: { role: string; count: number }[];
-  songsByType: { type: string; count: number }[];
-  songsByMoment?: { moment: string; count: number }[];
+  newUsersByRole: { role: string; count: number }[];
   submissionsByMonth: { month: string; count: number }[];
-  recentActivities: {
-    id: string;
-    type: string;
-    description: string;
-    timestamp: string;
-    user: string;
-  }[];
 }
 
-// recharts is only downloaded once there is data to draw.
-const DashboardCharts = dynamic(() => import('./DashboardChartsClient'), {
-  ssr: false,
-  loading: () => <p role="status" className="text-sm text-muted-foreground">A carregar gráficos…</p>,
-});
+const LOGS_URL = 'http://100.99.107.118:3101/grafana/goto/ef4ttwjjiq680f?orgId=1';
 
-const getActivityIcon = (type: string) => {
-  switch (type) {
-    case 'submission_created':
-      return <Clock className="h-4 w-4 text-blue-500" />;
-    case 'submission_approved':
-      return <TrendingUp className="h-4 w-4 text-green-500" />;
-    case 'submission_rejected':
-      return <AlertCircle className="h-4 w-4 text-red-500" />;
-    case 'song_created':
-      return <Music className="h-4 w-4 text-purple-500" />;
-    case 'user_registered':
-      return <Users className="h-4 w-4 text-blue-500" />;
-    default:
-      return <Activity className="h-4 w-4 text-gray-500" />;
-  }
-};
+const SECTIONS: Array<{ href: string; title: string; description: string; icon: LucideIcon; external?: boolean }> = [
+  { href: '/admin/dashboard/users', title: 'Utilizadores', description: 'Papéis, suspensões e contas', icon: Users },
+  { href: '/admin/dashboard/musics', title: 'Músicas', description: 'Catálogo de cânticos', icon: Music },
+  { href: '/admin/dashboard/playlists', title: 'Playlists', description: 'Listas dos utilizadores', icon: ListMusic },
+  { href: '/admin/dashboard/masses', title: 'Missas', description: 'Celebrações preparadas', icon: Church },
+  { href: '/admin/dashboard/liturgia', title: 'Liturgia', description: 'Calendário e sugestões', icon: CalendarDays },
+  { href: '/admin/dashboard/banners', title: 'Banners', description: 'Avisos no site', icon: ImageIcon },
+  { href: '/admin/dashboard/news', title: 'Notícias', description: 'Publicações e novidades', icon: Newspaper },
+  { href: '/admin/dashboard/api', title: 'Credenciais API', description: 'Chaves de parceiros', icon: KeyRound },
+  { href: '/studio/new', title: 'Novo cântico', description: 'Abrir no Studio', icon: PlusCircle },
+  { href: LOGS_URL, title: 'Logs', description: 'Grafana (rede privada)', icon: ScrollText, external: true },
+];
 
-const getActivityColor = (type: string) => {
-  switch (type) {
-    case 'submission_created':
-      return 'bg-blue-50 border-blue-200';
-    case 'submission_approved':
-      return 'bg-green-50 border-green-200';
-    case 'submission_rejected':
-      return 'bg-red-50 border-red-200';
-    case 'song_created':
-      return 'bg-purple-50 border-purple-200';
-    case 'user_registered':
-      return 'bg-blue-50 border-blue-200';
-    default:
-      return 'bg-gray-50 border-gray-200';
-  }
-};
+const headerButton = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-stone-200 bg-white px-4 text-sm font-medium text-stone-700 transition-colors hover:bg-stone-50 disabled:opacity-60';
+const number = (value: number) => value.toLocaleString('pt-PT');
 
-function SyncLiturgicalCalendarButton() {
+function SyncLiturgyButton() {
   const { pending } = useFormStatus();
-
   return (
-    <Button type="submit" variant="outline" className="w-full sm:w-auto" disabled={pending}>
-      <CalendarDays className="mr-2 h-4 w-4" />
-      {pending ? 'A sincronizar liturgia…' : 'Sincronizar liturgia'}
-    </Button>
+    <button type="submit" disabled={pending} className={headerButton}>
+      {pending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <CalendarDays className="h-4 w-4" aria-hidden="true" />}
+      {pending ? 'A sincronizar…' : 'Sincronizar liturgia'}
+    </button>
+  );
+}
+
+function Stat({ label, value, detail }: { label: string; value: number; detail: string }) {
+  return (
+    <div className="rounded-xl border border-stone-200 bg-white p-4">
+      <dt className="text-sm text-stone-500">{label}</dt>
+      <dd className="mt-1 text-3xl font-semibold text-stone-900">{number(value)}</dd>
+      <dd className="mt-1 text-xs text-stone-500">{detail}</dd>
+    </div>
+  );
+}
+
+/** One series, so no legend: every column carries its own value. */
+function MonthlyColumns({ data }: { data: DashboardStats['submissionsByMonth'] }) {
+  const max = Math.max(1, ...data.map(item => item.count));
+  return (
+    <ol className="flex h-48 items-stretch gap-2 sm:gap-4">
+      {data.map(item => (
+        <li key={item.month} className="flex min-w-0 flex-1 flex-col items-center gap-1.5">
+          <span className="flex w-full flex-1 flex-col items-center justify-end gap-1 border-b border-stone-200">
+            <span className="text-xs tabular-nums text-stone-700">{number(item.count)}</span>
+            <span aria-hidden="true" className="w-full max-w-10 rounded-t bg-rose-600" style={{ height: `${(item.count / max) * 80}%` }} />
+          </span>
+          <span className="text-xs text-stone-500">{item.month}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function RoleTable({ totals, recent }: { totals: DashboardStats['usersByRole']; recent: DashboardStats['newUsersByRole'] }) {
+  return (
+    <table className="w-full text-sm">
+      <thead>
+        <tr className="text-left text-xs text-stone-500">
+          <th scope="col" className="pb-2 font-medium">Papel</th>
+          <th scope="col" className="pb-2 text-right font-medium">Total</th>
+          <th scope="col" className="pb-2 text-right font-medium">Novos (30 dias)</th>
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-stone-100">
+        {totals.map(({ role, count }) => (
+          <tr key={role}>
+            <th scope="row" className="py-2.5 text-left font-normal text-stone-700">{ROLE_META[role]?.label ?? role}</th>
+            <td className="py-2.5 text-right tabular-nums text-stone-900">{number(count)}</td>
+            <td className="py-2.5 text-right tabular-nums text-stone-500">{number(recent.find(item => item.role === role)?.count ?? 0)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
 
 export default function AdminDashboard() {
-  const { data: session, status } = useSession();
-  const router = useRouter();
+  const { session, status } = useRequireAdmin();
+  const isAdmin = session?.user.role === 'ADMIN';
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
 
-  useEffect(() => {
-    if (status === 'loading') return;
-    
-    if (!session || session.user.role !== 'ADMIN') {
-      router.push('/sign-in');
-      return;
-    }
-
-    // Só carregar stats na primeira vez
-    if (!stats) {
-      fetchStats();
-    }
-  }, [session, status]); // Removido router e stats das dependências para evitar reloads
-
-  const fetchStats = async () => {
+  const fetchStats = useCallback(async () => {
+    setLoading(true);
+    setFailed(false);
     try {
-      setLoading(true);
-      setError(null);
       const response = await fetch('/api/admin/dashboard/stats');
-      
-      if (!response.ok) {
-        throw new Error('Erro ao carregar estatísticas');
-      }
-      
-      const data = await response.json();
-      setStats(data);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      setStats(await response.json());
     } catch (error) {
       console.error('Erro ao carregar estatísticas:', error);
-      const errorMessage = error instanceof Error ? error.message : 'Erro desconhecido';
-      setError(errorMessage);
-      toast.error(`Erro ao carregar estatísticas: ${errorMessage}`);
+      setFailed(true);
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  if (status === 'loading' || loading) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
-  <Spinner variant="circle" size={32} className="text-black" />
-      </div>
-    );
+  useEffect(() => {
+    if (isAdmin) void fetchStats();
+  }, [isAdmin, fetchStats]);
+
+  if (status === 'loading' || !isAdmin) {
+    return <p role="status" className="flex min-h-[60vh] items-center justify-center gap-2 text-sm text-stone-500"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> A carregar…</p>;
   }
 
-  if (error) {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-screen gap-4">
-        <AlertCircle className="h-12 w-12 text-red-500" />
-        <h2 className="text-xl font-semibold">Erro ao carregar dashboard</h2>
-        <p className="text-gray-600">{error}</p>
-        <Button onClick={fetchStats} variant="outline">
-          Tentar novamente
-        </Button>
-      </div>
-    );
-  }
-
-  if (!stats) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
-        <p>Não foi possível carregar os dados</p>
-      </div>
-    );
-  }
+  const pending = stats?.pendingSubmissions ?? 0;
 
   return (
-    <>
-      {/* Banners para área administrativa */}
+    <div className="min-h-screen bg-white">
       <BannerDisplay page="ADMIN" />
-      
-      <div className="container mx-auto px-4 py-8 space-y-8">
-      {/* Header */}
-      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
-        <div>
-          <h1 className="text-2xl lg:text-3xl font-bold">Dashboard Administrativo</h1>
-          <p className="text-gray-600">Bem-vindo, {session?.user?.name}</p>
-        </div>
-        <div className="flex flex-col sm:flex-row gap-2 w-full lg:w-auto">
-          <Button onClick={fetchStats} variant="outline" size="sm" className="w-full sm:w-auto">
-            Atualizar
-          </Button>
-          <form action={syncLiturgicalCalendarAction} className="w-full sm:w-auto"><SyncLiturgicalCalendarButton /></form>
-          <Button asChild variant="outline" className="w-full sm:w-auto">
-            <Link href="/admin/dashboard/users">Gestão Utilizadores</Link>
-          </Button>
-          <Button asChild variant="outline" className="w-full sm:w-auto">
-            <Link href="/admin/dashboard/musics">Gestão Músicas</Link>
-          </Button>
-          <Button asChild variant="outline" className="w-full sm:w-auto">
-            <Link href="/admin/dashboard/playlists">Gestão Playlists</Link>
-          </Button>
-          <Button asChild variant="outline" className="w-full sm:w-auto">
-            <Link href="/admin/dashboard/masses">Gestão Missas</Link>
-          </Button>
-          <Button asChild variant="outline" className="w-full sm:w-auto">
-            <Link href="/admin/dashboard/banners">Gestão Banners</Link>
-          </Button>
-          <Button asChild variant="outline" className="w-full sm:w-auto">
-            <Link href="/admin/dashboard/news">Gestão Notícias</Link>
-          </Button>
-          <Button asChild variant="outline" className="w-full sm:w-auto">
-            <Link href="/admin/dashboard/api">Credenciais API</Link>
-          </Button>
-          <Button asChild variant="outline" className="w-full sm:w-auto">
-            <Link href="/studio/new">Novo cântico</Link>
-          </Button>
-          <Button asChild variant="outline" className="w-full sm:w-auto">
-            <Link href="http://100.99.107.118:3101/grafana/goto/ef4ttwjjiq680f?orgId=1">Logs</Link>
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        compact
+        eyebrow="Administração"
+        title="Painel"
+        description={session?.user.name ? `Bem-vindo, ${session.user.name}.` : undefined}
+        actions={
+          <>
+            <button type="button" onClick={() => void fetchStats()} disabled={loading} className={headerButton}>
+              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" /> Atualizar
+            </button>
+            <form action={syncLiturgicalCalendarAction}><SyncLiturgyButton /></form>
+          </>
+        }
+      />
 
-      {/* Stats Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Total Utilizadores</CardTitle>
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth="2"
-              className="h-4 w-4 text-muted-foreground"
-            >
-              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-              <circle cx="9" cy="7" r="4" />
-              <path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
-            </svg>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{stats?.totalUsers?.toLocaleString() || '0'}</div>
-            <p className="text-xs text-muted-foreground">+12% desde o mês passado</p>
-          </CardContent>
-        </Card>
+      <div className="mx-auto max-w-screen-xl space-y-6 px-5 py-8">
+        <Link
+          href="/studio/review"
+          prefetch={false}
+          className={`flex items-center gap-4 rounded-xl border p-4 transition-colors ${pending ? 'border-amber-200 bg-amber-50 hover:bg-amber-100' : 'border-stone-200 bg-white hover:bg-stone-50'}`}
+        >
+          {pending
+            ? <Inbox className="h-6 w-6 shrink-0 text-amber-700" aria-hidden="true" />
+            : <CheckCircle2 className="h-6 w-6 shrink-0 text-stone-400" aria-hidden="true" />}
+          <span className="min-w-0 flex-1">
+            <span className="block text-base font-semibold text-stone-900">
+              {!stats ? 'Rever submissões' : pending === 0 ? 'Nada por rever' : pending === 1 ? '1 submissão à espera' : `${number(pending)} submissões à espera`}
+            </span>
+            <span className="block text-sm text-stone-600">Abrir a revisão no Studio</span>
+          </span>
+          <ArrowRight className="h-5 w-5 shrink-0 text-stone-500" aria-hidden="true" />
+        </Link>
 
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Total Músicas</CardTitle>
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth="2"
-              className="h-4 w-4 text-muted-foreground"
-            >
-              <path d="M9 18V5l12-2v13" />
-              <circle cx="6" cy="18" r="3" />
-              <circle cx="18" cy="16" r="3" />
-            </svg>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{stats?.totalSongs?.toLocaleString() || '0'}</div>
-            <p className="text-xs text-muted-foreground">+8% desde o mês passado</p>
-          </CardContent>
-        </Card>
+        <nav aria-label="Gestão">
+          <ul className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
+            {SECTIONS.map(({ href, title, description, icon: Icon, external }) => (
+              <li key={href}>
+                <Link
+                  href={href}
+                  prefetch={false}
+                  {...(external ? { target: '_blank', rel: 'noreferrer' } : {})}
+                  className="group flex h-full flex-col gap-2 rounded-xl border border-stone-200 bg-white p-4 transition-colors hover:bg-stone-50"
+                >
+                  <span className="flex items-center justify-between">
+                    <Icon className="h-5 w-5 text-rose-700" aria-hidden="true" />
+                    {external && <ExternalLink className="h-4 w-4 text-stone-400" aria-label="abre noutro separador" />}
+                  </span>
+                  <span className="text-sm font-semibold text-stone-900 group-hover:text-rose-700">{title}</span>
+                  <span className="text-xs text-stone-500">{description}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </nav>
 
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Submissões Pendentes</CardTitle>
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth="2"
-              className="h-4 w-4 text-muted-foreground"
-            >
-              <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
-            </svg>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-orange-600">{stats?.pendingSubmissions || 0}</div>
-            <p className="text-xs text-muted-foreground">Requer atenção</p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Total Submissões</CardTitle>
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth="2"
-              className="h-4 w-4 text-muted-foreground"
-            >
-              <polyline points="22,12 18,12 15,21 9,3 6,12 2,12" />
-            </svg>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{stats?.totalSubmissions || 0}</div>
-            <p className="text-xs text-muted-foreground">Este mês</p>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Charts Section */}
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-        <DashboardCharts
-          submissionsByMonth={stats.submissionsByMonth || []}
-          newUsersByRole={stats.newUsersByRole || []}
-          songsByMoment={stats.songsByMoment || []}
-        />
-
-        {/* Recent Activities */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-lg">Atividade Recente</CardTitle>
-            <CardDescription>Últimas ações no sistema</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-3 max-h-64 overflow-y-auto">
-              {(stats?.recentActivities || []).map((activity) => (
-                <div key={activity.id} className={`flex items-start space-x-3 p-3 rounded-lg border ${getActivityColor(activity.type)}`}>
-                  {getActivityIcon(activity.type)}
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium truncate">{activity.description}</p>
-                    <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2 mt-1">
-                      <p className="text-xs text-gray-500">Por {activity.user}</p>
-                      <span className="text-xs text-gray-400 hidden sm:inline">•</span>
-                      <p className="text-xs text-gray-500">
-                        {new Date(activity.timestamp).toLocaleDateString('pt-PT', {
-                          day: '2-digit',
-                          month: '2-digit',
-                          hour: '2-digit',
-                          minute: '2-digit'
-                        })}
-                      </p>
-                    </div>
-                  </div>
-                  <Badge variant="outline" className="text-xs">
-                    {activity.type.replace('_', ' ')}
-                  </Badge>
-                </div>
-              ))}
+        {failed ? (
+          <ErrorState title="Não foi possível carregar os números" className="py-10" onRetry={() => void fetchStats()} />
+        ) : !stats ? (
+          <p role="status" className="flex items-center justify-center gap-2 py-10 text-sm text-stone-500"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> A contar…</p>
+        ) : (
+          <>
+            <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <Stat label="Utilizadores" value={stats.totalUsers} detail={`${number(stats.recentUsers)} novos em 7 dias`} />
+              <Stat label="Cânticos" value={stats.totalSongs} detail={`${number(stats.recentSongs)} novos em 7 dias`} />
+              <Stat label="Playlists" value={stats.totalPlaylists} detail="no total" />
+              <Stat label="Submissões" value={stats.totalSubmissions} detail="desde sempre" />
+            </dl>
+            <div className="grid gap-6 lg:grid-cols-2">
+              <Panel title="Submissões nos últimos 6 meses" icon={BarChart3}>
+                <MonthlyColumns data={stats.submissionsByMonth} />
+              </Panel>
+              <Panel title="Utilizadores por papel" icon={Users}>
+                <RoleTable totals={stats.usersByRole} recent={stats.newUsersByRole} />
+                <p className="mt-3 border-t border-stone-100 pt-3 text-xs text-stone-500">
+                  Banidos: {number(stats.moderation.bannedUsers)} · Suspensos: {number(stats.moderation.suspendedUsers)}
+                </p>
+              </Panel>
             </div>
-          </CardContent>
-        </Card>
+          </>
+        )}
       </div>
-
-      {/* Quick Actions */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">Ações Rápidas</CardTitle>
-          <CardDescription>Acesso rápido às funções mais utilizadas</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-            <Button asChild className="h-16 flex-col text-center p-4">
-              <Link href="/studio/review">
-                <svg className="h-5 w-5 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-                <span className="text-sm">Revisar Submissões</span>
-              </Link>
-            </Button>
-            <Button asChild variant="outline" className="h-16 flex-col text-center p-4">
-              <Link href="/admin/dashboard/users">
-                <svg className="h-5 w-5 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197m13.5-9a2.5 2.5 0 11-5 0 2.5 2.5 0 015 0z" />
-                </svg>
-                <span className="text-sm">Gestão Utilizadores</span>
-              </Link>
-            </Button>
-            <Button asChild variant="outline" className="h-16 flex-col text-center p-4">
-              <Link href="/admin/dashboard/musics">
-                <svg className="h-5 w-5 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 19V6l12-2v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-2" />
-                </svg>
-                <span className="text-sm">Gestão Músicas</span>
-              </Link>
-            </Button>
-            <Button asChild variant="outline" className="h-16 flex-col text-center p-4">
-              <Link href="/admin/dashboard/playlists">
-                <svg className="h-5 w-5 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 19V6l12-2v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-2" />
-                </svg>
-                <span className="text-sm">Gestão Playlists</span>
-              </Link>
-            </Button>
-            <Button asChild variant="outline" className="h-16 flex-col text-center p-4">
-              <Link href="/admin/dashboard/masses">
-                <Church className="h-5 w-5 mb-2" />
-                <span className="text-sm">Gestão Missas</span>
-              </Link>
-            </Button>
-            <Button asChild variant="outline" className="h-16 flex-col text-center p-4">
-              <Link href="/admin/dashboard/banners">
-                <svg className="h-5 w-5 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z" />
-                </svg>
-                <span className="text-sm">Gestão Banners</span>
-              </Link>
-            </Button>
-            <Button asChild className="h-16 flex-col text-center p-4" variant="outline">
-              <Link href="/studio/new">
-                <svg className="h-5 w-5 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
-                </svg>
-                <span className="text-sm">Novo cântico</span>
-              </Link>
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
     </div>
-    </>
   );
 }
