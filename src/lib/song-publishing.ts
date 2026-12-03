@@ -10,7 +10,7 @@ import { formatTagsForPostgreSQL } from '@/lib/utils';
 import { createHash, randomUUID } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { normalizeSongSource, toLyricsText } from './music/index';
-import { isMissingRelation, isUniqueViolation, isUuid } from './postgrest';
+import { isMissingRelation, isUniqueViolation, isSafeId } from './postgrest';
 import { firstFreeSlug, slugify } from './slugs';
 import {
   MAX_AUTHOR_LENGTH, MAX_DESCRIPTION_LENGTH, ValidationError,
@@ -176,7 +176,7 @@ export async function publishSubmission(
   db: SupabaseClient,
   { submissionId, reviewerId, overrides = null }: { submissionId: string; reviewerId: number; overrides?: ApprovalOverrides | null },
 ) {
-  if (!isUuid(submissionId)) throw new PublishError('Submissão não encontrada', 404);
+  if (!isSafeId(submissionId)) throw new PublishError('Submissão não encontrada', 404);
   const { data: submission, error: fetchError } = await db
     .from('SongSubmission')
     .select('*, submitter:User!submitterId(id, name, email)')

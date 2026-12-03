@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
 import { LogCategory } from '@/types/logging';
-import { isUuid } from '@/lib/postgrest';
+import { isSafeId } from '@/lib/postgrest';
 import { MAX_DESCRIPTION_LENGTH } from '@/lib/song-payload';
 import { isPlainObjectName, sanitizeFileName } from '@/lib/upload-validation';
 import { listSubmissionObjects, readSubmissionMetadata, writeSubmissionMetadata } from '@/lib/submission-files';
@@ -24,7 +24,7 @@ export async function PATCH(
   const { error: denied } = await requireReviewer(DENIAL);
   if (denied) return denied;
   const { id: submissionId } = await params;
-  if (!isUuid(submissionId)) return NextResponse.json({ error: 'Submissão não encontrada' }, { status: 404 });
+  if (!isSafeId(submissionId)) return NextResponse.json({ error: 'Submissão não encontrada' }, { status: 404 });
 
   const body = await req.json().catch(() => null) as
     | { filename?: unknown; fileName?: unknown; description?: unknown; isPrincipal?: unknown }

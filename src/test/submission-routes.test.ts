@@ -74,6 +74,16 @@ test('submission reading is for staff; file uploads for administrators', async (
   assert.equal((await call('reviewer', list.GET, '/api/admin/submissions')).status, 200);
 });
 
+test('imported submissions with older ids open for review and can be rejected', async () => {
+  const id = 'cmer1jykk000lmals8bh1c86k';
+  db.tables.SongSubmission = [{ ...submission(1), id }];
+  const older = { id };
+  assert.equal((await call('reviewer', detail.GET, `/api/admin/submission/${id}`, { params: older })).status, 200);
+  assert.equal((await call('reviewer', files.GET, `/api/admin/submission/${id}/files`, { params: older })).status, 200);
+  const body = { rejectionReason: 'Repetida' };
+  assert.equal((await call('reviewer', reject.POST, `/api/admin/submission/${id}/reject`, { method: 'POST', params: older, body })).status, 200);
+});
+
 test('published songs are edited by staff and deleted by administrators only', async () => {
   db.tables.Song = [{ id: 's1', slug: 'gloria', title: 'Glória', currentVersionId: 'v1', moments: [], mainInstrument: 'ORGAO' }];
   db.tables.SongVersion = [{ id: 'v1', songId: 's1' }];

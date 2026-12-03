@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
 import { logger } from '@/lib/logger';
 import { LogCategory } from '@/types/logging';
-import { isUuid } from '@/lib/postgrest';
+import { isSafeId } from '@/lib/postgrest';
 import { listSubmissionObjects } from '@/lib/submission-files';
 import { denyAll, requireAdmin } from '@/lib/admin-auth';
 
@@ -20,7 +20,7 @@ export async function DELETE(
   const { error: denied, session } = await requireAdmin(DENIAL);
   if (denied) return denied;
   const { id: submissionId, fileId } = await params;
-  if (!isUuid(submissionId)) return NextResponse.json({ error: 'Submissão não encontrada' }, { status: 404 });
+  if (!isSafeId(submissionId)) return NextResponse.json({ error: 'Submissão não encontrada' }, { status: 404 });
 
   try {
     const target = (await listSubmissionObjects(submissionId)).find(

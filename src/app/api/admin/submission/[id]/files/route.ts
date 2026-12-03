@@ -4,7 +4,7 @@ import { adminSupabase as supabase } from '@/lib/supabase-admin';
 import { logger } from '@/lib/logger';
 import { LogCategory } from '@/types/logging';
 import { getClientIP } from '@/lib/utils';
-import { isUuid } from '@/lib/postgrest';
+import { isSafeId } from '@/lib/postgrest';
 import {
   MAX_FILES_PER_REQUEST, MAX_TOTAL_UPLOAD_BYTES, sanitizeFileName, validateUpload,
 } from '@/lib/upload-validation';
@@ -26,7 +26,7 @@ export async function GET(req: NextRequest, { params }: RouteContext) {
   const { error: denied } = await requireReviewer(DENIAL);
   if (denied) return denied;
   const { id: submissionId } = await params;
-  if (!isUuid(submissionId)) return NextResponse.json({ error: 'Submissão não encontrada' }, { status: 404 });
+  if (!isSafeId(submissionId)) return NextResponse.json({ error: 'Submissão não encontrada' }, { status: 404 });
 
   try {
     const objects = (await listSubmissionObjects(submissionId)).filter((file) => !file.name.startsWith('.'));
@@ -76,7 +76,7 @@ export async function POST(req: NextRequest, { params }: RouteContext) {
   const { error: denied } = await requireAdmin(DENIAL);
   if (denied) return denied;
   const { id: submissionId } = await params;
-  if (!isUuid(submissionId)) return NextResponse.json({ error: 'Submissão não encontrada' }, { status: 404 });
+  if (!isSafeId(submissionId)) return NextResponse.json({ error: 'Submissão não encontrada' }, { status: 404 });
 
   const uploaded: string[] = [];
   try {
