@@ -6,6 +6,7 @@
  * from the submission id, which makes a retry safe. Any failure removes what
  * was created and puts the submission back to PENDING.
  */
+import { formatTagsForPostgreSQL } from '@/lib/utils';
 import { createHash, randomUUID } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { normalizeSongSource, toLyricsText } from './music/index';
@@ -227,7 +228,7 @@ export async function publishSubmission(
       mainInstrument: song.instrument,
       capo: song.capo,
       moments: song.moments,
-      tags: song.tags,
+      tags: formatTagsForPostgreSQL(song.tags),
     }, song.title);
     created = true;
 

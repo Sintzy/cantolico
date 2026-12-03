@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { toLyricsText } from '@/lib/music';
 import { isUniqueViolation } from '@/lib/postgrest';
 import { firstFreeSlug, slugify } from '@/lib/slugs';
+import { formatTagsForPostgreSQL } from '@/lib/utils';
 import { loadSong, StudioError, withHistory, type RevisionMeta, type StudioSong } from './history';
 import { parseChanges } from './parse-state';
 import { changedFields, stateHash, type SongState } from './song-state';
@@ -24,7 +25,8 @@ function columns(changes: Partial<SongState>) {
   const song: Record<string, unknown> = {};
   const version: Record<string, unknown> = {};
   for (const [field, value] of Object.entries(changes)) {
-    if (field === 'title' || field === 'type' || field === 'moments' || field === 'tags') song[field] = value;
+    if (field === 'title' || field === 'type' || field === 'moments') song[field] = value;
+    else if (field === 'tags') song.tags = formatTagsForPostgreSQL(value as string[]);
     else if (field === 'author' || field === 'capo') song[field] = orNull(value);
     else if (field === 'instrument') song.mainInstrument = value;
     else if (field === 'markdown') {

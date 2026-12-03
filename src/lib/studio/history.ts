@@ -100,7 +100,11 @@ export async function listRevisions(db: SupabaseClient, songId: string, limit = 
     .limit(limit);
   if (isMissingRelation(error)) return { available: false, revisions: [] as Revision[] };
   if (error) throw new Error(`Revision lookup failed: ${error.message}`);
-  return { available: true, revisions: (data ?? []) as Revision[] };
+  const revisions = ((data ?? []) as Revision[]).map(revision => ({
+    ...revision,
+    snapshot: { ...revision.snapshot, tags: parseTagsFromPostgreSQL(revision.snapshot.tags) },
+  }));
+  return { available: true, revisions };
 }
 
 async function appendRevision(db: SupabaseClient, songId: string, snapshot: SongState, meta: RevisionMeta, createdAt?: string | null) {

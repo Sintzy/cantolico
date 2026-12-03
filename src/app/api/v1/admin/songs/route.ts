@@ -1,3 +1,4 @@
+import { formatTagsForPostgreSQL } from '@/lib/utils';
 import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase } from '@/lib/supabase-admin';
@@ -94,7 +95,7 @@ export async function POST(request: NextRequest) {
       type: input.type,
       mainInstrument: input.main_instrument,
       moments: input.moments,
-      tags: input.tags,
+      tags: formatTagsForPostgreSQL(input.tags),
       capo: input.capo || null,
     })
     .select('id')

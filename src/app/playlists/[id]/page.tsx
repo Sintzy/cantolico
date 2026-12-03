@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation';
 import { adminSupabase } from '@/lib/supabase-admin';
 import { getAuthenticatedUser } from '@/lib/clerk-auth';
 import { getPlaylistAccess } from '@/lib/data/playlists';
+import { parseTagsFromPostgreSQL } from '@/lib/utils';
 import PlaylistPageClient from './page.client';
 
 export const dynamic = 'force-dynamic';
@@ -72,7 +73,7 @@ export default async function PlaylistPage({ params }: PlaylistPageProps) {
         id: song.id,
         title: song.title,
         slug: song.slug,
-        tags: Array.isArray(song.tags) ? song.tags : [],
+        tags: parseTagsFromPostgreSQL(song.tags),
         version: (Array.isArray(song.SongVersion) ? song.SongVersion[0] : song.SongVersion) ?? null,
       } : null,
     };

@@ -117,3 +117,20 @@
 	font-size: 0.85em;
 	opacity: 0.75;
 }
+
+/* Split into columns (rehearsal and celebration): keep a line with its chords. */
+[data-columns="2"] .song-sheet {
+	columns: 2;
+	column-gap: 2.5rem;
+}
+
+.song-sheet .cl,
+.song-sheet .chord-section,
+.song-sheet .chord-passage,
+.song-sheet p {
+	break-inside: avoid;
+}
+
+.song-sheet .section-label {
+	break-after: avoid;
+}

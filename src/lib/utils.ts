@@ -40,26 +40,17 @@ export function formatTagsForPostgreSQL(tags: string[] | string): string {
 }
 
 /**
- * Converte o formato PostgreSQL {tag1,tag2,tag3} para array JavaScript
- * @param tags String no formato PostgreSQL ou array
+ * Converte as tags guardadas para um array. A coluna é texto e tem `{a,b}`,
+ * `{{a,b}}` e, de gravações antigas, JSON (`["a","b"]`).
+ * @param tags String guardada ou array
  * @returns Array de strings
  */
 export function parseTagsFromPostgreSQL(tags: string | string[]): string[] {
   if (!tags) return [];
-  
-  if (Array.isArray(tags)) {
-    return tags.map(tag => String(tag).trim()).filter(tag => tag.length > 0);
-  }
-  
-  if (typeof tags === 'string') {
-    return tags
-      .replace(/[{}]/g, '')
-      .split(',')
-      .map(tag => tag.trim())
-      .filter(tag => tag.length > 0);
-  }
-  
-  return [];
+  return (Array.isArray(tags) ? tags : [tags])
+    .flatMap(tag => String(tag).split(','))
+    .map(tag => tag.replace(/[{}[\]"\\]/g, '').trim())
+    .filter(tag => tag.length > 0);
 }
 
 /**

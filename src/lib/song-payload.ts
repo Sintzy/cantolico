@@ -99,7 +99,7 @@ export function parseMoments(value: unknown, alsoAllowed: readonly string[] = []
 
 export function parseTags(value: unknown): string[] {
   const tags = [...new Set(
-    toList(value).map((tag) => tag.replace(/[{}'"\\]/g, '').trim().toLowerCase()).filter(Boolean),
+    toList(value).map((tag) => tag.replace(/[{}[\]'"\\]/g, '').trim().toLowerCase()).filter(Boolean),
   )];
   if (tags.length > MAX_TAGS) fail(`No máximo ${MAX_TAGS} etiquetas`);
   if (tags.some((tag) => tag.length > MAX_TAG_LENGTH)) fail(`Cada etiqueta pode ter no máximo ${MAX_TAG_LENGTH} caracteres`);

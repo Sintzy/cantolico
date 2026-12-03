@@ -8,6 +8,7 @@ import { detectKey, formatKeyLabel, transposeSource } from "@/lib/music";
 import { spotifyEmbed, youtubeId } from "@/lib/media-links";
 import { SongSheet } from "./SongSheet";
 import { SPEEDS, useAutoScroll } from "./useAutoScroll";
+import { useFitToScreen } from "./useFitToScreen";
 import { useStageSettings } from "./useStageSettings";
 
 export interface PerformanceSong {
@@ -83,6 +84,8 @@ export function PerformanceMode({ kind, title, songs, onClose, onSaveTranspose }
   const [showChords, setShowChords] = useState(true);
   const [saving, setSaving] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const tail = useRef<HTMLDivElement>(null);
   const touch = useRef<{ x: number; y: number } | null>(null);
 
   const song = songs[Math.min(index, songs.length - 1)];
@@ -100,6 +103,7 @@ export function PerformanceMode({ kind, title, songs, onClose, onSaveTranspose }
   const sounding = formatKeyLabel(detectKey(transposeSource(song.source, saved + shift)));
   // With a capo the chords shown are the shapes played, a capo's worth lower.
   const shown = saved + shift - capo;
+  useFitToScreen(scroller, content, tail, stage.scale * 1.15, `${song.id} ${shown} ${showChords}`);
 
   const go = (next: number) => {
     if (next < 0 || next >= songs.length) return;
@@ -174,7 +178,7 @@ export function PerformanceMode({ kind, title, songs, onClose, onSaveTranspose }
               onTouchCancel={() => { scroll.held.current = false; touch.current = null; }}
               className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 outline-none sm:px-10"
             >
-              <div className="mx-auto max-w-3xl" style={{ fontSize: `${stage.scale * 1.15}rem` }}>
+              <div ref={content} className="mx-auto">
                 {song.note && <p className="mb-4 rounded-xl bg-stone-50 p-3 text-sm italic text-stone-600">{song.note}</p>}
                 {song.source.trim()
                   ? <SongSheet source={song.source} transpose={shown} showChords={showChords} />
@@ -185,8 +189,9 @@ export function PerformanceMode({ kind, title, songs, onClose, onSaveTranspose }
                     <ChevronRight className="h-5 w-5 shrink-0 text-rose-700" aria-hidden="true" />
                   </button>
                 ) : <p className="mt-10 text-center text-sm text-stone-500">Fim da lista.</p>}
-                <div className="h-[30vh]" />
               </div>
+              {/* Room to scroll the last lines up to eye level. */}
+              <div ref={tail} className="h-[30vh]" />
             </div>
 
             {panel === "list" && (

@@ -11,7 +11,7 @@ import { SongSheet } from '@/components/music/SongSheet';
 import SongExportModal from '@/components/SongExportModal';
 import StarButton from '@/components/StarButton';
 import { Badge } from '@/components/ui/badge';
-import { ContributorStack, type ContributorView } from '@/components/Contributors';
+import type { ContributorView } from '@/components/Contributors';
 import { useSession } from '@/hooks/useClerkSession';
 import { getLiturgicalMomentLabel } from '@/lib/constants';
 import type { PublicSong, PublicSongFile } from '@/lib/data/songs';
@@ -118,20 +118,15 @@ export default function SongView({ song, files, filesUnavailable, contributors }
           </div>
           <h1 className="font-display text-3xl sm:text-4xl md:text-5xl text-stone-900 leading-tight">{song.title}</h1>
           {song.author && <p className="mt-2 text-stone-500">{song.author}</p>}
-          <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-3">
-            {song.moments.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-            {song.moments.map(moment => (
-              <Badge key={moment} className="bg-stone-100 text-stone-600 font-medium px-2.5 py-0.5 text-xs">
-                {getLiturgicalMomentLabel(moment)}
-              </Badge>
-            ))}
-              </div>
-            )}
-            <a href="#contribuidores" className="rounded-full" aria-label="Ver contribuidores">
-              <ContributorStack people={contributors} />
-            </a>
-          </div>
+          {song.moments.length > 0 && (
+            <div className="mt-4 flex flex-wrap gap-1.5">
+              {song.moments.map(moment => (
+                <Badge key={moment} className="bg-stone-100 text-stone-600 font-medium px-2.5 py-0.5 text-xs">
+                  {getLiturgicalMomentLabel(moment)}
+                </Badge>
+              ))}
+            </div>
+          )}
         </div>
       </header>
 

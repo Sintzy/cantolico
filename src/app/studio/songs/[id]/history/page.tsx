@@ -55,6 +55,8 @@ function ago(value: string) {
   return relative.format(Math.round(seconds / size), unit);
 }
 
+const line = "absolute bottom-0 left-5 top-0 w-px bg-stone-200";
+
 const month = (value: string) => new Date(value).toLocaleDateString("pt-PT", { month: "long", year: "numeric" });
 
 /** "Letra +3 −1", "Capo", … for the chips on each version. */
@@ -127,11 +129,15 @@ export default function SongHistoryPage() {
             return (
               <li key={entry.id}>
                 {newMonth && (
-                  <p className={`mb-4 ml-14 text-xs font-semibold uppercase tracking-widest text-stone-500 ${index ? "mt-2" : ""}`}>{month(entry.createdAt)}</p>
+                  <div className="relative pb-4 pl-14">
+                    {index > 0 && <span aria-hidden="true" className={line} />}
+                    <p className="text-xs font-semibold uppercase tracking-widest text-stone-500">{month(entry.createdAt)}</p>
+                  </div>
                 )}
                 <div className="relative flex gap-4 pb-6">
-                  {index < count - 1 && <span aria-hidden="true" className="absolute bottom-0 left-5 top-12 w-px bg-stone-200" />}
-                  <div className="relative shrink-0">
+                  {/* One line from the newest picture to the oldest, month names included. */}
+                  {count > 1 && <span aria-hidden="true" className={`${line} ${index === 0 ? "!top-5" : ""} ${index === count - 1 ? "!bottom-auto h-5" : ""}`} />}
+                  <div className="relative shrink-0 self-start">
                     <PersonAvatar name={entry.editorName} image={entry.editorImage} className={`h-10 w-10 text-xs ${current ? "ring-2 ring-rose-600 ring-offset-2 ring-offset-card" : ""}`} />
                     <span className="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full border border-stone-200 bg-white">
                       <origin.icon className="h-3 w-3 text-rose-600" aria-hidden="true" />

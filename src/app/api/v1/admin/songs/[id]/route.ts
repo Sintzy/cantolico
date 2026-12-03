@@ -1,3 +1,4 @@
+import { formatTagsForPostgreSQL } from '@/lib/utils';
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase } from '@/lib/supabase-admin';
 import { partnerApiData, partnerApiError, partnerApiHeaders, withPartnerApiAuth } from '@/lib/partner-api';
@@ -58,7 +59,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     if (input.type !== undefined) songUpdate.type = input.type;
     if (input.main_instrument !== undefined) songUpdate.mainInstrument = input.main_instrument;
     if (input.moments !== undefined) songUpdate.moments = input.moments;
-    if (input.tags !== undefined) songUpdate.tags = input.tags;
+    if (input.tags !== undefined) songUpdate.tags = formatTagsForPostgreSQL(input.tags);
     if (input.capo !== undefined) songUpdate.capo = input.capo || null;
 
     if (Object.keys(songUpdate).length > 0) {

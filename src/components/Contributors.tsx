@@ -23,43 +23,14 @@ export function PersonAvatar({ name, image, className = "h-7 w-7 text-[0.65rem]"
   );
 }
 
-const plural = (count: number) => `${count} ${count === 1 ? "versão" : "versões"}`;
-
-/** Small overlapping pictures, like a list of code contributors. */
-export function ContributorStack({ people, max = 6 }: { people: ContributorView[]; max?: number }) {
-  if (!people.length) return null;
-  const shown = people.slice(0, max);
-  const names = people.map(person => person.name);
-  const summary = names.length <= 2 ? names.join(" e ") : `${names.slice(0, 2).join(", ")} e mais ${names.length - 2}`;
-  return (
-    <div className="flex items-center gap-2.5">
-      <ul className="flex -space-x-2" aria-label="Contribuidores">
-        {shown.map(person => (
-          <li key={person.id} title={`${person.name} · ${plural(person.contributions)}`} className="rounded-full ring-2 ring-card">
-            <PersonAvatar name={person.name} image={person.image} />
-            <span className="sr-only">{person.name}</span>
-          </li>
-        ))}
-        {people.length > max && (
-          <li className="flex h-7 w-7 items-center justify-center rounded-full bg-stone-100 text-[0.65rem] font-semibold text-stone-600 ring-2 ring-card">+{people.length - max}</li>
-        )}
-      </ul>
-      <span className="text-sm text-stone-500">{summary}</span>
-    </div>
-  );
-}
-
-/** The full list, with how many versions each person wrote. */
+/** Everyone who helped: picture and name. */
 export function ContributorList({ people, className = "space-y-2.5" }: { people: ContributorView[]; className?: string }) {
   return (
     <ul className={className}>
       {people.map(person => (
         <li key={person.id} className="flex items-center gap-3">
           <PersonAvatar name={person.name} image={person.image} className="h-8 w-8 text-xs" />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-medium text-stone-900">{person.name}</span>
-            <span className="block text-xs text-stone-500">{person.creator ? "Publicou · " : ""}{plural(person.contributions)}</span>
-          </span>
+          <span className="min-w-0 flex-1 truncate text-sm font-medium text-stone-900">{person.name}</span>
         </li>
       ))}
     </ul>

@@ -1,3 +1,4 @@
+import { formatTagsForPostgreSQL } from '@/lib/utils';
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
 import { randomUUID } from 'crypto';
@@ -81,7 +82,7 @@ export async function POST(req: NextRequest) {
       mainInstrument: parseInstrument(text('instrument') || 'GUITARRA'),
       capo: parseCapo(text('capo')),
       moments: parseMoments(text('moments') || '[]'),
-      tags: parseTags(text('tags')),
+      tags: formatTagsForPostgreSQL(parseTags(text('tags'))),
     };
     const spotifyLink = parseOptionalUrl(text('spotifyLink'), 'Spotify');
     const youtubeLink = parseOptionalUrl(text('youtubeLink'), 'YouTube');
