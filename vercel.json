@@ -9,10 +9,6 @@
   "redirects": [],
   "crons": [
     {
-      "path": "/api/admin/cleanup/files",
-      "schedule": "0 3 * * *"
-    },
-    {
       "path": "/api/admin/liturgical-calendar/sync",
       "schedule": "15 2 * * *"
     }

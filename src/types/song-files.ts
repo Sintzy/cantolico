@@ -9,17 +9,6 @@ export enum FileType {
   AUDIO = 'AUDIO'   // Áudio (qualquer tipo)
 }
 
-/**
- * Razões possíveis para eliminação de ficheiros
- */
-export enum FileDeletionReason {
-  SUBMISSION_REJECTED = 'SUBMISSION_REJECTED',        // Submissão rejeitada
-  SONG_DELETED = 'SONG_DELETED',                      // Música apagada
-  FILE_REMOVED_BY_ADMIN = 'FILE_REMOVED_BY_ADMIN',    // Ficheiro removido manualmente
-  FILE_REPLACED = 'FILE_REPLACED',                    // Ficheiro substituído por outro
-  ORPHANED = 'ORPHANED'                               // Ficheiro órfão (sem música associada)
-}
-
 export interface FileUploadData {
   id?: string; // Optional - só existe após upload
   file: File;

@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { afterEach, beforeEach, test } from 'node:test';
 
+const { isAuthorizedCronRequest } = await import('@/lib/secret-compare');
 const { withRoute } = await import('@/lib/api/route');
 const stripe = await import('@/app/api/webhooks/stripe/route');
-const cleanup = await import('@/app/api/admin/cleanup/files/route');
 const sync = await import('@/app/api/admin/liturgical-calendar/sync/route');
 const star = await import('@/app/api/songs/[id]/star/route');
 const proxy = (await import('@/proxy')).default as unknown as (request: unknown) => Promise<Response>;
 
-beforeEach(() => reset({ Song: [{ id: 's1', slug: 'um', title: 'Um' }], Star: [], SongFile: [], SongSubmission: [] }));
+beforeEach(() => reset({ Song: [{ id: 's1', slug: 'um', title: 'Um' }], Star: [] }));
 afterEach(assertNoNetwork);
 
 test('the test environment refuses real network access', async () => {
@@ -92,31 +92,21 @@ test('the Stripe webhook fails closed without a configured secret', async () => 
 });
 
 test('cron endpoints need the secret or an administrator', async () => {
-  const path = '/api/admin/cleanup/files';
+  const path = '/api/admin/liturgical-calendar/sync';
   const bearer = (token: string) => ({ headers: { authorization: `Bearer ${token}` } });
-  await refused(401, ANONYMOUS, cleanup.GET, path);
-  await refused(401, ANONYMOUS, cleanup.GET, path, bearer('wrong'));
-  for (const person of ['user', 'reviewer', 'banned'] as const) {
-    await refused(403, person, cleanup.GET, path);
-    await refused(403, person, cleanup.POST, path, { method: 'POST' });
-  }
-  // The secret does not open the manual scan.
-  await refused(401, ANONYMOUS, cleanup.POST, path, { method: 'POST', ...bearer('test-cron-secret') });
-  assert.equal((await call(ANONYMOUS, cleanup.GET, path, bearer('test-cron-secret'))).status, 200);
-  assert.equal((await call('admin', cleanup.GET, path)).status, 200);
-
-  const syncPath = '/api/admin/liturgical-calendar/sync';
-  await refused(401, ANONYMOUS, sync.GET, syncPath, bearer('wrong'));
+  assert.equal(isAuthorizedCronRequest(new Headers(bearer('test-cron-secret').headers)), true);
+  await refused(401, ANONYMOUS, sync.GET, path);
+  await refused(401, ANONYMOUS, sync.GET, path, bearer('wrong'));
   // A signed-in administrator cannot start a sync with a link.
-  await refused(401, 'admin', sync.GET, syncPath);
-  await refused(401, 'reviewer', sync.POST, syncPath, { method: 'POST' });
+  await refused(401, 'admin', sync.GET, path);
+  await refused(401, 'reviewer', sync.POST, path, { method: 'POST' });
 });
 
 test('an unset cron secret never matches', async () => {
   const secret = process.env.CRON_SECRET;
   delete process.env.CRON_SECRET;
   try {
-    await refused(401, ANONYMOUS, cleanup.GET, '/api/admin/cleanup/files', { headers: { authorization: 'Bearer ' } });
+    await refused(401, ANONYMOUS, sync.GET, '/api/admin/liturgical-calendar/sync', { headers: { authorization: 'Bearer ' } });
   } finally {
     process.env.CRON_SECRET = secret;
   }
