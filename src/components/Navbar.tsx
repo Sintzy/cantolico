@@ -6,6 +6,7 @@ import { UserButton } from "@clerk/nextjs";
 import Link from "next/link";
 import Image from "next/image";
 import * as Icons from "@/lib/site-images";
+import { MobileMenu } from "./MobileMenu";
 import { ThemeToggle } from "./ThemeToggle";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -100,7 +101,7 @@ export default function Navbar() {
         {/* Logo */}
         <Link href="/" onClick={close} aria-label="Cantólico — página inicial" className="flex items-center gap-2 shrink-0 mr-2">
           <Image src={Icons.SITE_IMAGES.logo} alt="Cantólico" width={26} height={26} className="dark:invert" />
-          <span className="hidden sm:inline text-base font-semibold text-stone-900 tracking-tight">
+          <span className="text-base font-semibold text-stone-900 tracking-tight">
             Can<span className="text-rose-700">♱</span>ólico!
           </span>
           <span className="hidden sm:inline text-[10px] font-semibold tracking-wide text-stone-500 bg-stone-100 rounded px-1 py-0.5 leading-none select-none">v2.2</span>
@@ -247,8 +248,8 @@ export default function Navbar() {
                 className="fixed inset-x-0 top-16 z-[61] max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain border-b border-t border-stone-200 bg-white shadow-lg lg:hidden"
               >
                 <DialogPrimitive.Title className="sr-only">Menu de navegação</DialogPrimitive.Title>
-                <div className="mx-auto max-w-screen-xl px-5 py-4 space-y-1">
-                  <div className="relative mb-3" role="search">
+                <div className="mx-auto max-w-screen-sm space-y-4 px-5 py-4 safe-area-pb">
+                  <div className="relative" role="search">
                     <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-400" aria-hidden="true" />
                     <input
                       type="search"
@@ -259,35 +260,12 @@ export default function Navbar() {
                       className="h-11 w-full rounded-lg border border-stone-200 bg-stone-50 pl-9 pr-3 text-base text-stone-800 outline-none focus:border-stone-400"
                     />
                   </div>
-                  {searchQuery.trim() && (
-                    <div className="mb-3 rounded-xl border border-stone-200 overflow-hidden">
-                      {searchPanel(5)}
+                  {searchQuery.trim() ? (
+                    <div className="overflow-hidden rounded-xl border border-stone-200">
+                      {searchPanel(8)}
                     </div>
-                  )}
-                  {[
-                    { href: "/musics", icon: Music, label: "Músicas" },
-                    { href: "/sugestoes", icon: Sparkles, label: "Sugestões" },
-                    { href: "/missas", icon: Church, label: "Missas" },
-                    { href: "/playlists/explore", icon: Globe, label: "Playlists públicas" },
-                    ...(session?.user ? [{ href: "/playlists", icon: Heart, label: "Minhas playlists" }] : [{ href: "/sign-in", icon: Heart, label: "Iniciar sessão" }]),
-                    { href: "/pricing", icon: Crown, label: "Planos" },
-                    { href: session?.user ? "/missas/create" : "/sign-in", icon: Plus, label: "Nova Missa" },
-                    { href: "/studio/new", icon: Plus, label: "Nova música" },
-                    ...(session?.user ? [{ href: "/studio", icon: PenLine, label: "Studio" }] : []),
-                    ...(session?.user ? [{ href: "/account", icon: Settings, label: "Minha Conta" }] : []),
-                    ...(session?.user ? [{ href: "/starred-songs", icon: Heart, label: "Favoritos" }] : []),
-                    ...(showAdmin ? [{ href: "/admin/dashboard", icon: Crown, label: "Admin" }] : []),
-                  ].map(item => (
-                    <Link key={item.label} href={item.href} prefetch={false} onClick={close} className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-stone-700 hover:bg-stone-50">
-                      <item.icon className="h-4 w-4 text-stone-400" aria-hidden="true" />
-                      {item.label}
-                    </Link>
-                  ))}
-                  {!session?.user && (
-                    <div className="border-t border-stone-100 pt-3 mt-2 flex gap-2">
-                      <Link href="/sign-in" prefetch={false} onClick={close} className="flex-1 text-center py-2.5 text-sm font-medium text-stone-700 border border-stone-200 rounded-lg hover:bg-stone-50">Entrar</Link>
-                      <Link href="/sign-up" prefetch={false} onClick={close} className="flex-1 text-center py-2.5 text-sm font-medium text-white bg-stone-900 rounded-lg hover:bg-rose-700 transition-colors">Criar conta</Link>
-                    </div>
+                  ) : (
+                    <MobileMenu signedIn={Boolean(session?.user)} admin={showAdmin} onNavigate={close} />
                   )}
                   <DialogPrimitive.Close className="sr-only focus:not-sr-only focus:block focus:w-full focus:py-3 focus:text-center focus:text-sm">Fechar menu</DialogPrimitive.Close>
                 </div>
