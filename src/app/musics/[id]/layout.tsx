@@ -1,7 +1,10 @@
 import { Metadata } from "next";
 import { getPublicSong } from "@/lib/data/songs";
 import { toLyricsText } from "@/lib/music";
-import { buildMetadata, absoluteUrl, serializeJsonLd } from "@/lib/seo";
+import { buildMetadata, serializeJsonLd } from "@/lib/seo";
+import { songDescription, songStructuredData } from "@/lib/seo/song";
+import { buildBreadcrumbJsonLd } from "@/lib/seo/structured";
+import type { PublicSong } from "@/lib/data/songs";
 import { getLiturgicalMomentLabel } from "@/lib/constants";
 
 interface MusicLayoutProps {
@@ -12,60 +15,35 @@ interface MusicLayoutProps {
 /** Missing songs and lookup failures both fall back to generic metadata. */
 const getSongForLayout = (id: string) => getPublicSong(id).catch(() => null);
 
-const seoText = (source?: string | null) => toLyricsText(source ?? '').replace(/\s+/g, ' ').trim();
-
-function truncateDescription(text: string, maxLength = 155) {
-  if (text.length <= maxLength) return text;
-
-  const trimmed = text.slice(0, maxLength - 1);
-  const lastSpace = trimmed.lastIndexOf(" ");
-  return `${trimmed.slice(0, lastSpace > 80 ? lastSpace : trimmed.length).trim()}...`;
-}
+const seoSong = (song: PublicSong) => ({
+  title: song.title,
+  slug: song.slug,
+  author: song.author,
+  createdAt: song.createdAt,
+  moments: song.moments.map(getLiturgicalMomentLabel),
+  tags: song.tags,
+  lyrics: toLyricsText(song.currentVersion?.sourceText ?? ""),
+});
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
+  const song = await getSongForLayout(id);
 
-  try {
-    const song = await getSongForLayout(id);
-
-    if (!song?.slug) {
-      return buildMetadata({
-        title: "Música não encontrada",
-        description: "Esta música não existe no nosso cancioneiro.",
-        path: `/musics/${id}`,
-        index: false,
-      });
-    }
-
-    const moments = Array.isArray(song.moments) ? song.moments : [];
-    const momentLabels = moments.map(m => getLiturgicalMomentLabel(m)).filter(Boolean);
-    const songVersion = song.currentVersion as { sourceText?: string | null } | { sourceText?: string | null }[] | null;
-    const sourceText = Array.isArray(songVersion)
-      ? songVersion[0]?.sourceText
-      : songVersion?.sourceText;
-    const lyricExcerpt = truncateDescription(seoText(sourceText), 120);
-
-    const descParts = [`${song.title} com letra e acordes`];
-    if (song.author) descParts.push(`por ${song.author}`);
-    if (momentLabels.length) descParts.push(`para ${momentLabels.join(', ')}`);
-    descParts.push('em português');
-
-    if (lyricExcerpt) descParts.push(`Letra: ${lyricExcerpt}`);
-
+  if (!song?.slug) {
     return buildMetadata({
-      title: `${song.title} | Letra e Acordes`,
-      description: descParts.join(' ') + '.',
-      path: `/musics/${song.slug}`,
-      type: "article",
-    });
-  } catch {
-    return buildMetadata({
-      title: "Erro ao carregar música",
-      description: "Ocorreu um erro ao carregar esta música.",
+      title: "Música não encontrada",
+      description: "Esta música não existe no nosso cancioneiro.",
       path: `/musics/${id}`,
       index: false,
     });
   }
+
+  return buildMetadata({
+    title: `${song.title} — Letra e Acordes`,
+    description: songDescription(seoSong(song)),
+    path: `/musics/${song.slug}`,
+    type: "article",
+  });
 }
 
 export default async function MusicLayout({ children, params }: MusicLayoutProps) {
@@ -73,27 +51,14 @@ export default async function MusicLayout({ children, params }: MusicLayoutProps
   const song = await getSongForLayout(id);
 
   const jsonLd = song?.slug
-    ? serializeJsonLd({
-        "@context": "https://schema.org",
-        "@type": "MusicComposition",
-        name: song.title,
-        composer: { "@type": "Person", name: song.author || "Tradicional" },
-        genre: ["Música Católica", "Liturgia", "Sacred Music"],
-        inLanguage: "pt-PT",
-        url: absoluteUrl(`/musics/${song.slug}`),
-        keywords: [
-          song.title,
-          `${song.title} letra`,
-          `${song.title} acordes`,
-          ...(Array.isArray(song.moments) ? song.moments.map(m => getLiturgicalMomentLabel(m)) : []),
-          ...(song.tags || []),
-          "cânticos católicos",
-          "música litúrgica",
-        ].join(", "),
-        publisher: { "@type": "Organization", name: "Cantólico", url: absoluteUrl("/") },
-        datePublished: song.createdAt,
-        audience: { "@type": "Audience", audienceType: "Católicos" },
-      })
+    ? serializeJsonLd([
+        songStructuredData(seoSong(song)),
+        buildBreadcrumbJsonLd([
+          { name: "Início", path: "/" },
+          { name: "Cânticos", path: "/musics" },
+          { name: song.title, path: `/musics/${song.slug}` },
+        ]),
+      ])
     : null;
 
   return (
