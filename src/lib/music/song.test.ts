@@ -286,6 +286,12 @@ test('the key is judged from all the chords, not just the first', () => {
   assert.equal(key('G C Am F G C'), 'C');
   // "Comei do pão": introduction on C, but it lives and ends in G.
   assert.equal(key('C Am D G G C Am D B7 Em D G D B7 Em Bm C Am D D7 G'), 'G');
+  // The real "Comei do pão" ends on D7, leading back to the refrain in G.
+  assert.equal(key('C Am D G G C Am D B7 Em D G D B7 Em Bm C Am D D7 G Em Bm C Am D D7'), 'G');
+  // "Água" stops on the dominant to loop round; its D7 chords point to G.
+  assert.equal(key('G D G D G Em Am7 D G Em Am7 D G D7 G Em Am7 D G Em G D'), 'G');
+  // "Embarcar": B7 everywhere is the dominant of E.
+  assert.equal(key('B7 F# F#7 B7 C#m7 F# B7 G#m C#m7 F# E F# B7 E F# B7'), 'E');
   // Minor songs, with the major dominant.
   assert.equal(key('Am Dm E7 Am'), 'Am');
   assert.equal(key('Em C D B7 Em'), 'Em');

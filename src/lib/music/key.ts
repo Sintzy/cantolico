@@ -7,6 +7,9 @@ import { pitchOf, noteName, type Chord, type SongKey } from './chords';
 
 type Quality = 'major' | 'minor' | 'diminished' | 'open';
 
+/** A major chord with a minor seventh (D7, D9, D13) pulls towards another chord. */
+const isDominantSeventh = (chord: Chord) => qualityOf(chord) === 'major' && /^(7|9|11|13)/.test(chord.suffix);
+
 function qualityOf({ suffix }: Chord): Quality {
   if (/^(dim|°|º|ø)|b5/.test(suffix)) return 'diminished';
   if (/^(m(?!aj)|min|-)/.test(suffix)) return 'minor';
@@ -31,12 +34,14 @@ const MINOR: Scale = {
 /** A chord on a scale degree but of another quality (a secondary dominant, say). */
 const BORROWED = 0.3;
 const FOREIGN = -0.8;
-const ENDS_HOME = 1;
+const ENDS_HOME = 0.5;
 const STARTS_HOME = 0.4;
 
 function fit(chord: Chord, tonic: number, scale: Scale) {
   const degree = scale[(pitchOf(chord.root) - tonic + 12) % 12];
   if (!degree) return FOREIGN;
+  // A dominant seventh belongs on the fifth degree; elsewhere it points away.
+  if (isDominantSeventh(chord) && (pitchOf(chord.root) - tonic + 12) % 12 !== 7) return BORROWED;
   const quality = qualityOf(chord);
   return quality === 'open' ? Math.max(...Object.values(degree)) : degree[quality] ?? BORROWED;
 }
@@ -52,7 +57,7 @@ export function estimateKey(chords: Chord[]): SongKey | null {
   for (let tonic = 0; tonic < 12; tonic++) {
     for (const minor of [false, true]) {
       const scale = minor ? MINOR : MAJOR;
-      const home = (chord: Chord) => pitchOf(chord.root) === tonic && ['open', minor ? 'minor' : 'major'].includes(qualityOf(chord));
+      const home = (chord: Chord) => pitchOf(chord.root) === tonic && !isDominantSeventh(chord) && ['open', minor ? 'minor' : 'major'].includes(qualityOf(chord));
       const score = chords.reduce((sum, chord) => sum + fit(chord, tonic, scale), 0) / chords.length
         + (home(last) ? ending : 0)
         + (home(first) ? STARTS_HOME : 0);
