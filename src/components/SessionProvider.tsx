@@ -18,15 +18,15 @@ export default function AuthSessionProvider({
         variables: {
           colorPrimary: "var(--clerk-color-primary)",
           colorBackground: "var(--clerk-color-background)",
-          colorText: "var(--clerk-color-foreground)",
-          colorTextOnPrimaryBackground: "var(--clerk-color-primary-foreground)",
-          colorInputBackground: "var(--clerk-color-input)",
-          colorInputText: "var(--clerk-color-input-foreground)",
+          colorForeground: "var(--clerk-color-foreground)",
+          colorPrimaryForeground: "var(--clerk-color-primary-foreground)",
+          colorInput: "var(--clerk-color-input)",
+          colorInputForeground: "var(--clerk-color-input-foreground)",
           colorDanger: "var(--clerk-color-danger)",
           colorSuccess: "var(--clerk-color-success)",
           colorWarning: "var(--clerk-color-warning)",
           borderRadius: "var(--clerk-border-radius)",
-          spacingUnit: "var(--clerk-spacing)",
+          spacing: "var(--clerk-spacing)",
         },
       }}
     >

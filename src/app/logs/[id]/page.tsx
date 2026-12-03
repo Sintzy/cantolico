@@ -7,24 +7,7 @@ import Link from 'next/link';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { 
-  ArrowLeft, 
-  Clock, 
-  User, 
-  Globe, 
-  Server, 
-  Code,
-  AlertCircle,
-  Info,
-  AlertTriangle,
-  Bug,
-  Skull,
-  Shield,
-  Copy,
-  Eye,
-  Archive
-} from 'lucide-react';
-import { useLogger } from '@/hooks/useLogger';
+import { ArrowLeft, User, Globe, Server, Code, AlertCircle, Info, AlertTriangle, Bug, Skull, Shield, Copy, Eye, Archive } from 'lucide-react';
 
 // ================================================
 // INTERFACES
@@ -120,7 +103,6 @@ export default function LogDetailPage() {
   const { data: session, status } = useSession();
   const router = useRouter();
   const params = useParams();
-  const logger = useLogger();
   
   const [log, setLog] = useState<LogEntry | null>(null);
   const [relatedLogs, setRelatedLogs] = useState<RelatedLog[]>([]);
@@ -156,13 +138,6 @@ export default function LogDetailPage() {
         setLog(data.log);
         setRelatedLogs(data.relatedLogs || []);
         setSecurityAlerts(data.securityAlerts || []);
-        
-        // Log da visualização
-        // logger.adminLog('Visualização de log detalhado', `log-${params.id}`, {
-        //   logLevel: data.log.level,
-        //   logCategory: data.log.category,
-        //   hasSecurityAlerts: data.securityAlerts?.length > 0
-        // });
       } else {
         console.error('Erro ao carregar log:', data.error);
         if (response.status === 404) {
@@ -171,10 +146,6 @@ export default function LogDetailPage() {
       }
     } catch (error) {
       console.error('Erro ao carregar log:', error);
-      // logger.error('SYSTEM', 'Erro ao carregar detalhes do log', {
-      //   logId: params.id,
-      //   error: error instanceof Error ? error.message : 'Erro desconhecido'
-      // });
     } finally {
       setLoading(false);
     }
@@ -204,11 +175,6 @@ export default function LogDetailPage() {
 
       if (response.ok) {
         setLog(prev => prev ? { ...prev, archived: !prev.archived } : null);
-        // logger.adminLog(
-        //   log.archived ? 'Log desarquivado' : 'Log arquivado', 
-        //   `log-${log.id}`,
-        //   { action: log.archived ? 'unarchive' : 'archive' }
-        // );
       }
     } catch (error) {
       console.error('Erro ao arquivar/desarquivar log:', error);
@@ -637,11 +603,11 @@ export default function LogDetailPage() {
                       <span className="text-xs text-gray-500">
                         {formatDate(relatedLog.created_at)}
                       </span>
-                      <Link href={`/logs/${relatedLog.id}`}>
-                        <Button variant="ghost" size="sm">
-                          <Eye className="h-3 w-3" />
-                        </Button>
-                      </Link>
+                      <Button variant="ghost" size="sm" asChild>
+                        <Link href={`/logs/${relatedLog.id}`} aria-label="Ver detalhes do log">
+                          <Eye className="h-3 w-3" aria-hidden="true" />
+                        </Link>
+                      </Button>
                     </div>
                   </div>
                   {relatedLog.user_email && (

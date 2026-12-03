@@ -11,6 +11,9 @@ export const metadata = buildMetadata({
   type: 'website',
 });
 
+// The checkout result arrives in the query string.
+export const dynamic = 'force-dynamic';
+
 const freeCommitments = [
   'Pesquisar e consultar cânticos continua gratuito',
   'Favoritos e repertórios simples continuam disponíveis',
@@ -39,7 +42,7 @@ export default function DonationsPage({
   searchParams?: Promise<{ donativo?: string }>;
 }) {
   return (
-    <main className="min-h-screen bg-background text-foreground">
+    <div className="min-h-screen bg-background text-foreground">
       <section className="border-b border-border px-4 pt-20 pb-10 sm:px-6 md:pt-28 md:pb-14">
         <div className="mx-auto max-w-screen-xl">
           <Link href="/pricing" className="mb-8 inline-flex items-center text-sm text-muted-foreground transition-colors hover:text-foreground">
@@ -183,7 +186,7 @@ export default function DonationsPage({
           </aside>
         </div>
       </section>
-    </main>
+    </div>
   );
 }
 

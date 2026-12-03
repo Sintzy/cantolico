@@ -1,29 +1,34 @@
 import { NextRequest, NextResponse } from "next/server";
 import { adminSupabase } from "@/lib/supabase-admin";
-import { getClerkSession } from "@/lib/api-middleware";
+import { ilikeAnyFilter, parsePagination } from "@/lib/postgrest";
+import { denyAll, requireReviewer } from '@/lib/admin-auth';
+
+const DENIAL = denyAll({ status: 403, error: 'Acesso negado' });
+
+const SORTABLE = new Set(["createdAt", "title", "status", "type"]);
+const STATUSES = new Set(["PENDING", "APPROVED", "REJECTED"]);
+const TYPES = new Set(["ACORDES", "PARTITURA"]);
+const INSTRUMENTS = new Set(["ORGAO", "GUITARRA", "PIANO", "CORO", "OUTRO"]);
 
 // /api/admin/submissions?page=1&limit=20&q=&status=
 export async function GET(req: NextRequest) {
   try {
-    const session = await getClerkSession();
-    
-    if (!session || (session.user.role !== 'ADMIN' && session.user.role !== 'REVIEWER')) {
-      return NextResponse.json({ error: 'Acesso negado' }, { status: 403 });
-    }
+    const { error: denied } = await requireReviewer(DENIAL);
+    if (denied) return denied;
 
     const { searchParams } = new URL(req.url);
-    const q = searchParams.get("q") || "";
-    const page = parseInt(searchParams.get("page") || "1", 10);
-    const limit = parseInt(searchParams.get("limit") || "20", 10);
-    const skip = (page - 1) * limit;
-    
+    const q = (searchParams.get("q") || "").trim().slice(0, 100);
+    // The review page asks for up to 1000 rows to compute its totals.
+    const { page, limit, offset: skip } = parsePagination(searchParams.get("page"), searchParams.get("limit"), { maxLimit: 1000 });
+
     // Filter parameters
     const status = searchParams.get("status");
     const type = searchParams.get("type");
     const instrument = searchParams.get("instrument");
-    
+
     // Sort parameters
-    const sortBy = searchParams.get("sortBy") || "createdAt";
+    const requestedSort = searchParams.get("sortBy") || "createdAt";
+    const sortBy = SORTABLE.has(requestedSort) ? requestedSort : "createdAt";
     const sortOrder = searchParams.get("sortOrder") || "desc";
 
     // Build optimized query - apply filters at database level
@@ -48,18 +53,21 @@ export async function GET(req: NextRequest) {
 
     // Apply filters at database level (more efficient)
     if (q) {
-      query = query.or(`title.ilike.%${q}%,tags.cs.{${q}}`);
+      const titleFilter = ilikeAnyFilter(['title'], q);
+      // The tag clause is added only for plain words, so it cannot alter the filter.
+      const tag = /^[\p{L}\p{N} _-]+$/u.test(q) ? `,tags.cs.{"${q.toLowerCase()}"}` : '';
+      query = query.or(titleFilter + tag);
     }
     
-    if (status && status !== "all") {
+    if (status && STATUSES.has(status)) {
       query = query.eq('status', status);
     }
     
-    if (type && type !== "all") {
+    if (type && TYPES.has(type)) {
       query = query.eq('type', type);
     }
     
-    if (instrument && instrument !== "all") {
+    if (instrument && INSTRUMENTS.has(instrument)) {
       query = query.eq('mainInstrument', instrument);
     }
 
@@ -70,7 +78,7 @@ export async function GET(req: NextRequest) {
     const { data: rawSubmissions, error, count: total } = await query;
 
     if (error) {
-      console.error('Error fetching submissions:', error);
+      console.error('Error fetching submissions:', { code: error.code });
       return NextResponse.json({ error: 'Erro ao buscar submissões' }, { status: 500 });
     }
 
@@ -81,7 +89,7 @@ export async function GET(req: NextRequest) {
     
     let moderationByUser = new Map();
     if (submitterIds.length > 0) {
-      const { data: moderationRecords } = await adminSupabase
+      const { data: moderationRecords, error: moderationError } = await adminSupabase
         .from('UserModeration')
         .select(`
           userId,
@@ -92,10 +100,12 @@ export async function GET(req: NextRequest) {
           moderatorNote,
           moderatedAt,
           expiresAt,
-          moderatedBy
+          moderatedById
         `)
         .in('userId', submitterIds)
         .order('moderatedAt', { ascending: false });
+
+      if (moderationError) console.error('Error fetching moderation records:', { code: moderationError.code });
 
       // Group by userId (latest only)
       moderationRecords?.forEach((mod: any) => {

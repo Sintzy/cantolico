@@ -2,8 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import pptxgen from 'pptxgenjs';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
 import { getClerkSession } from '@/lib/api-middleware';
-import { transposeText } from '@/lib/chord-processor';
-import { findMembershipByEmail } from '@/lib/mass-collaboration';
+import { isChord, normalizeSongSource, transposeSource } from '@/lib/music';
 import { premiumRequiredResponse, userCanUseFeature } from '@/lib/premium';
 import {
   createSongSlideLayout,
@@ -12,6 +11,8 @@ import {
   sanitiseExportFilename,
   stripSongMarkup,
 } from '@/lib/mass-export';
+import { canViewMass } from '@/lib/data/masses';
+import { withRoute } from '@/lib/api/route';
 
 const SLIDE_WIDTH = 13.333;
 const SLIDE_HEIGHT = 7.5;
@@ -47,20 +48,18 @@ function formatDate(date: string | null): string | null {
   });
 }
 
+/** Keeps chords visible on the slide: brackets are removed, one space after each. */
 function cleanChordText(value: string): string {
-  return value
-    .replace(/^\s*#mic#\s*\r?\n?/i, '')
+  return normalizeSongSource(value)
     .replace(/\*\*|__|~~/g, '')
-    .replace(/^\s*\[(?:[A-G](?:#|b)?(?:maj|min|m|sus|dim|aug|add)?\d*(?:\/[A-G](?:#|b)?)?|N\.?C\.?)\s*$/gim, '')
-    .replace(/\[([^\]]+)\]/g, '$1 ')
-    .replace(/\r\n?/g, '\n');
+    .replace(/\[([^[\]]+)\]/g, (match, inner: string) => (isChord(inner) ? `${inner} ` : match));
 }
 
 function normaliseForProjection(value: string, withChords: boolean): string {
   return withChords ? cleanChordText(value) : stripSongMarkup(value);
 }
 
-export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function handleGET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
     const session = await getClerkSession();
@@ -82,7 +81,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
           id, moment, order, note, transpose,
           Song!MassItem_songId_fkey (
             id, title, author, capo,
-            SongVersion!SongVersion_songId_fkey (sourceText, lyricsPlain)
+            SongVersion!Song_currentVersionId_fkey (sourceText, lyricsPlain)
           )
         )
       `)
@@ -93,17 +92,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       return NextResponse.json({ error: 'Missa não encontrada' }, { status: 404 });
     }
 
-    const isOwner = session.user.id === massData.userId;
-    const isAdmin = session.user.role === 'ADMIN';
-    if (massData.visibility === 'PRIVATE' && !isOwner && !isAdmin) {
-      const { data: memberships, error: membershipError } = await supabase
-        .from('MassMember')
-        .select('userEmail, status')
-        .eq('massId', id);
-      const membership = membershipError ? null : findMembershipByEmail(memberships, session.user.email);
-      if (membership?.status !== 'ACCEPTED') {
-        return NextResponse.json({ error: 'Não tens permissão para exportar esta missa' }, { status: 403 });
-      }
+    if (!(await canViewMass(id, massData, session.user))) {
+      return NextResponse.json({ error: 'Não tens permissão para exportar esta missa' }, { status: 403 });
     }
 
     // The UI has always presented PowerPoint as Premium. Enforce that promise
@@ -236,14 +226,12 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
       for (const item of items) {
         const song = item.Song;
-        const version = song?.SongVersion?.[0];
+        const version = Array.isArray(song?.SongVersion) ? song.SongVersion[0] : song?.SongVersion;
         if (!song || !version) continue;
 
-        const originalText = withChords
-          ? (version.sourceText || version.lyricsPlain || '')
-          : (version.lyricsPlain || version.sourceText || '');
+        const originalText = version.sourceText || version.lyricsPlain || '';
         const transposedText = withChords && item.transpose
-          ? transposeText(originalText, item.transpose)
+          ? transposeSource(originalText, item.transpose)
           : originalText;
         const layout = createSongSlideLayout(normaliseForProjection(transposedText, withChords));
         if (layout.columns.every(column => column.length === 0)) continue;
@@ -300,3 +288,5 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     return NextResponse.json({ error: 'Erro ao exportar PowerPoint' }, { status: 500 });
   }
 }
+
+export const GET = withRoute({ auth: 'public' }, handleGET);

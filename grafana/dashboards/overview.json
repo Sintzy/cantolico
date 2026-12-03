@@ -1,0 +1,468 @@
+{
+ "uid": "cantolico-api-overview",
+ "title": "Cantólico — Visão geral",
+ "tags": [
+  "cantolico"
+ ],
+ "schemaVersion": 39,
+ "time": {
+  "from": "now-7d",
+  "to": "now"
+ },
+ "refresh": "5m",
+ "links": [
+  {
+   "type": "dashboards",
+   "tags": [
+    "cantolico"
+   ],
+   "title": "Cantólico",
+   "asDropdown": true
+  }
+ ],
+ "panels": [
+  {
+   "type": "stat",
+   "title": "Site agora (fração de sondas OK)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "grafanacloud-prom"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "avg(probe_success{job=\"cantolico-healthcheck\"})",
+     "queryType": "instant",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red",
+        "value": null
+       },
+       {
+        "color": "green",
+        "value": 0.99
+       }
+      ]
+     }
+    }
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 5,
+    "h": 4
+   },
+   "id": 1
+  },
+  {
+   "type": "stat",
+   "title": "Disponibilidade no período",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "grafanacloud-prom"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "avg(avg_over_time(probe_success{job=\"cantolico-healthcheck\"}[$__range]))",
+     "queryType": "instant",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red",
+        "value": null
+       },
+       {
+        "color": "green",
+        "value": 0.99
+       }
+      ]
+     }
+    }
+   },
+   "gridPos": {
+    "x": 5,
+    "y": 0,
+    "w": 5,
+    "h": 4
+   },
+   "id": 2
+  },
+  {
+   "type": "stat",
+   "title": "Certificado TLS (dias)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "grafanacloud-prom"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "(min(probe_ssl_earliest_cert_expiry{job=\"cantolico-healthcheck\"}) - time()) / 86400",
+     "queryType": "instant",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red",
+        "value": null
+       },
+       {
+        "color": "green",
+        "value": 14
+       }
+      ]
+     }
+    }
+   },
+   "gridPos": {
+    "x": 10,
+    "y": 0,
+    "w": 4,
+    "h": 4
+   },
+   "id": 3
+  },
+  {
+   "type": "stat",
+   "title": "Pedidos registados",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(count_over_time({app=\"cantolico\",environment=\"production\",category=\"api\"} |= \"request-end\" | json | __error__=\"\" [$__range])) or vector(0)",
+     "queryType": "instant",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "description": "Só os pedidos que a app regista: escritas, erros, lentos e algumas leituras.",
+   "gridPos": {
+    "x": 14,
+    "y": 0,
+    "w": 5,
+    "h": 4
+   },
+   "id": 4,
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "blue",
+        "value": null
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "type": "stat",
+   "title": "Erros 5xx",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(count_over_time({app=\"cantolico\",environment=\"production\",category=\"api\"} |= \"request-end\" | json | __error__=\"\" | http_status_code>=500 [$__range])) or vector(0)",
+     "queryType": "instant",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "gridPos": {
+    "x": 19,
+    "y": 0,
+    "w": 5,
+    "h": 4
+   },
+   "id": 5,
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "red",
+        "value": 1
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "Tempo de resposta das sondas",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "grafanacloud-prom"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "avg by (probe) (probe_duration_seconds{job=\"cantolico-healthcheck\"})",
+     "legendFormat": "{{probe}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    }
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 4,
+    "w": 12,
+    "h": 7
+   },
+   "id": 6
+  },
+  {
+   "type": "timeseries",
+   "title": "Erros por classe",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(count_over_time({app=\"cantolico\",environment=\"production\",category=\"api\"} |= \"request-end\" | json | __error__=\"\" | http_status_code>=500 [$__interval]))",
+     "legendFormat": "5xx"
+    },
+    {
+     "refId": "B",
+     "expr": "sum(count_over_time({app=\"cantolico\",environment=\"production\",category=\"api\"} |= \"request-end\" | json | __error__=\"\" | http_status_code>=400 | http_status_code<500 [$__interval]))",
+     "legendFormat": "4xx"
+    }
+   ],
+   "gridPos": {
+    "x": 12,
+    "y": 4,
+    "w": 12,
+    "h": 7
+   },
+   "id": 7
+  },
+  {
+   "type": "timeseries",
+   "title": "Latência da API",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "quantile_over_time(0.95, {app=\"cantolico\",environment=\"production\",category=\"api\"} |= \"request-end\" | json | __error__=\"\" | unwrap http_response_time_ms [$__interval]) by (service)",
+     "legendFormat": "p95"
+    },
+    {
+     "refId": "B",
+     "expr": "quantile_over_time(0.5, {app=\"cantolico\",environment=\"production\",category=\"api\"} |= \"request-end\" | json | __error__=\"\" | unwrap http_response_time_ms [$__interval]) by (service)",
+     "legendFormat": "p50"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ms"
+    }
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 11,
+    "w": 12,
+    "h": 7
+   },
+   "id": 8
+  },
+  {
+   "type": "timeseries",
+   "title": "Pedidos registados ao longo do tempo",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(count_over_time({app=\"cantolico\",environment=\"production\",category=\"api\"} |= \"request-end\" | json | __error__=\"\" [$__interval]))",
+     "legendFormat": "pedidos"
+    }
+   ],
+   "gridPos": {
+    "x": 12,
+    "y": 11,
+    "w": 12,
+    "h": 7
+   },
+   "id": 9
+  },
+  {
+   "type": "bargauge",
+   "title": "Rotas mais lentas (p95, ms)",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sort_desc(topk(12, quantile_over_time(0.95, {app=\"cantolico\",environment=\"production\",category=\"api\"} |= \"request-end\" | json | __error__=\"\" | label_format route=`{{ regexReplaceAll \"[0-9a-f]{8}-[0-9a-f-]{27}|\\\\bc[a-z0-9]{24}\\\\b|\\\\b[0-9]+\\\\b\" .http_path \":id\" }}` | unwrap http_response_time_ms [$__range]) by (route)))",
+     "legendFormat": "{{route}}",
+     "queryType": "instant",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "options": {
+    "orientation": "horizontal",
+    "displayMode": "basic",
+    "reduceOptions": {
+     "values": true,
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": ""
+    }
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 18,
+    "w": 12,
+    "h": 9
+   },
+   "id": 10,
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "blue"
+     }
+    }
+   }
+  },
+  {
+   "type": "bargauge",
+   "title": "Rotas com mais erros",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "topk(12, sum by (route, http_status_code) (count_over_time({app=\"cantolico\",environment=\"production\",category=\"api\"} |= \"request-end\" | json | __error__=\"\" | http_status_code>=400 | label_format route=`{{ regexReplaceAll \"[0-9a-f]{8}-[0-9a-f-]{27}|\\\\bc[a-z0-9]{24}\\\\b|\\\\b[0-9]+\\\\b\" .http_path \":id\" }}` [$__range])))",
+     "legendFormat": "{{http_status_code}} {{route}}",
+     "queryType": "instant",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "options": {
+    "orientation": "horizontal",
+    "displayMode": "basic",
+    "reduceOptions": {
+     "values": true,
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": ""
+    }
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 18,
+    "w": 12,
+    "h": 9
+   },
+   "id": 11,
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "blue"
+     },
+     "noValue": "Sem erros"
+    }
+   }
+  },
+  {
+   "type": "logs",
+   "title": "Erros recentes",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "{app=\"cantolico\",environment=\"production\",level=\"error\"}"
+    }
+   ],
+   "options": {
+    "showTime": true,
+    "wrapLogMessage": true,
+    "sortOrder": "Descending"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 27,
+    "w": 24,
+    "h": 9
+   },
+   "id": 12
+  }
+ ]
+}

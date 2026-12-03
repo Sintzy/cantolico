@@ -1,0 +1,243 @@
+{
+ "uid": "cantolico-email",
+ "title": "Cantólico — Email",
+ "tags": [
+  "cantolico"
+ ],
+ "schemaVersion": 39,
+ "time": {
+  "from": "now-30d",
+  "to": "now"
+ },
+ "refresh": "5m",
+ "links": [
+  {
+   "type": "dashboards",
+   "tags": [
+    "cantolico"
+   ],
+   "title": "Cantólico",
+   "asDropdown": true
+  }
+ ],
+ "panels": [
+  {
+   "type": "stat",
+   "title": "Aceites pelo Resend",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(count_over_time({app=\"cantolico\",environment=\"production\",category=\"email\"} |~ \"email.send ok|Email sent successfully\" [$__range])) or vector(0)",
+     "queryType": "instant",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "description": "Aceite para envio; não confirma a entrega na caixa de correio.",
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 8,
+    "h": 4
+   },
+   "id": 1,
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "blue",
+        "value": null
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "type": "stat",
+   "title": "Falhados",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(count_over_time({app=\"cantolico\",environment=\"production\",category=\"email\",level=\"error\"} [$__range])) or vector(0)",
+     "queryType": "instant",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "gridPos": {
+    "x": 8,
+    "y": 0,
+    "w": 8,
+    "h": 4
+   },
+   "id": 2,
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "red",
+        "value": 1
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "type": "stat",
+   "title": "Não enviados (endereço inválido ou sem configuração)",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(count_over_time({app=\"cantolico\",environment=\"production\",category=\"email\",level=\"warn\"} [$__range])) or vector(0)",
+     "queryType": "instant",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "gridPos": {
+    "x": 16,
+    "y": 0,
+    "w": 8,
+    "h": 4
+   },
+   "id": 3,
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "blue",
+        "value": null
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "Envios e falhas",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (level) (count_over_time({app=\"cantolico\",environment=\"production\",category=\"email\"} [$__interval]))",
+     "legendFormat": "{{level}}"
+    }
+   ],
+   "gridPos": {
+    "x": 0,
+    "y": 4,
+    "w": 24,
+    "h": 7
+   },
+   "id": 4
+  },
+  {
+   "type": "bargauge",
+   "title": "Por tipo e resultado (desde a 2.2)",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (details_email_type, details_outcome) (count_over_time({app=\"cantolico\",environment=\"production\"} |= \"email.send\" | json | details_operation=\"email.send\" [$__range]))",
+     "legendFormat": "{{details_email_type}} · {{details_outcome}}",
+     "queryType": "instant",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "options": {
+    "orientation": "horizontal",
+    "displayMode": "basic",
+    "reduceOptions": {
+     "values": true,
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": ""
+    }
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 11,
+    "w": 24,
+    "h": 9
+   },
+   "id": 5,
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "blue"
+     },
+     "noValue": "Sem dados"
+    }
+   }
+  },
+  {
+   "type": "logs",
+   "title": "Registo de email",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "{app=\"cantolico\",environment=\"production\",category=\"email\"}"
+    }
+   ],
+   "options": {
+    "showTime": true,
+    "wrapLogMessage": true,
+    "sortOrder": "Descending"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 20,
+    "w": 24,
+    "h": 9
+   },
+   "id": 6
+  }
+ ]
+}

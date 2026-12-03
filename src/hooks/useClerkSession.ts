@@ -1,7 +1,9 @@
 "use client";
 
-import { useUser, useClerk } from "@clerk/nextjs";
+import { useClerk, useUser } from "@clerk/nextjs";
 import { useMemo } from "react";
+
+import { parseRole, toAccessRole } from "@/lib/auth/roles";
 
 export function useSession() {
   const { user, isLoaded, isSignedIn } = useUser();
@@ -14,7 +16,8 @@ export function useSession() {
         name: user.fullName || null,
         email: user.primaryEmailAddress?.emailAddress || null,
         image: user.imageUrl || null,
-        role: (user.publicMetadata?.role as string) || "USER",
+        // Same mapping as the server session: SUPER_ADMIN is treated as ADMIN.
+        role: toAccessRole(parseRole(user.publicMetadata?.role) ?? "USER") as string,
         emailVerified: user.primaryEmailAddress?.verification?.status === "verified",
       },
     };
@@ -27,22 +30,8 @@ export function useSession() {
 
 export type SessionData = ReturnType<typeof useSession>["data"];
 
-/**
- * Função de signOut compatível com NextAuth
- */
+/** Ends the Clerk session and then navigates to `redirectUrl`. */
 export function useSignOut() {
   const { signOut } = useClerk();
-  return {
-    signOut: (options?: { callbackUrl?: string; redirect?: boolean }) => {
-      signOut({ redirectUrl: options?.callbackUrl || "/" });
-    }
-  };
-}
-
-// Export para compatibilidade com código que importa signOut diretamente
-export function signOut(options?: { callbackUrl?: string; redirect?: boolean }) {
-  // Esta função será chamada em componentes client
-  // Mas precisa do hook, então vamos usar window.location
-  const redirectUrl = options?.callbackUrl || "/";
-  window.location.href = `/sign-out?redirect_url=${encodeURIComponent(redirectUrl)}`;
+  return (redirectUrl = "/") => signOut({ redirectUrl });
 }

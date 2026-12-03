@@ -12,6 +12,8 @@ export const metadata: Metadata = buildMetadata({
   index: false,
 });
 
+export const dynamic = 'force-dynamic';
+
 export default async function StarredSongsPage() {
   const user = await getAuthenticatedUser();
 
@@ -40,7 +42,7 @@ export default async function StarredSongsPage() {
     .order('createdAt', { ascending: false });
 
   if (error) {
-    console.error('Error fetching starred songs:', error);
+    throw new Error(`Starred songs lookup failed: ${error.message}`);
   }
 
   // Get star counts for all starred songs

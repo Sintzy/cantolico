@@ -38,7 +38,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import EditPlaylistModal from '../../components/EditPlaylistModal';
+import PlaylistEditModal from '@/components/PlaylistEditModal';
 import { trackEvent } from '@/lib/umami';
 
 interface PlaylistMember {
@@ -90,6 +90,11 @@ function PlaylistsContent({ initialPlaylists }: PlaylistsClientProps) {
     trackEvent('playlists_list_view', { initialCount: safeInitialPlaylists.length });
   }, []);
 
+  // router.refresh() delivers new server data after an edit or deletion.
+  useEffect(() => {
+    setPlaylists(Array.isArray(initialPlaylists) ? initialPlaylists : []);
+  }, [initialPlaylists]);
+
   // Check for invitation messages
   useEffect(() => {
     const inviteAccepted = searchParams.get('invite_accepted');
@@ -122,7 +127,7 @@ function PlaylistsContent({ initialPlaylists }: PlaylistsClientProps) {
 
   if (!session?.user) {
     return (
-      <main className="min-h-screen bg-white">
+      <div className="min-h-screen bg-white">
         <div className="container mx-auto px-4 py-8">
           <div className="text-center py-12">
             <h1 className="text-2xl font-bold text-stone-900 mb-4">Playlists</h1>
@@ -132,7 +137,7 @@ function PlaylistsContent({ initialPlaylists }: PlaylistsClientProps) {
             </Button>
           </div>
         </div>
-      </main>
+      </div>
     );
   }
 
@@ -176,7 +181,7 @@ function PlaylistsContent({ initialPlaylists }: PlaylistsClientProps) {
       <div className="space-y-2">
         <Label className="text-stone-700 text-sm font-medium">Visibilidade</Label>
         <Select value={filterVisibility} onValueChange={setFilterVisibility}>
-          <SelectTrigger className="h-9 border-stone-200 bg-white rounded-lg text-stone-900">
+          <SelectTrigger aria-label="Visibilidade" className="h-9 border-stone-200 bg-white rounded-lg text-stone-900">
             <SelectValue placeholder="Todas" />
           </SelectTrigger>
           <SelectContent>
@@ -251,8 +256,8 @@ function PlaylistsContent({ initialPlaylists }: PlaylistsClientProps) {
                 {playlist.userRole === 'owner' && (
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
-                      <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
-                        <MoreVertical className="h-4 w-4" />
+                      <Button variant="ghost" size="sm" className="h-9 w-9 p-0" aria-label={`Opções da playlist ${playlist.name}`}>
+                        <MoreVertical className="h-4 w-4" aria-hidden="true" />
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
@@ -315,7 +320,7 @@ function PlaylistsContent({ initialPlaylists }: PlaylistsClientProps) {
                   <Users className="w-3.5 h-3.5" />
                   <span>{getMembersCount(playlist)} membro{getMembersCount(playlist) !== 1 ? 's' : ''}</span>
                 </div>
-                <span className="text-stone-400">
+                <span className="text-stone-500">
                   Atualizada em {formatDate(playlist.updatedAt)}
                 </span>
               </div>
@@ -334,7 +339,7 @@ function PlaylistsContent({ initialPlaylists }: PlaylistsClientProps) {
           <div className="flex items-center gap-3 mb-3">
             <span className="text-rose-700 text-sm">✝</span>
             <span className="h-px w-6 bg-stone-300" />
-            <span className="text-xs font-medium tracking-[0.18em] text-stone-400 uppercase">Coleções de Cânticos</span>
+            <span className="text-xs font-medium tracking-[0.18em] text-stone-500 uppercase">Coleções de Cânticos</span>
           </div>
           <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
             <h1 className="font-display text-4xl sm:text-5xl text-stone-900 leading-tight">As Minhas Playlists</h1>
@@ -363,8 +368,9 @@ function PlaylistsContent({ initialPlaylists }: PlaylistsClientProps) {
             <Input
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Pesquisar playlist..."
-              className="pl-10 h-10 w-full border-stone-200 bg-white rounded-lg text-stone-900 placeholder:text-stone-400"
+              aria-label="Pesquisar playlist"
+                placeholder="Pesquisar playlist..."
+              className="pl-10 h-10 w-full border-stone-200 bg-white rounded-lg text-stone-900 placeholder:text-stone-500"
             />
           </div>
         </div>
@@ -405,8 +411,9 @@ function PlaylistsContent({ initialPlaylists }: PlaylistsClientProps) {
                 <Input
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="Pesquisar playlist..."
-                  className="pl-10 h-10 w-full border-stone-200 bg-white rounded-lg text-stone-900 placeholder:text-stone-400"
+                  aria-label="Pesquisar playlist"
+                placeholder="Pesquisar playlist..."
+                  className="pl-10 h-10 w-full border-stone-200 bg-white rounded-lg text-stone-900 placeholder:text-stone-500"
                 />
               </div>
 
@@ -414,7 +421,7 @@ function PlaylistsContent({ initialPlaylists }: PlaylistsClientProps) {
               <div className="rounded-xl border border-stone-200 overflow-hidden">
                 <div className="px-4 py-3 border-b border-stone-100 bg-stone-50/50">
                   <p className="text-sm font-semibold text-stone-900 flex items-center gap-2">
-                    <SlidersHorizontal className="h-3.5 w-3.5 text-stone-400" />Filtros
+                    <SlidersHorizontal className="h-3.5 w-3.5 text-stone-500" />Filtros
                   </p>
                 </div>
                 <div className="px-4 py-4 space-y-4">
@@ -520,13 +527,11 @@ function PlaylistsContent({ initialPlaylists }: PlaylistsClientProps) {
 
       {/* Edit Playlist Modal */}
       {selectedPlaylist && (
-        <EditPlaylistModal
+        <PlaylistEditModal
           isOpen={editModalOpen}
           onClose={() => setEditModalOpen(false)}
           playlist={selectedPlaylist}
-          onUpdate={() => {
-            window.location.reload();
-          }}
+          onUpdate={() => router.refresh()}
         />
       )}
     </div>

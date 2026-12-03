@@ -1,70 +1,44 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
-
 import { getClerkSession } from '@/lib/api-middleware';
+import { errorResponse } from '@/lib/auth/http';
+
 export async function GET() {
   try {
     const session = await getClerkSession();
-    
+
     if (!session) {
       return NextResponse.json({ error: 'Não autorizado' }, { status: 401 });
     }
 
-    const { data: userModeration } = await supabase
+    // Clerk decides the status (expired suspensions are already ACTIVE here).
+    const { status, suspendedUntil } = session.user.moderation;
+
+    if (status === 'ACTIVE') {
+      return NextResponse.json({ status: 'ACTIVE', type: null, reason: null, moderatedAt: null, expiresAt: null });
+    }
+
+    // The database only supplies the explanation.
+    const { data, error } = await supabase
       .from('UserModeration')
-      .select(`
-        status,
-        type,
-        reason,
-        moderatedAt,
-        expiresAt,
-        moderatorNote
-      `)
+      .select('status, type, reason, moderatedAt')
       .eq('userId', session.user.id)
-      .single();
+      .order('moderatedAt', { ascending: false })
+      .limit(1)
+      .maybeSingle();
 
-    if (!userModeration) {
-      return NextResponse.json({
-        status: 'ACTIVE',
-        type: null,
-        reason: null,
-        moderatedAt: null,
-        expiresAt: null
-      });
-    }
+    if (error) console.error('[MODERATION_STATUS] Details lookup failed:', { code: error.code });
+    const details = data?.status === status ? data : null;
 
-    // Verificar se a suspensão expirou
-    if (userModeration.status === 'SUSPENDED' && userModeration.expiresAt) {
-      const now = new Date();
-      if (userModeration.expiresAt <= now) {
-        // Automaticamente reactivar o utilizador
-        await supabase
-          .from('UserModeration')
-          .update({
-            status: 'ACTIVE',
-            type: null,
-            reason: null,
-            expiresAt: null,
-            updatedAt: new Date().toISOString()
-          })
-          .eq('userId', session.user.id);
-
-        // Remoção de log de reativação automática
-        console.log(`♻️ Auto-reativated user ${session.user.id} after suspension expiry`);
-
-        return NextResponse.json({
-          status: 'ACTIVE',
-          type: null,
-          reason: null,
-          moderatedAt: null,
-          expiresAt: null
-        });
-      }
-    }
-
-    return NextResponse.json(userModeration);
+    return NextResponse.json({
+      status,
+      type: details?.type ?? null,
+      reason: details?.reason ?? null,
+      moderatedAt: details?.moderatedAt ?? null,
+      expiresAt: suspendedUntil,
+      moderatorNote: null,
+    });
   } catch (error) {
-    console.error('Erro ao verificar status de moderação:', error);
-    return NextResponse.json({ error: 'Erro interno do servidor' }, { status: 500 });
+    return errorResponse(error, 'MODERATION_STATUS');
   }
 }

@@ -7,16 +7,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
-import {
-  Music,
-  Globe,
-  Calendar,
-  Church,
-  ArrowLeft,
-  Search,
-  Copy,
-  Users
-} from 'lucide-react';
+import { Music, Calendar, Church, ArrowLeft, Search, Copy, Users } from 'lucide-react';
 import {
   Mass,
   formatMassDate,
@@ -71,8 +62,7 @@ export default function ExploreMassesClient({ initialMasses }: ExploreMassesClie
 
   const MassCard = ({ mass }: { mass: Mass }) => (
     <div
-      className="group rounded-xl border border-stone-200 bg-white hover:shadow-sm transition-all duration-200 cursor-pointer relative overflow-hidden"
-      onClick={() => router.push(`/missas/${mass.id}`)}
+      className="group rounded-xl border border-stone-200 bg-white hover:shadow-sm transition-all duration-200 relative overflow-hidden"
     >
       {mass.liturgicalColor && (
         <div
@@ -83,9 +73,12 @@ export default function ExploreMassesClient({ initialMasses }: ExploreMassesClie
       <div className="p-4 sm:p-5">
         <div className="flex items-start justify-between mb-3">
           <div className="flex-1 min-w-0">
-            <p className="text-lg font-semibold text-stone-900 truncate">
-              {mass.name}
-            </p>
+            <h3 className="text-lg font-semibold text-stone-900 truncate">
+              {/* The pseudo-element makes the whole card clickable while keeping a real link. */}
+              <Link href={`/missas/${mass.id}`} className="after:absolute after:inset-0">
+                {mass.name}
+              </Link>
+            </h3>
             {mass.celebration && (
               <p className="mt-1 truncate text-sm text-stone-500">
                 {mass.celebration}
@@ -96,7 +89,8 @@ export default function ExploreMassesClient({ initialMasses }: ExploreMassesClie
             variant="outline"
             size="sm"
             onClick={(e) => handleDuplicate(mass.id, e)}
-            className="opacity-0 group-hover:opacity-100 transition-opacity border-stone-200 text-stone-700 hover:bg-stone-100 text-xs"
+            aria-label={`Usar ${mass.name}: duplicar para a minha conta`}
+            className="relative z-10 transition-opacity focus-visible:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 border-stone-200 text-stone-700 hover:bg-stone-100 text-xs"
           >
             <Copy className="w-4 h-4 mr-1" />
             Usar
@@ -122,7 +116,7 @@ export default function ExploreMassesClient({ initialMasses }: ExploreMassesClie
               <Calendar className="w-4 h-4 text-stone-400" />
               <span>{formatMassDate(mass.date)}</span>
               {formatMassTime(mass.date) && (
-                <span className="text-stone-400">• {formatMassTime(mass.date)}</span>
+                <span className="text-stone-500">• {formatMassTime(mass.date)}</span>
               )}
             </div>
           )}
@@ -147,7 +141,7 @@ export default function ExploreMassesClient({ initialMasses }: ExploreMassesClie
           <div className="flex items-center gap-3 mb-3">
             <span className="text-rose-700 text-sm">✝</span>
             <span className="h-px w-6 bg-stone-300" />
-            <span className="text-xs font-medium tracking-[0.18em] text-stone-400 uppercase">Organização Litúrgica</span>
+            <span className="text-xs font-medium tracking-[0.18em] text-stone-500 uppercase">Organização Litúrgica</span>
           </div>
           <h1 className="font-display text-4xl sm:text-5xl text-stone-900 leading-tight mb-6">
             Missas Públicas
@@ -158,10 +152,11 @@ export default function ExploreMassesClient({ initialMasses }: ExploreMassesClie
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-400" />
               <Input
+                aria-label="Pesquisar missas públicas"
                 placeholder="Pesquisar missas..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-10 border-stone-200 bg-white rounded-lg text-stone-900 placeholder:text-stone-400"
+                className="pl-10 border-stone-200 bg-white rounded-lg text-stone-900 placeholder:text-stone-500"
               />
             </div>
           </div>
@@ -172,8 +167,8 @@ export default function ExploreMassesClient({ initialMasses }: ExploreMassesClie
         {filteredMasses.length === 0 ? (
           <div className="text-center py-16 rounded-xl border border-stone-200">
             <Church className="h-10 w-10 mx-auto mb-3 text-stone-200" />
-            <p className="text-base font-semibold text-stone-900 mb-1">Nenhuma missa pública</p>
-            <p className="text-sm text-stone-500">Ainda não existem missas públicas disponíveis.</p>
+            <p className="text-base font-semibold text-stone-900 mb-1">{searchQuery ? 'Nenhuma missa encontrada' : 'Nenhuma missa pública'}</p>
+            <p className="text-sm text-stone-500">{searchQuery ? 'Tenta procurar por outros termos.' : 'Ainda não existem missas públicas disponíveis.'}</p>
           </div>
         ) : (
           <div className="space-y-8">

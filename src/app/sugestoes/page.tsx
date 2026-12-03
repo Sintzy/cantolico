@@ -8,6 +8,9 @@ export const metadata: Metadata = buildMetadata({
   path: '/sugestoes',
 });
 
+// The page opens on today's date, which must not be frozen into a cached render.
+export const dynamic = 'force-dynamic';
+
 export default function SuggestionsPage() {
   return <SuggestionsPageClient />;
 }

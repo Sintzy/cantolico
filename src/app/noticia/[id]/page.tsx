@@ -1,7 +1,10 @@
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
-import { supabase } from '@/lib/supabase-client';
+import { adminSupabase as supabase } from '@/lib/supabase-admin';
+
+// Published news is public; unpublishing takes at most five minutes to show.
+export const revalidate = 300;
 
 interface NewsPageProps {
   params: Promise<{ id: string }>;
@@ -27,13 +30,20 @@ export default async function NewsPage({ params }: NewsPageProps) {
   let query = supabase
     .from('News')
     .select('id, title, summary, content, coverImageUrl, publishedAt')
-    .eq('isPublished', true);
+    .eq('isPublished', true)
+    // Scheduled articles stay hidden until their publication date.
+    .or(`publishedAt.is.null,publishedAt.lte.${new Date().toISOString()}`);
 
   query = isUuid ? query.eq('id', id) : query.eq('slug', id);
 
   const { data, error } = await query.limit(1);
 
-  if (error || !data || data.length === 0) {
+  // A database failure is not a missing article (and must not be cached as one).
+  if (error) {
+    throw new Error(`News lookup failed: ${error.message}`);
+  }
+
+  if (!data || data.length === 0) {
     notFound();
   }
 
@@ -77,7 +87,7 @@ export default async function NewsPage({ params }: NewsPageProps) {
 
         {/* Meta */}
         {news.publishedAt && (
-          <p className="mt-4 font-mono text-xs text-stone-400">
+          <p className="mt-4 font-mono text-xs text-stone-500">
             {formatDate(news.publishedAt)}
           </p>
         )}
@@ -115,7 +125,7 @@ export default async function NewsPage({ params }: NewsPageProps) {
             <ArrowLeft className="h-3.5 w-3.5" />
             Voltar ao início
           </Link>
-          <span className="text-xs text-stone-400 flex items-center gap-1.5">
+          <span className="text-xs text-stone-500 flex items-center gap-1.5">
             <span className="text-rose-700">✝</span>
             Qui bene cantat, bis orat
           </span>

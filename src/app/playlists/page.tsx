@@ -12,6 +12,8 @@ export const metadata: Metadata = buildMetadata({
   index: false,
 });
 
+export const dynamic = 'force-dynamic';
+
 interface PlaylistMember {
   id: string;
   email: string;
@@ -77,7 +79,7 @@ export default async function PlaylistsPage() {
   }
 
   if (error) {
-    console.error('Error fetching playlists:', error);
+    throw new Error(`Playlists lookup failed: ${error.message}`);
   }
 
   const initialPlaylists = Array.isArray(playlists) ? playlists : [];

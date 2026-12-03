@@ -1,29 +1,36 @@
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { createClient } from '@supabase/supabase-js';
+import { getCachedClerkUser } from '@/lib/auth/clerk-api';
+import { claimMetadata } from '@/lib/auth/identity';
+import {
+  hasModerationMetadata,
+  isRestricted,
+  isRestrictedMutation,
+  readModerationState,
+} from '@/lib/auth/moderation-state';
+import { hasRole, parseRole } from '@/lib/auth/roles';
+import { cacheControlOverride, hasSessionCookie, isIndexablePath } from '@/lib/cache-policy';
+import { securityHeaders } from '@/lib/security-headers';
 
-// Create Supabase client for SEO redirects ONLY (not for auth)
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-const supabase = supabaseUrl && supabaseAnonKey 
-  ? createClient(supabaseUrl, supabaseAnonKey)
-  : null;
+
+const SECURITY_HEADERS = securityHeaders({
+  supabaseUrl,
+  clerkPublishableKey: process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY,
+});
 
 // Rotas que requerem autenticação
 const isProtectedRoute = createRouteMatcher([
-  '/musics/create(.*)',
-  '/musics/edit(.*)',
+  '/studio(.*)',
   '/playlists/create(.*)',
-  '/playlists/edit(.*)',
   '/starred-songs(.*)',
-  '/users/edit(.*)',
-  '/users/profile(.*)',
 ]);
 
 // Rotas admin (requerem role ADMIN ou REVIEWER)
 const isAdminRoute = createRouteMatcher([
   '/admin(.*)',
+  '/studio/review(.*)',
   '/logs(.*)',
 ]);
 
@@ -38,49 +45,38 @@ const isAuthRoute = createRouteMatcher([
   '/sign-up(.*)',
 ]);
 
+// Pages a banned account may still open
+const isBannedExemptRoute = createRouteMatcher([
+  '/banned(.*)',
+  '/sign-out(.*)',
+  '/terms(.*)',
+  '/privacy-policy(.*)',
+]);
+
+function withSecurityHeaders(response: NextResponse): NextResponse {
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+    response.headers.set(name, value);
+  }
+  return response;
+}
+
+function redirectTo(url: URL, status?: number) {
+  return withSecurityHeaders(NextResponse.redirect(url, status));
+}
+
+function deny(error: string, code: string, status: number) {
+  return withSecurityHeaders(NextResponse.json({ error, code }, { status }));
+}
+
+/** Moderation state straight from Clerk (cached for a few seconds). Throws if Clerk is unreachable. */
+async function fetchModeration(userId: string) {
+  const user = await getCachedClerkUser(userId);
+  return readModerationState(user?.public_metadata, !user || user.banned === true);
+}
+
 export default clerkMiddleware(async (auth, req: NextRequest) => {
   const url = req.nextUrl.clone();
   const pathname = url.pathname;
-
-  /**
-   * NOTE: Role-based access control should work like this:
-   * 
-   * 1. User signs up/logs in
-   * 2. Your API endpoint (/api/webhooks/clerk or /api/auth/setup) fetches role from DB
-   * 3. Update Clerk's publicMetadata with: { role: 'ADMIN' | 'REVIEWER' | 'USER' | 'TRUSTED' }
-   * 4. In proxy (THIS FILE): Read role from sessionClaims.metadata (instant, no DB query)
-   * 5. Redirect based on that role
-   * 
-   * NEVER fetch roles from DB in proxy - it will timeout on Vercel!
-   */
-
-  // ==========================================
-  // REDIRECIONAMENTO SEO - MÚSICAS PARA SLUG
-  // ==========================================
-  if (supabase && pathname.startsWith('/musics/') && !pathname.includes('/create') && !pathname.includes('/edit')) {
-    const musicId = pathname.split('/musics/')[1];
-
-    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    const cuidRegex = /^c[a-z0-9]{24}$/;
-
-    if (uuidRegex.test(musicId) || cuidRegex.test(musicId)) {
-      try {
-        const { data: song, error } = await supabase
-          .from('Song')
-          .select('id, slug')
-          .eq('id', musicId)
-          .single();
-
-        if (!error && song && song.slug) {
-          url.pathname = `/musics/${song.slug}`;
-          return NextResponse.redirect(url, 301);
-        }
-      } catch (error) {
-        // Continuar sem redirecionar em caso de erro
-        console.debug('[PROXY] SEO redirect failed:', error);
-      }
-    }
-  }
 
   // ==========================================
   // VERIFICAÇÕES DE AUTENTICAÇÃO CLERK
@@ -88,24 +84,47 @@ export default clerkMiddleware(async (auth, req: NextRequest) => {
 
   const { userId, sessionClaims } = await auth();
 
-  // IMPORTANTE: Apenas usar dados do JWT, nunca fazer queries no proxy!
-  // O role deve ser atualizado na metadata do Clerk durante login/signup
-  const userRole = (sessionClaims?.metadata as { role?: string })?.role;
-  const isBanned = (sessionClaims?.metadata as { isBanned?: boolean })?.isBanned;
+  // The claims are only populated when the Clerk session token template includes
+  // public metadata, so nothing here depends on them being present.
+  const metadata = claimMetadata(sessionClaims);
+  const userRole = parseRole(metadata?.role);
 
-  // Se não temos role nas claims, o utilizador ainda não fez login
-  // (não tentar buscar do Supabase - isso causaria timeout)
-
-  // Verificar se utilizador está banido
-  if (userId && isBanned && !pathname.startsWith('/banned')) {
-    url.pathname = '/banned';
-    return NextResponse.redirect(url);
+  if (userId && isRestrictedMutation(req.method, pathname)) {
+    // The single enforcement point for bans and suspensions: it covers every API
+    // route and server action. Clerk is asked directly; fail closed.
+    try {
+      const state = await fetchModeration(userId);
+      if (isRestricted(state)) {
+        return deny(
+          state.status === 'BANNED' ? 'A tua conta está banida.' : 'A tua conta está suspensa.',
+          state.status === 'BANNED' ? 'ACCOUNT_BANNED' : 'ACCOUNT_SUSPENDED',
+          403,
+        );
+      }
+    } catch (error) {
+      console.error('[PROXY] Moderation check failed:', error instanceof Error ? error.message : 'unknown error');
+      return deny('Não foi possível verificar a tua conta. Tenta novamente.', 'ACCOUNT_CHECK_FAILED', 503);
+    }
+  } else if (
+    userId &&
+    req.method === 'GET' &&
+    req.headers.get('accept')?.includes('text/html') &&
+    !pathname.startsWith('/api/') &&
+    !isBannedExemptRoute(req) &&
+    (!hasModerationMetadata(metadata) || readModerationState(metadata).status === 'BANNED')
+  ) {
+    // Page views: ask Clerk when the claims are missing or say "banned" (they may be stale).
+    const state = await fetchModeration(userId).catch(() => readModerationState(metadata));
+    if (state.status === 'BANNED') {
+      url.pathname = '/banned';
+      return redirectTo(url);
+    }
   }
 
   // Redirecionar utilizadores autenticados que acedem a páginas de auth
   if (userId && isAuthRoute(req)) {
     url.pathname = '/';
-    return NextResponse.redirect(url);
+    return redirectTo(url);
   }
 
   // Proteger rotas admin
@@ -113,20 +132,13 @@ export default clerkMiddleware(async (auth, req: NextRequest) => {
     if (!userId) {
       url.pathname = '/sign-in';
       url.searchParams.set('redirect_url', pathname);
-      return NextResponse.redirect(url);
+      return redirectTo(url);
     }
 
-    // Verificar role ADMIN ou REVIEWER
-    // Se userRole for undefined (JWT sem metadata), deixar passar — o layout faz o check via DB
-    if (userRole && userRole !== 'ADMIN' && userRole !== 'REVIEWER') {
+    // Early rejection only, when the claim is there. The layouts do the authoritative check.
+    if (userRole && !hasRole(userRole, isAdminOnlyRoute(req) ? 'ADMIN' : 'REVIEWER')) {
       url.pathname = '/';
-      return NextResponse.redirect(url);
-    }
-
-    // Rotas exclusivas ADMIN
-    if (isAdminOnlyRoute(req) && userRole && userRole !== 'ADMIN') {
-      url.pathname = '/';
-      return NextResponse.redirect(url);
+      return redirectTo(url);
     }
   }
 
@@ -135,7 +147,7 @@ export default clerkMiddleware(async (auth, req: NextRequest) => {
     if (!userId) {
       url.pathname = '/sign-in';
       url.searchParams.set('redirect_url', pathname);
-      return NextResponse.redirect(url);
+      return redirectTo(url);
     }
   }
 
@@ -144,16 +156,15 @@ export default clerkMiddleware(async (auth, req: NextRequest) => {
   // ==========================================
   const response = NextResponse.next();
 
-  if (pathname.startsWith('/musics/') || pathname === '/musics' || pathname === '/') {
-    response.headers.set('Cache-Control', 'public, max-age=3600, s-maxage=7200');
+  const signedIn = Boolean(userId) || hasSessionCookie(req.cookies.getAll());
+  const cacheControl = cacheControlOverride(pathname, req.method, signedIn);
+  if (cacheControl) response.headers.set('Cache-Control', cacheControl);
+
+  if (isIndexablePath(pathname)) {
     response.headers.set('X-Robots-Tag', 'index, follow, max-image-preview:large, max-snippet:-1');
   }
 
-  response.headers.set('X-Content-Type-Options', 'nosniff');
-  response.headers.set('X-Frame-Options', 'SAMEORIGIN');
-  response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-
-  return response;
+  return withSecurityHeaders(response);
 });
 
 export const config = {

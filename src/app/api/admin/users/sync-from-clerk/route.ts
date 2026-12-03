@@ -1,125 +1,88 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withAdminProtection } from '@/lib/enhanced-api-protection';
-import { createAdminSupabaseClient } from '@/lib/supabase-admin';
+import { adminSupabase as supabase } from '@/lib/supabase-admin';
+import { mirrorRole } from '@/lib/auth/admins';
+import { fetchClerkUser, isClerkUserId, mergeClerkMetadata, primaryVerifiedEmail } from '@/lib/auth/clerk-api';
+import { errorResponse } from '@/lib/auth/http';
+import { parseRole, type UserRole } from '@/lib/auth/roles';
+import { escapeLikePattern } from '@/lib/mass-collaboration';
+import { withRoute } from '@/lib/api/route';
 
-export const POST = withAdminProtection<any>(async (request: NextRequest) => {
-  const { clerkUserId } = await request.json();
+const fail = (error: string, status: number) => NextResponse.json({ error }, { status });
 
-  if (!clerkUserId?.trim()) {
-    return NextResponse.json({ error: 'clerkUserId é obrigatório' }, { status: 400 });
-  }
+export const POST = withRoute({
+  auth: 'admin',
+  audit: { action: 'admin_sync_clerk_user', description: 'Sincronizar utilizador do Clerk' },
+}, async (request: NextRequest, _context: unknown, session) => {
+  try {
+    const body = await request.json().catch(() => null);
+    const clerkUserId = typeof body?.clerkUserId === 'string' ? body.clerkUserId.trim() : '';
+    if (!isClerkUserId(clerkUserId)) return fail('clerkUserId inválido', 400);
 
-  const CLERK_SECRET_KEY = process.env.CLERK_SECRET_KEY;
-  if (!CLERK_SECRET_KEY) {
-    return NextResponse.json({ error: 'CLERK_SECRET_KEY não configurada' }, { status: 500 });
-  }
+    const clerkUser = await fetchClerkUser(clerkUserId);
+    if (!clerkUser) return fail('Utilizador não encontrado no Clerk', 404);
 
-  // Buscar utilizador no Clerk
-  const clerkRes = await fetch(`https://api.clerk.com/v1/users/${clerkUserId.trim()}`, {
-    headers: { 'Authorization': `Bearer ${CLERK_SECRET_KEY}` },
-  });
+    const email = primaryVerifiedEmail(clerkUser);
+    if (!email) return fail('Utilizador no Clerk não tem um email principal verificado', 400);
 
-  if (!clerkRes.ok) {
-    const err = await clerkRes.json();
-    return NextResponse.json({ error: 'Utilizador não encontrado no Clerk', details: err }, { status: 404 });
-  }
+    const name = [clerkUser.first_name, clerkUser.last_name].filter(Boolean).join(' ') || null;
+    const image = clerkUser.image_url || null;
 
-  const clerkUser = await clerkRes.json();
-  const email = clerkUser.email_addresses?.[0]?.email_address;
-  const name = [clerkUser.first_name, clerkUser.last_name].filter(Boolean).join(' ') || null;
-  const image = clerkUser.image_url || null;
+    // Two separate lookups: values are never concatenated into a filter expression.
+    let lookup = await supabase.from('User').select('id, role, clerkUserId').eq('clerkUserId', clerkUserId).maybeSingle();
+    if (!lookup.error && !lookup.data) {
+      lookup = await supabase.from('User').select('id, role, clerkUserId').ilike('email', escapeLikePattern(email)).maybeSingle();
+    }
+    if (lookup.error) throw new Error(`User lookup failed: ${lookup.error.message}`);
+    const existing = lookup.data;
 
-  if (!email) {
-    return NextResponse.json({ error: 'Utilizador no Clerk não tem email' }, { status: 400 });
-  }
-
-  const supabase = createAdminSupabaseClient();
-
-  // Verificar se já existe pelo clerkUserId ou email
-  const { data: existing } = await supabase
-    .from('User')
-    .select('id, role, clerkUserId, email')
-    .or(`clerkUserId.eq.${clerkUserId},email.eq.${email}`)
-    .single();
-
-  let userId: number;
-  let role: string;
-
-  if (existing) {
-    // Atualizar registo existente
-    const { error: updateError } = await supabase
-      .from('User')
-      .update({
-        clerkUserId: clerkUserId,
-        name,
-        image,
-        updatedAt: new Date().toISOString(),
-      })
-      .eq('id', existing.id);
-
-    if (updateError) {
-      return NextResponse.json({ error: 'Erro ao atualizar utilizador', details: updateError }, { status: 500 });
+    if (existing?.clerkUserId && existing.clerkUserId !== clerkUserId) {
+      return fail('Este email já está ligado a outra conta Clerk', 409);
     }
 
-    userId = existing.id;
-    role = existing.role;
-  } else {
-    // Criar novo utilizador
-    const { data: newUser, error: insertError } = await supabase
-      .from('User')
-      .insert({
-        clerkUserId,
-        email,
-        name,
-        image,
-        role: 'USER',
-        emailVerified: new Date().toISOString(),
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      })
-      .select()
-      .single();
-
-    if (insertError || !newUser) {
-      return NextResponse.json({ error: 'Erro ao criar utilizador', details: insertError }, { status: 500 });
+    // Clerk is authoritative; the database role only seeds accounts that have none there.
+    const role: UserRole = parseRole(clerkUser.public_metadata?.role) ?? parseRole(existing?.role) ?? 'USER';
+    if (role === 'SUPER_ADMIN' && session.user.actualRole !== 'SUPER_ADMIN') {
+      return fail('Apenas um super administrador pode sincronizar esta conta', 403);
     }
 
-    userId = newUser.id;
-    role = newUser.role;
-  }
+    const now = new Date().toISOString();
+    let userId: number;
 
-  // Atualizar metadata no Clerk
-  const metaRes = await fetch(`https://api.clerk.com/v1/users/${clerkUserId}/metadata`, {
-    method: 'PATCH',
-    headers: {
-      'Authorization': `Bearer ${CLERK_SECRET_KEY}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      public_metadata: { role, supabaseUserId: userId },
-    }),
-  });
+    if (existing) {
+      const { error } = await supabase
+        .from('User')
+        .update({ clerkUserId, name, image, updatedAt: now })
+        .eq('id', existing.id);
+      if (error) throw new Error(`User update failed: ${error.message}`);
+      userId = existing.id;
+    } else {
+      const { data: created, error } = await supabase
+        .from('User')
+        .insert({ clerkUserId, email, name, image, role: 'USER', emailVerified: now, createdAt: now, updatedAt: now })
+        .select('id')
+        .single();
+      if (error || !created) throw new Error(`User creation failed: ${error?.message}`);
+      userId = created.id;
+    }
 
-  if (!metaRes.ok) {
-    const metaErr = await metaRes.json();
-    // Utilizador foi criado mas metadata falhou — não é fatal
+    let warning: string | undefined;
+    try {
+      await mergeClerkMetadata(clerkUserId, { publicMetadata: { role, supabaseUserId: userId } });
+    } catch (error) {
+      console.error('[SYNC_FROM_CLERK] Metadata update failed:', error instanceof Error ? error.message : 'unknown error');
+      warning = 'Utilizador sincronizado mas metadata do Clerk falhou';
+    }
+    if (!await mirrorRole(userId, role)) warning ??= 'A role não foi copiada para a base de dados';
+
     return NextResponse.json({
       success: true,
       userId,
-      warning: 'Utilizador sincronizado mas metadata do Clerk falhou',
-      metaError: metaErr,
+      email,
+      role,
+      action: existing ? 'updated' : 'created',
+      warning,
     });
+  } catch (error) {
+    return errorResponse(error, 'SYNC_FROM_CLERK', 'Erro ao sincronizar utilizador');
   }
-
-  return NextResponse.json({
-    success: true,
-    userId,
-    email,
-    role,
-    action: existing ? 'updated' : 'created',
-  });
-}, {
-  requiredRole: 'ADMIN',
-  logAction: 'admin_sync_clerk_user',
-  actionDescription: 'Sincronizar utilizador do Clerk',
 });

@@ -6,6 +6,8 @@
  * collaborator that another endpoint cannot find.
  */
 
+export { escapeLike as escapeLikePattern } from './postgrest';
+
 export type MassMemberRole = 'EDITOR' | 'VIEWER';
 export type MassMemberStatus = 'PENDING' | 'ACCEPTED' | 'DECLINED';
 
@@ -37,11 +39,6 @@ export function emailsMatch(left: unknown, right: unknown): boolean {
   const normalizedLeft = normalizeEmail(left);
   const normalizedRight = normalizeEmail(right);
   return normalizedLeft !== null && normalizedLeft === normalizedRight;
-}
-
-/** Escape SQL LIKE metacharacters before using Supabase's `ilike` filter. */
-export function escapeLikePattern(value: string): string {
-  return value.replace(/[\\%_]/g, '\\$&');
 }
 
 /**

@@ -17,6 +17,8 @@ interface ConfirmationDialogProps {
   requireReason?: boolean;
   reasonPlaceholder?: string;
   reasonLabel?: string;
+  /** "primary" for confirmations that are not destructive; the confirm button then takes focus. */
+  tone?: "danger" | "primary";
 }
 
 export function ConfirmationDialog({
@@ -29,16 +31,15 @@ export function ConfirmationDialog({
   cancelText = "Cancelar",
   requireReason = false,
   reasonPlaceholder = "Motivo...",
-  reasonLabel = "Motivo"
+  reasonLabel = "Motivo",
+  tone = "danger"
 }: ConfirmationDialogProps) {
   const [reason, setReason] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleConfirm = async () => {
-    if (requireReason && reason.trim().length < 5) {
-      alert("O motivo deve ter pelo menos 5 caracteres.");
-      return;
-    }
+    // The confirm button stays disabled until the reason is long enough.
+    if (requireReason && reason.trim().length < 5) return;
 
     setIsSubmitting(true);
     try {
@@ -93,8 +94,9 @@ export function ConfirmationDialog({
             {cancelText}
           </Button>
           <Button
-            variant="destructive"
-            className="bg-red-600 hover:bg-red-700 text-white"
+            variant={tone === "danger" ? "destructive" : "default"}
+            className={tone === "danger" ? "bg-red-600 hover:bg-red-700 text-white" : "bg-stone-900 text-white hover:bg-rose-700"}
+            autoFocus={tone === "primary"}
             onClick={handleConfirm}
             disabled={isSubmitting || (requireReason && reason.trim().length < 5)}
           >

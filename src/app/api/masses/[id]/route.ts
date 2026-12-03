@@ -1,18 +1,25 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
-import { withUserProtection, withPublicMonitoring } from '@/lib/enhanced-api-protection';
-import { getHideableMassMoments, MassVisibility, LiturgicalColor, normalizeHiddenMoments } from '@/types/mass';
+import { getHideableMassMoments, normalizeHiddenMoments } from '@/types/mass';
 import { canEditMass, findMembershipByEmail } from '@/lib/mass-collaboration';
+import { firstOf, isSafeId } from '@/lib/postgrest';
+import { parseVisibility } from '@/lib/request-validation';
+import { ValidationError } from '@/lib/song-payload';
+import { parseMassFields } from '@/lib/mass-payload';
 
 import { getClerkSession } from '@/lib/api-middleware';
+import { withRoute } from '@/lib/api/route';
 interface RouteParams {
   params: Promise<{ id: string }>;
 }
 
 // GET - Get a single mass by ID
-export const GET = withPublicMonitoring<any>(async (request: NextRequest, context: RouteParams) => {
+export const GET = withRoute({ auth: 'public' }, async (request: NextRequest, context: RouteParams) => {
   try {
     const { id } = await context.params;
+    if (!isSafeId(id)) {
+      return NextResponse.json({ error: 'Missa não encontrada' }, { status: 404 });
+    }
     const session = await getClerkSession();
 
     const { data: mass, error } = await supabase
@@ -34,7 +41,6 @@ export const GET = withPublicMonitoring<any>(async (request: NextRequest, contex
         User!Mass_userId_fkey (
           id,
           name,
-          email,
           image
         ),
         MassItem (
@@ -53,9 +59,11 @@ export const GET = withPublicMonitoring<any>(async (request: NextRequest, contex
             tags,
             author,
             capo,
-            SongVersion!SongVersion_songId_fkey (
+            SongVersion!Song_currentVersionId_fkey (
               sourceText,
-              keyOriginal
+              keyOriginal,
+              youtubeLink,
+              spotifyLink
             )
           )
         ),
@@ -92,9 +100,14 @@ export const GET = withPublicMonitoring<any>(async (request: NextRequest, contex
       );
     }
 
+    // Member addresses are visible to the owner, admins and accepted members.
+    const { MassMember, MassItem, ...massFields } = mass;
+    const members = isOwner || isAdmin || isMember ? MassMember || [] : [];
+
     // Format response
     const formattedMass = {
-      ...mass,
+      ...massFields,
+      MassItem,
       user: mass.User || null,
       items: (mass.MassItem || [])
         .sort((a: any, b: any) => {
@@ -114,13 +127,14 @@ export const GET = withPublicMonitoring<any>(async (request: NextRequest, contex
           ...item,
           song: item.Song ? {
             ...item.Song,
-            currentVersion: item.Song.SongVersion?.[0] || null
+            currentVersion: firstOf(item.Song.SongVersion)
           } : null
         })),
-      members: mass.MassMember || [],
+      MassMember: members,
+      members,
       _count: {
-        items: (mass.MassItem || []).length,
-        members: (mass.MassMember || []).length
+        items: (MassItem || []).length,
+        members: members.length
       },
       canEdit: canEditMass(mass.userId, session?.user?.id, session?.user?.role, membership),
       isOwner
@@ -129,7 +143,7 @@ export const GET = withPublicMonitoring<any>(async (request: NextRequest, contex
     return NextResponse.json(formattedMass);
 
   } catch (error) {
-    console.error('Error fetching mass:', error);
+    console.error('Error fetching mass:', { message: (error as { message?: string })?.message });
     return NextResponse.json(
       { error: 'Internal server error' },
       { status: 500 }
@@ -138,10 +152,16 @@ export const GET = withPublicMonitoring<any>(async (request: NextRequest, contex
 });
 
 // PUT - Update a mass
-export const PUT = withUserProtection<any>(async (request: NextRequest, session: any, context: RouteParams) => {
+export const PUT = withRoute({ auth: 'user' }, async (request: NextRequest, context: RouteParams, session) => {
   try {
     const { id } = await context.params;
-    const body = await request.json();
+    if (!isSafeId(id)) {
+      return NextResponse.json({ error: 'Missa não encontrada' }, { status: 404 });
+    }
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Pedido inválido' }, { status: 400 });
+    }
 
     // Check ownership
     const { data: existingMass, error: fetchError } = await supabase
@@ -181,38 +201,10 @@ export const PUT = withUserProtection<any>(async (request: NextRequest, session:
       );
     }
 
-    const {
-      name,
-      description,
-      date,
-      parish,
-      celebrant,
-      celebration,
-      liturgicalColor,
-      visibility,
-      hiddenMoments
-    }: {
-      name?: string;
-      description?: string;
-      date?: string;
-      parish?: string;
-      celebrant?: string;
-      celebration?: string;
-      liturgicalColor?: LiturgicalColor | null;
-      visibility?: MassVisibility;
-      hiddenMoments?: unknown;
-    } = body;
-
-    const updateData: any = {};
-    if (name !== undefined) updateData.name = name.trim();
-    if (description !== undefined) updateData.description = description?.trim() || null;
-    if (date !== undefined) updateData.date = date || null;
-    if (parish !== undefined) updateData.parish = parish?.trim() || null;
-    if (celebrant !== undefined) updateData.celebrant = celebrant?.trim() || null;
-    if (celebration !== undefined) updateData.celebration = celebration?.trim() || null;
-    if (liturgicalColor !== undefined) updateData.liturgicalColor = liturgicalColor || null;
+    const { visibility, hiddenMoments } = body;
+    const updateData: Record<string, unknown> = { ...parseMassFields(body, { partial: true }) };
     if (visibility !== undefined && (isOwner || session.user.role === 'ADMIN')) {
-      updateData.visibility = visibility;
+      updateData.visibility = parseVisibility(visibility);
     }
     if (hiddenMoments !== undefined) {
       const normalizedHiddenMoments = normalizeHiddenMoments(hiddenMoments);
@@ -250,7 +242,6 @@ export const PUT = withUserProtection<any>(async (request: NextRequest, session:
         User!Mass_userId_fkey (
           id,
           name,
-          email,
           image
         )
       `)
@@ -267,7 +258,10 @@ export const PUT = withUserProtection<any>(async (request: NextRequest, session:
     });
 
   } catch (error) {
-    console.error('Error updating mass:', error);
+    if (error instanceof ValidationError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
+    console.error('Error updating mass:', { message: (error as { message?: string })?.message });
     return NextResponse.json(
       { error: 'Failed to update mass' },
       { status: 500 }
@@ -276,7 +270,7 @@ export const PUT = withUserProtection<any>(async (request: NextRequest, session:
 });
 
 // DELETE - Delete a mass
-export const DELETE = withUserProtection<any>(async (request: NextRequest, session: any, context: RouteParams) => {
+export const DELETE = withRoute({ auth: 'user' }, async (request: NextRequest, context: RouteParams, session) => {
   try {
     const { id } = await context.params;
 

@@ -67,7 +67,7 @@ export default async function PricingPage() {
   const { userId } = await auth();
 
   return (
-    <main className="min-h-screen bg-background text-foreground">
+    <div className="min-h-screen bg-background text-foreground">
       <section className="border-b border-border px-5 pt-24 pb-12 md:pt-28 md:pb-16">
         <div className="mx-auto max-w-screen-lg">
           <Link href="/" className="mb-8 inline-flex text-sm text-muted-foreground transition-colors hover:text-foreground">
@@ -194,6 +194,6 @@ export default async function PricingPage() {
           </Button>
         </div>
       </section>
-    </main>
+    </div>
   );
 }

@@ -8,6 +8,8 @@ import {
   fetchPartnerCatalog,
   parseSnlCalendar,
 } from '@/lib/liturgical-suggestions';
+import { fetchAllRows } from '@/lib/postgrest';
+import { replaceDaySuggestions } from '@/lib/liturgical-replace';
 
 const ALGORITHM_VERSION = 1;
 const HISTORY_DAYS = 120;
@@ -161,28 +163,30 @@ export async function syncLiturgicalCalendar() {
     .upsert(calendarRows, { onConflict: 'date' });
   if (calendarUpsertError) throw calendarUpsertError;
 
-  const { data: calendarDays, error: calendarDaysError } = await adminSupabase
+  // Read in ranges: ~520 days and over 10 000 suggestions exceed the server's row cap.
+  const calendarDays = await fetchAllRows<any>((rangeFrom, rangeTo) => adminSupabase
     .from('LiturgicalCalendarDay')
     .select('id,date,title,description,categories,color,summary,sourceHash')
     .gte('date', from)
     .lte('date', until)
-    .order('date', { ascending: true });
-  if (calendarDaysError) throw calendarDaysError;
+    .order('date', { ascending: true })
+    .range(rangeFrom, rangeTo));
 
-  const { data: existing, error: existingError } = await adminSupabase
+  const existing = await fetchAllRows<any>((rangeFrom, rangeTo) => adminSupabase
     .from('LiturgicalSuggestion')
-    .select('calendarDayId,celebrationDate,moment,songId,calendarHash,algorithmVersion')
+    .select('id,calendarDayId,celebrationDate,moment,songId,position,score,calendarHash,algorithmVersion')
     .gte('celebrationDate', from)
-    .lte('celebrationDate', until);
-  if (existingError) throw existingError;
+    .lte('celebrationDate', until)
+    .order('id', { ascending: true })
+    .range(rangeFrom, rangeTo));
 
   const existingByDay = new Map<string, any[]>();
-  for (const suggestion of existing || []) {
+  for (const suggestion of existing) {
     const entries = existingByDay.get(suggestion.calendarDayId) || [];
     entries.push(suggestion);
     existingByDay.set(suggestion.calendarDayId, entries);
   }
-  const daysToGenerate = (calendarDays || []).filter((day: any) => {
+  const daysToGenerate = calendarDays.filter((day: any) => {
     const suggestions = existingByDay.get(day.id) || [];
     return !suggestions.length || suggestions.some(item => item.calendarHash !== day.sourceHash || item.algorithmVersion !== ALGORITHM_VERSION);
   });
@@ -196,13 +200,15 @@ export async function syncLiturgicalCalendar() {
     // The scheduled result remains reliable if a newly-created partner key has
     // not yet been added to the deployment environment.
     console.warn('API pública autenticada indisponível no sincronizador; a usar catálogo interno.', partnerError);
-    const { data, error } = await adminSupabase
+    songs = await fetchAllRows<Record<string, unknown>>((rangeFrom, rangeTo) => adminSupabase
       .from('Song')
       .select('id,title,slug,tags,moments')
-      .order('title', { ascending: true });
-    if (error) throw error;
-    songs = (data || []) as Array<Record<string, unknown>>;
+      .order('title', { ascending: true })
+      .order('id', { ascending: true })
+      .range(rangeFrom, rangeTo));
   }
+  // An empty catalogue must never wipe published suggestions.
+  if (!songs.length) throw new Error('O catálogo de cânticos veio vazio; sugestões mantidas.');
 
   // Rebuild the short history in chronological order below. This lets a newly
   // generated day account for persisted choices before it without double-counting
@@ -211,7 +217,7 @@ export async function syncLiturgicalCalendar() {
   const rowsToInsert: any[] = [];
   const daysToReplace = new Set(daysToGenerate.map((day: any) => day.id));
 
-  for (const day of calendarDays || []) {
+  for (const day of calendarDays) {
     const previous = existingByDay.get(day.id) || [];
     if (!daysToReplace.has(day.id)) {
       previous.forEach(item => usageHistory.push({ songId: item.songId, moment: item.moment, celebrationDate: item.celebrationDate }));
@@ -235,15 +241,7 @@ export async function syncLiturgicalCalendar() {
     }));
   }
 
-  const { error: deleteError } = await adminSupabase
-    .from('LiturgicalSuggestion')
-    .delete()
-    .in('calendarDayId', [...daysToReplace]);
-  if (deleteError) throw deleteError;
-  if (rowsToInsert.length) {
-    const { error: insertError } = await adminSupabase.from('LiturgicalSuggestion').insert(rowsToInsert);
-    if (insertError) throw insertError;
-  }
+  await replaceDaySuggestions([...daysToReplace] as string[], rowsToInsert, existingByDay);
 
   return { calendarDays: calendarRows.length, generatedDays: daysToGenerate.length, generatedSuggestions: rowsToInsert.length };
 }

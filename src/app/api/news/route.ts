@@ -26,6 +26,8 @@ export async function GET(request: NextRequest) {
       .from('News')
       .select('id,title,slug,summary,coverImageUrl,publishedAt')
       .eq('isPublished', true)
+      // Scheduled news stays hidden until its publication date.
+      .or(`publishedAt.is.null,publishedAt.lte."${new Date(now).toISOString()}"`)
       .order('publishedAt', { ascending: false })
       .limit(12);
 
@@ -41,7 +43,7 @@ export async function GET(request: NextRequest) {
     const response = NextResponse.json(slicedNews);
     response.headers.set('Cache-Control', 'public, max-age=600, stale-while-revalidate=1200');
     return response;
-  } catch (error) {
+  } catch {
     return NextResponse.json({ error: 'Erro interno do servidor' }, { status: 500 });
   }
 }

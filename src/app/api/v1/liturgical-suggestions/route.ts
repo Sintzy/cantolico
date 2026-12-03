@@ -2,26 +2,15 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getStoredLiturgicalSuggestions } from '@/lib/liturgical-calendar-store';
 import { partnerApiData, partnerApiError, partnerApiHeaders, withPartnerApiAuth } from '@/lib/partner-api';
 import { partnerSongUrl } from '@/lib/partner-api-songs';
+import { isIsoDate, todayInLisbon } from '@/lib/liturgical-suggestions';
+import { withRoute } from '@/lib/api/route';
 
-function validDate(value: string | null) {
-  return Boolean(value && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T12:00:00Z`)));
-}
-
-function todayInLisbon() {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Europe/Lisbon',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date());
-}
-
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const access = await withPartnerApiAuth(request);
   if (access.error) return access.error;
 
   const requestedDate = request.nextUrl.searchParams.get('date');
-  if (requestedDate !== null && !validDate(requestedDate)) {
+  if (requestedDate !== null && !isIsoDate(requestedDate)) {
     return partnerApiError('invalid_request', '`date` deve usar o formato YYYY-MM-DD.', 422);
   }
 
@@ -45,3 +34,5 @@ export async function GET(request: NextRequest) {
 export function OPTIONS() {
   return new NextResponse(null, { status: 204, headers: { Allow: 'GET, OPTIONS' } });
 }
+
+export const GET = withRoute({ auth: 'public' }, handleGET);

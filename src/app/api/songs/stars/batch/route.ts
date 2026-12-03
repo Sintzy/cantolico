@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
-import { withApiProtection, getClerkSession} from '@/lib/api-middleware';
+import { getClerkSession } from '@/lib/api-middleware';
+import { withRoute } from '@/lib/api/route';
+import { fetchAllRows, isSafeId } from '@/lib/postgrest';
 
 /**
  * OTIMIZAÇÃO: Endpoint batch para obter stars de múltiplas músicas de uma vez
@@ -10,14 +12,14 @@ import { withApiProtection, getClerkSession} from '@/lib/api-middleware';
  * Body: { songIds: string[] }
  * Response: { stars: { [songId: string]: { starCount: number, isStarred: boolean } } }
  */
-export const POST = withApiProtection(async (request: NextRequest) => {
+export const POST = withRoute({ auth: 'public', sameOrigin: true }, async (request: NextRequest) => {
   try {
     const session = await getClerkSession();
     const userId = session?.user?.id;
 
     // Parse body
-    const body = await request.json();
-    const { songIds } = body;
+    const body = await request.json().catch(() => null);
+    const songIds = body?.songIds;
 
     if (!Array.isArray(songIds) || songIds.length === 0) {
       return NextResponse.json(
@@ -34,19 +36,23 @@ export const POST = withApiProtection(async (request: NextRequest) => {
       );
     }
 
+    if (!songIds.every(isSafeId)) {
+      return NextResponse.json({ error: 'Invalid songIds' }, { status: 400 });
+    }
+
     // OTIMIZADO: Buscar contagens de stars para todas as músicas de uma vez
-    const { data: starCounts, error: countError } = await supabase
+    // Read in ranges: popular songs can exceed the server's row cap.
+    const starCounts = await fetchAllRows<{ songId: string }>((from, to) => supabase
       .from('Star')
       .select('songId')
-      .in('songId', songIds);
-
-    if (countError) {
-      throw countError;
-    }
+      .in('songId', songIds)
+      .order('songId')
+      .order('userId')
+      .range(from, to));
 
     // Contar stars por música
     const starCountMap: { [key: string]: number } = {};
-    (starCounts || []).forEach((star) => {
+    starCounts.forEach((star) => {
       starCountMap[star.songId] = (starCountMap[star.songId] || 0) + 1;
     });
 
@@ -68,7 +74,7 @@ export const POST = withApiProtection(async (request: NextRequest) => {
 
     // Montar resultado
     const stars: { [key: string]: { starCount: number; isStarred: boolean } } = {};
-    songIds.forEach((songId) => {
+    songIds.forEach((songId: string) => {
       stars[songId] = {
         starCount: starCountMap[songId] || 0,
         isStarred: userStarredSongs.has(songId)
@@ -78,7 +84,7 @@ export const POST = withApiProtection(async (request: NextRequest) => {
     return NextResponse.json({ stars });
 
   } catch (error) {
-    console.error('Error in batch star fetch:', error);
+    console.error('Error in batch star fetch:', { message: (error as { message?: string })?.message });
     return NextResponse.json(
       { error: 'Internal server error' },
       { status: 500 }

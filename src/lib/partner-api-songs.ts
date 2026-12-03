@@ -1,6 +1,9 @@
+import { detectKey } from '@/lib/music';
 import { z } from 'zod';
 import { LITURGICAL_MOMENTS } from '@/types/mass';
 import { absoluteUrl } from '@/lib/seo';
+import { normalizeSongSource, toLyricsText } from './music/index';
+import { slugify } from './slugs';
 
 export const SONG_TYPES = ['ACORDES', 'PARTITURA'] as const;
 export const SONG_INSTRUMENTS = ['ORGAO', 'GUITARRA', 'PIANO', 'CORO', 'OUTRO'] as const;
@@ -42,14 +45,15 @@ export const updateSongSchema = z.object({
 }).strict().refine(input => Object.keys(input).length > 0, 'Indica pelo menos um campo para alterar.');
 
 export function titleToApiSlug(title: string): string {
-  return title
-    .toLowerCase()
-    .trim()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9\s-]/g, '')
-    .replace(/[\s-]+/g, '-')
-    .replace(/^-|-$/g, '');
+  return slugify(title);
+}
+
+/** Stored text columns for the fields present; plain lyrics are derived from the source. */
+export function versionTextColumns(version: { source_text?: string; lyrics?: string }) {
+  if (version.source_text !== undefined) {
+    return { sourceText: normalizeSongSource(version.source_text), lyricsPlain: toLyricsText(version.source_text) };
+  }
+  return version.lyrics !== undefined ? { lyricsPlain: toLyricsText(version.lyrics) } : {};
 }
 
 export function partnerSongUrl(song: { id: unknown; slug?: unknown }) {
@@ -78,7 +82,8 @@ export function toPartnerSong(song: any) {
           source_type: version.sourceType,
           source_text: version.sourceText,
           lyrics: version.lyricsPlain,
-          key_original: version.keyOriginal,
+          // Judged from the chords; a stored value only for songs without any.
+          key_original: detectKey(version.sourceText ?? '') ?? version.keyOriginal,
           media_url: version.mediaUrl,
           spotify_url: version.spotifyLink,
           youtube_url: version.youtubeLink,

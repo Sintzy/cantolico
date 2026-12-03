@@ -8,6 +8,7 @@ export default function robots(): MetadataRoute.Robots {
         allow: '/',
         disallow: [
           '/admin/', 
+          '/studio/',
           '/api/', 
           '/auth/',
           '/banned/',
@@ -31,6 +32,7 @@ export default function robots(): MetadataRoute.Robots {
         ],
         disallow: [
           '/admin/',
+          '/studio/',
           '/api/',
           '/auth/',
           '/banned/',
@@ -50,7 +52,7 @@ export default function robots(): MetadataRoute.Robots {
           '/playlists/',
           '/playlists/explore/',
         ],
-        disallow: ['/admin/', '/api/', '/auth/', '/*.pdf$'],
+        disallow: ['/admin/', '/studio/', '/api/', '/auth/', '/*.pdf$'],
       }
     ],
     sitemap: 'https://cantolico.pt/sitemap.xml',

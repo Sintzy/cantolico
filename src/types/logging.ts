@@ -2,7 +2,7 @@
  * Sistema de Logging Centralizado
  * 
  * Define tipos e interfaces para eventos de log estruturados
- * que serão enviados para Loki via winston-loki
+ * que serão enviados para Loki
  */
 
 /**
@@ -182,33 +182,7 @@ export interface LogEvent {
   details?: Record<string, any>;
   
   // Ambiente
-  environment?: 'development' | 'staging' | 'production' | 'test';
-}
-
-/**
- * Opções para configuração do logger
- */
-export interface LoggerOptions {
-  // URL do Loki
-  lokiUrl?: string;
-  
-  // Labels padrão para todas as logs
-  defaultLabels?: Record<string, string>;
-  
-  // Ativar/desativar console em desenvolvimento
-  enableConsole?: boolean;
-  
-  // Nível mínimo de log
-  minLevel?: LogLevel;
-  
-  // Ambiente
-  environment?: 'development' | 'staging' | 'production' | 'test';
-  
-  // Nome da aplicação
-  appName?: string;
-  
-  // Nome do serviço
-  serviceName?: string;
+  environment?: 'development' | 'preview' | 'staging' | 'production' | 'test';
 }
 
 /**
@@ -271,19 +245,6 @@ export interface SongLogData {
   details?: Record<string, any>;
 }
 
-export interface SubmissionLogData {
-  submission_id: string | number;
-  song_id?: string | number;
-  submission_type?: string;
-  title?: string;
-  status?: string;
-  reviewer?: UserContext;
-  submitter?: UserContext;
-  correlation?: CorrelationContext;
-  rejection_reason?: string;
-  details?: Record<string, any>;
-}
-
 export interface PlaylistLogData {
   playlist_id: string | number;
   playlist_slug?: string;
@@ -292,40 +253,6 @@ export interface PlaylistLogData {
   user?: UserContext;
   correlation?: CorrelationContext;
   operation?: 'create' | 'update' | 'delete' | 'add_song' | 'remove_song' | 'share';
-  details?: Record<string, any>;
-}
-
-export interface AuthLogData {
-  user?: UserContext;
-  network?: NetworkContext;
-  provider?: string;
-  success: boolean;
-  failure_reason?: string;
-  correlation?: CorrelationContext;
-  details?: Record<string, any>;
-}
-
-export interface EmailLogData {
-  email_type: DomainContext['email_type'];
-  email_to: string;
-  email_status: DomainContext['email_status'];
-  user?: UserContext;
-  correlation?: CorrelationContext;
-  template?: string;
-  error?: ErrorContext;
-  details?: Record<string, any>;
-}
-
-export interface ModerationLogData {
-  moderation_record_id?: string | number;
-  moderated_user_id: string | number;
-  moderated_user_email?: string;
-  moderator: UserContext;
-  old_status?: string;
-  new_status: string;
-  reason?: string;
-  expires_at?: Date | string;
-  correlation?: CorrelationContext;
   details?: Record<string, any>;
 }
 

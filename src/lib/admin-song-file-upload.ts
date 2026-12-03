@@ -10,6 +10,7 @@ type UploadPreparation = {
   fileId: string;
   storagePath: string;
   token: string;
+  contentType: string;
 };
 
 async function getErrorMessage(response: Response, fallback: string) {
@@ -48,8 +49,9 @@ export async function uploadAdminSongFile(
   const preparation = await prepareResponse.json() as UploadPreparation;
   const { error: uploadError } = await supabase.storage
     .from('songs')
-    .uploadToSignedUrl(preparation.storagePath, preparation.token, file, {
-      contentType: file.type || (fileType === FileType.PDF ? 'application/pdf' : 'audio/mpeg'),
+    // Storage takes the type from the Blob, so it is re-labelled with the server's value.
+    .uploadToSignedUrl(preparation.storagePath, preparation.token, file.slice(0, file.size, preparation.contentType), {
+      contentType: preparation.contentType,
       cacheControl: '3600'
     });
   if (uploadError) {

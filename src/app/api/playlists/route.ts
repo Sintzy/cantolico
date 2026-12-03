@@ -1,301 +1,204 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
 import { getClerkSession } from '@/lib/api-middleware';
-import { withUserProtection, withPublicMonitoring, logPlaylistAction } from '@/lib/enhanced-api-protection';
+import { logCriticalAction } from '@/lib/api/request-log';
 import { randomUUID } from 'crypto';
 import { requireEmailVerification } from '@/lib/email';
+import { invitePlaylistMember } from '@/lib/data/playlists';
+import { fetchAllRows, firstOf } from '@/lib/postgrest';
+import { enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
+import { parseInviteEmails, parseVisibility, type Visibility } from '@/lib/request-validation';
+import { parseOptionalText, ValidationError } from '@/lib/song-payload';
 import { getVisibilityFlags, getVisibilityFromPlaylist } from '@/types/playlist';
-import { extractUserContext, logUserCreate, logUserRead } from '@/lib/user-action-logger';
+import { extractUserContext, logUserCreate, logUserRead } from '@/lib/logging-helpers';
 import { canCreatePlaylist, premiumRequiredResponse } from '@/lib/premium';
+import { withRoute } from '@/lib/api/route';
 
-export const GET = withPublicMonitoring<any>(async (request: NextRequest) => {
+// Public projection: owners are identified by name and picture, never by email.
+const PLAYLIST_LIST_SELECT = `
+  id,
+  name,
+  description,
+  isPublic,
+  visibility,
+  userId,
+  createdAt,
+  updatedAt,
+  User!Playlist_userId_fkey (
+    id,
+    name,
+    image
+  ),
+  PlaylistItem(count)
+`;
+
+function toListEntry(playlist: any) {
+  const visibility = playlist.visibility || getVisibilityFromPlaylist({ isPublic: playlist.isPublic });
+  const { PlaylistItem, ...rest } = playlist;
+  return {
+    ...rest,
+    isPrivate: visibility === 'PRIVATE',
+    isNotListed: visibility === 'NOT_LISTED',
+    user: playlist.User || null,
+    items: [],
+    members: [],
+    _count: { items: firstOf<{ count: number }>(PlaylistItem)?.count || 0, members: 0 },
+  };
+}
+
+export const GET = withRoute({ auth: 'public' }, async (request: NextRequest) => {
   try {
     const session = await getClerkSession();
-    const userContext = extractUserContext(request, session);
     const { searchParams } = new URL(request.url);
-    const userId = searchParams.get('userId');
+    const userIdParam = searchParams.get('userId');
     const includePublic = searchParams.get('includePublic') === 'true';
 
-    // Log read action
-    logUserRead(userContext, {
+    logUserRead(extractUserContext(request, session), {
       action: 'list_playlists',
       resource: 'playlist',
       method: request.method,
-      path: request.url,
-      metadata: { userId, includePublic },
+      path: '/api/playlists',
     });
 
-    let whereClause: any = {};
-
-    if (userId) {
-      // Se especificou userId, buscar playlists desse usuário
-      whereClause.userId = parseInt(userId);
-      
-      // Se não é o próprio usuário, só mostrar públicas e não listadas
-      if (!session || session.user.id !== parseInt(userId)) {
-        // Use visibility filter instead of isPublic
-        // We'll handle this in the query filter
+    let ownerId: number | null = null;
+    if (userIdParam) {
+      ownerId = Number(userIdParam);
+      if (!Number.isInteger(ownerId) || ownerId < 1) {
+        return NextResponse.json({ error: 'userId inválido' }, { status: 400 });
       }
     } else if (session?.user?.id) {
-      // Se logado mas não especificou userId, buscar próprias playlists
-      whereClause.userId = session.user.id;
-    } else if (includePublic) {
-      // Se não logado mas quer ver públicas e não listadas
-      // We'll handle this in the query filter
-    } else {
+      ownerId = session.user.id;
+    } else if (!includePublic) {
       return NextResponse.json([]);
     }
 
-    let query = supabase
-      .from('Playlist')
-      .select(`
-        id,
-        name,
-        description,
-        isPublic,
-        visibility,
-        userId,
-        createdAt,
-        updatedAt,
-        User!Playlist_userId_fkey (
-          id,
-          name,
-          email,
-          image
-        ),
-        PlaylistItem(id)
-      `)
-      .order('updatedAt', { ascending: false });
+    // Anyone but the owner sees PUBLIC only: NOT_LISTED is reachable by link, never listed.
+    const ownList = ownerId !== null && ownerId === session?.user?.id;
+    const playlists = await fetchAllRows((from, to) => {
+      let query = supabase
+        .from('Playlist')
+        .select(PLAYLIST_LIST_SELECT)
+        .order('updatedAt', { ascending: false })
+        .order('id', { ascending: true });
+      if (ownerId !== null) query = query.eq('userId', ownerId);
+      if (!ownList) query = query.eq('visibility', 'PUBLIC');
+      return query.range(from, to);
+    });
 
-    if (userId) {
-      query = query.eq('userId', parseInt(userId));
-      if (!session || session.user.id !== parseInt(userId)) {
-        query = query.in('visibility', ['PUBLIC', 'NOT_LISTED']);
-      }
-    } else if (session?.user?.id) {
-      query = query.eq('userId', session.user.id);
-    } else if (includePublic) {
-      query = query.in('visibility', ['PUBLIC', 'NOT_LISTED']);
-    } else {
-      return NextResponse.json([]);
-    }
-
-    const { data: playlists, error } = await query;
-
-    if (error) {
-      throw new Error(`Supabase error: ${error.message}`);
-    }
-
-    const formattedPlaylists = (playlists || []).map(playlist => {
-      const visibility = playlist.visibility || getVisibilityFromPlaylist({ isPublic: playlist.isPublic });
-      return {
-        ...playlist,
-        isPrivate: visibility === 'PRIVATE',
-        isNotListed: visibility === 'NOT_LISTED',
-        user: playlist.User || null,
-        items: [],
-        members: [],
-        _count: {
-          items: playlist.PlaylistItem ? playlist.PlaylistItem.length : 0,
-          members: 0
-      }
-    };
-  });
-
-  return NextResponse.json(formattedPlaylists);
-
+    return NextResponse.json(playlists.map(toListEntry));
   } catch (error) {
-    console.error('Error fetching playlists:', error);
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 }
-    );
+    console.error('Error fetching playlists:', { message: (error as { message?: string })?.message });
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 });
 
-export const POST = withUserProtection<any>(async (request: NextRequest, session: any) => {
-  const userContext = extractUserContext(request, session);
-  const body = await request.json();
-  const { name, description, visibility = 'PRIVATE', memberEmails = [] }: {
-    name: string;
-    description?: string;
-    visibility?: 'PUBLIC' | 'PRIVATE' | 'NOT_LISTED';
-    memberEmails?: string[];
-  } = body;
+export const POST = withRoute({
+  auth: 'user',
+  audit: { action: 'playlist_create', description: 'Criação de nova playlist' },
+}, async (request: NextRequest, _context: unknown, session) => {
+  const limited = await enforceRateLimit(RATE_LIMITS.playlistCreate, `user:${session.user.id}`);
+  if (limited) return limited as NextResponse;
 
-  // Verificar se email está verificado
+  let name: string;
+  let description: string | null;
+  let visibility: Visibility;
+  let memberEmails: string[];
+  try {
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object') throw new ValidationError('Pedido inválido');
+    name = typeof body.name === 'string' ? body.name.trim() : '';
+    if (!name) throw new ValidationError('Nome da playlist é obrigatório');
+    if (name.length > 100) throw new ValidationError('Nome da playlist deve ter no máximo 100 caracteres');
+    description = parseOptionalText(body.description, 'Descrição', 500);
+    visibility = parseVisibility(body.visibility ?? 'PRIVATE');
+    memberEmails = parseInviteEmails(body.memberEmails, session.user.email);
+  } catch (error) {
+    if (error instanceof ValidationError) return NextResponse.json({ error: error.message }, { status: 400 });
+    throw error;
+  }
+
   const emailVerificationResult = await requireEmailVerification(session.user.id);
   if (!emailVerificationResult.success) {
-    return NextResponse.json(
-      { error: emailVerificationResult.error },
-      { status: 403 }
+    return NextResponse.json({ error: emailVerificationResult.error }, { status: 403 });
+  }
+
+  const createGate = await canCreatePlaylist(session.user.id);
+  if (!createGate.allowed) {
+    return premiumRequiredResponse(
+      'unlimited_playlists',
+      `O plano gratuito permite criar até ${createGate.limit} playlists.`
     );
   }
 
-  console.log(`Creating playlist: ${name} (visibility: ${visibility})`);
+  if (memberEmails.length) {
+    const inviteLimited = await enforceRateLimit(RATE_LIMITS.invite, `user:${session.user.id}`, memberEmails.length);
+    if (inviteLimited) return inviteLimited as NextResponse;
+  }
 
-    if (!name?.trim()) {
-      return NextResponse.json(
-        { error: 'Nome da playlist é obrigatório' },
-        { status: 400 }
-      );
-    }
-
-    const createGate = await canCreatePlaylist(session.user.id);
-    if (!createGate.allowed) {
-      return premiumRequiredResponse(
-        'unlimited_playlists',
-        `O plano gratuito permite criar até ${createGate.limit} playlists.`
-      );
-    }
-
-    const playlistId = randomUUID();
-    const { data: playlist, error } = await supabase
-      .from('Playlist')
-      .insert({
-        id: playlistId,
-        name: name.trim(),
-        description: description?.trim() || null,
-        isPublic: getVisibilityFlags(visibility).isPublic,
-        visibility: visibility,
-        userId: session.user.id
-      })
-      .select(`
+  const { data: playlist, error } = await supabase
+    .from('Playlist')
+    .insert({
+      id: randomUUID(),
+      name,
+      description,
+      isPublic: getVisibilityFlags(visibility).isPublic,
+      visibility,
+      userId: session.user.id
+    })
+    .select(`
+      id,
+      name,
+      description,
+      isPublic,
+      visibility,
+      userId,
+      createdAt,
+      updatedAt,
+      User!Playlist_userId_fkey (
         id,
         name,
-        description,
-        isPublic,
-        visibility,
-        userId,
-        createdAt,
-        updatedAt,
-        User!Playlist_userId_fkey (
-          id,
-          name,
-          email,
-          image
-        )
-      `)
-      .single();
+        image
+      )
+    `)
+    .single();
 
-    if (error) {
-      console.error('Error creating playlist:', error);
-      throw new Error(`Supabase error: ${error.message}`);
-    }
+  if (error || !playlist) {
+    throw new Error(`Supabase error: ${error?.message}`);
+  }
 
-    // Log playlist creation
-    logUserCreate(userContext, {
-      action: 'create_playlist',
-      resource: 'playlist',
-      resourceId: playlist.id,
-      method: request.method,
-      path: request.url,
-      newValue: {
-        id: playlist.id,
-        name: playlist.name,
-        visibility,
-      },
-      metadata: {
-        memberEmails: memberEmails.length > 0 ? memberEmails : undefined,
-      },
-    });
+  logUserCreate(extractUserContext(request, session), {
+    action: 'create_playlist',
+    resource: 'playlist',
+    resourceId: playlist.id,
+    method: request.method,
+    path: '/api/playlists',
+    newValue: { id: playlist.id, visibility },
+    metadata: { invites: memberEmails.length },
+  });
 
-    console.log(`✅ Playlist created: ${playlist.id} (${playlist.name})`);
+  let failedInvites = 0;
+  for (const email of memberEmails) {
+    const outcome = await invitePlaylistMember({ playlist, email, inviter: session.user });
+    if (!outcome.ok) failedInvites += 1;
+  }
 
-    // Handle member invitations if provided
-    if (memberEmails && memberEmails.length > 0) {
-      const { sendEmail, createPlaylistInviteEmailTemplate } = await import('@/lib/email');
-      const crypto = await import('crypto');
-      
-      const validEmails = memberEmails
-        .filter((email: string) => email.trim() !== session.user.email); // Don't add creator as member
+  logCriticalAction('playlist_create', `Playlist criada: ${playlist.name}`, {
+    playlistId: playlist.id,
+    playlistName: playlist.name,
+    isPublic: playlist.isPublic,
+    hasDescription: !!playlist.description
+  }, session, request);
 
-      for (const email of validEmails) {
-        try {
-          const inviteToken = crypto.randomBytes(32).toString('hex');
-          
-          // Create playlist member record
-          const { data: invite, error: inviteError } = await supabase
-            .from('PlaylistMember')
-            .insert({
-              playlistId: playlistId,
-              userEmail: email.toLowerCase().trim(),
-              role: 'EDITOR',
-              status: 'PENDING',
-              invitedBy: session.user.id,
-              invitedAt: new Date().toISOString()
-            })
-            .select()
-            .single();
-
-          if (inviteError) {
-            console.error(`Error creating invite for ${email}:`, inviteError);
-            continue;
-          }
-
-          // Create token using member ID + random bytes (simpler approach)
-          const emailToken = `${invite.id}-${crypto.randomBytes(16).toString('hex')}`;
-
-          // Get invited user name
-          const { data: invitedUser } = await supabase
-            .from('User')
-            .select('name')
-            .eq('email', email.toLowerCase().trim())
-            .single();
-
-          const invitedUserName = invitedUser?.name || email;
-
-          // Send invitation email
-          const emailTemplate = createPlaylistInviteEmailTemplate(
-            invitedUserName,
-            playlist.name,
-            playlist.description,
-            session.user.name || 'Um utilizador',
-            emailToken,
-            playlistId.toString()
-          );
-
-          await sendEmail({
-            to: email,
-            subject: `🎵 Convite para colaborar na playlist "${playlist.name}"`,
-            html: emailTemplate
-          });
-
-        } catch (error) {
-          console.error(`Error processing invite for ${email}:`, error);
-        }
-      }
-    }
-
-    // Reformatar dados para manter compatibilidade
-    const formattedPlaylist = {
-      ...playlist,
-    user: playlist.User || null,
-    _count: {
-      items: 0
-    }
-  };
-
-  // Log da ação crítica de criação de playlist
-  await logPlaylistAction(
-    'create',
-    playlist.id.toString(),
-    playlist.name,
-    session,
-    request,
-    {
-      isPublic: playlist.isPublic,
-      hasDescription: !!playlist.description
-    }
+  return NextResponse.json(
+    { ...playlist, user: playlist.User || null, _count: { items: 0 }, failedInvites },
+    { status: 201 }
   );
-
-  return NextResponse.json(formattedPlaylist, { status: 201 });
-}, {
-  logAction: 'playlist_create',
-  actionDescription: 'Criação de nova playlist'
 });
 
-export const DELETE = withUserProtection<any>(async (request: NextRequest, session: any) => {
+export const DELETE = withRoute({
+  auth: 'user',
+  audit: { action: 'playlists_bulk_delete', description: 'Eliminação em massa de playlists' },
+}, async (request: NextRequest, _context: unknown, session) => {
   const { searchParams } = new URL(request.url);
   const deleteAll = searchParams.get('deleteAll') === 'true';
 
@@ -357,9 +260,6 @@ export const DELETE = withUserProtection<any>(async (request: NextRequest, sessi
       return NextResponse.json({ error: 'Failed to delete playlists' }, { status: 500 });
     }
 
-    // Remoção de logs desnecessários
-    console.log(`✅ Bulk delete successful: ${userPlaylists.length} playlists deleted`);
-
     return NextResponse.json({ 
       success: true, 
       deletedCount: userPlaylists.length,
@@ -371,7 +271,4 @@ export const DELETE = withUserProtection<any>(async (request: NextRequest, sessi
     
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
-}, {
-  logAction: 'playlists_bulk_delete',
-  actionDescription: 'Eliminação em massa de playlists'
 });

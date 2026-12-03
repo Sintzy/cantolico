@@ -1,4 +1,4 @@
-import { NextRequest } from 'next/server';
+import type { NextRequest } from 'next/server';
 
 /**
  * Lista de domínios permitidos para acesso às APIs
@@ -63,8 +63,20 @@ function getAllowedOrigins(): string[] {
   return ALLOWED_ORIGINS.filter(origin => !DEV_ORIGINS.includes(origin));
 }
 
+/** True when `origin` is the host the request was sent to (covers local and preview servers). */
+function isSameOrigin(origin: string, host: string | null): boolean {
+  if (!host) return false;
+  try {
+    const url = new URL(origin);
+    return url.origin === origin && url.host === host;
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Verifica se a requisição vem de uma origem autorizada
+ * Verifica se a requisição vem de uma origem autorizada.
+ * This filters casual abuse only. It is NOT authentication: every header it reads can be forged.
  */
 export function isAuthorizedOrigin(request: NextRequest): boolean {
   const origin = request.headers.get('origin');
@@ -80,31 +92,20 @@ export function isAuthorizedOrigin(request: NextRequest): boolean {
   );
   
   if (isBlockedUserAgent) {
-    console.warn('[API_PROTECTION] Blocked User-Agent:', userAgent);
+    console.warn('[API_PROTECTION] Blocked User-Agent');
     return false;
   }
 
-  // Função para verificar se um domínio é permitido (inclui wildcards)
-  const isDomainAllowed = (domain: string): boolean => {
-    if (allowedOrigins.includes(domain)) {
-      return true;
-    }
-    
-    // Verificar domínios cantolico.pt e subdomínios
-    if (domain.endsWith('.cantolico.pt') || domain === 'cantolico.pt') {
-      return true;
-    }
-    
-    return false;
-  };
+  // Exact origins only, plus the origin that is serving this request.
+  const isDomainAllowed = (domain: string): boolean =>
+    allowedOrigins.includes(domain) || isSameOrigin(domain, host);
 
   // Verificar se é uma requisição do mesmo domínio (same-origin)
   if (host && origin === null) {
     // Requisições same-origin podem não ter origin header
     const protocol = request.headers.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
-    const constructedOrigin = `${protocol}://${host}`;
     
-    if (isDomainAllowed(constructedOrigin)) {
+    if (allowedOrigins.includes(`${protocol}://${host}`)) {
       return true;
     }
   }
@@ -120,11 +121,11 @@ export function isAuthorizedOrigin(request: NextRequest): boolean {
     try {
       const refererOrigin = new URL(referer).origin;
       if (!isDomainAllowed(refererOrigin)) {
-        console.warn('[API_PROTECTION] Blocked Referer:', referer);
+        console.warn('[API_PROTECTION] Blocked Referer');
         return false;
       }
-    } catch (error) {
-      console.warn('[API_PROTECTION] Invalid Referer URL:', referer);
+    } catch {
+      console.warn('[API_PROTECTION] Invalid Referer URL');
       return false;
     }
   }
@@ -143,58 +144,29 @@ export function isAuthorizedOrigin(request: NextRequest): boolean {
  * Retorna uma Response com 401 se não autorizado, ou null se autorizado
  */
 export function protectApiRoute(request: NextRequest): Response | null {
-  if (!isAuthorizedOrigin(request)) {
-    const origin = request.headers.get('origin');
-    
-    // Criar resposta de erro com headers CORS apropriados
-    const response = new Response(
-      JSON.stringify({ 
-        error: 'Unauthorized',
-        message: 'Access denied. This API can only be used from authorized domains.',
-        code: 'INVALID_ORIGIN',
-        debug: process.env.NODE_ENV === 'development' ? {
-          receivedOrigin: origin,
-          allowedDomains: getAllowedOrigins()
-        } : undefined
-      }),
-      { 
-        status: 401,
-        headers: {
-          'Content-Type': 'application/json',
-        }
-      }
-    );
+  if (isAuthorizedOrigin(request)) return null;
 
-    // Aplicar headers CORS mesmo em erro (para debugging)
-    if (origin && (
-      origin.includes('cantolico.pt') || 
-      origin.includes('localhost') ||
-      origin.includes('vercel.app')
-    )) {
-      response.headers.set('Access-Control-Allow-Origin', origin);
-      response.headers.set('Access-Control-Allow-Credentials', 'true');
-    }
-
-    return response;
-  }
-
-  return null;
+  // No CORS headers: a rejected origin must not be able to read anything.
+  return new Response(
+    JSON.stringify({
+      error: 'Unauthorized',
+      message: 'Access denied. This API can only be used from authorized domains.',
+      code: 'INVALID_ORIGIN',
+    }),
+    { status: 401, headers: { 'Content-Type': 'application/json', Vary: 'Origin' } }
+  );
 }
 
 /**
- * Headers CORS seguros para APIs protegidas
+ * Headers CORS seguros para APIs protegidas (a origem é decidida por pedido)
  */
 export function getSecureCorsHeaders(): Record<string, string> {
-  const allowedOrigins = getAllowedOrigins();
-  
   return {
-    'Access-Control-Allow-Origin': allowedOrigins.join(', '),
     'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Requested-With',
     'Access-Control-Allow-Credentials': 'true',
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
-    'X-XSS-Protection': '1; mode=block',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
     'X-Robots-Tag': 'noindex, nofollow', // Previne indexação das APIs
     'Vary': 'Origin', // Importante para CORS com múltiplos domínios
@@ -205,27 +177,14 @@ export function getSecureCorsHeaders(): Record<string, string> {
  * Aplica headers de segurança a uma resposta
  */
 export function applySecurityHeaders(response: Response, request?: NextRequest): Response {
-  const headers = getSecureCorsHeaders();
-  
-  // Se temos o request, podemos ser mais específicos com CORS
-  if (request) {
-    const origin = request.headers.get('origin');
-    const allowedOrigins = getAllowedOrigins();
-    
-    if (origin && (allowedOrigins.includes(origin) || origin.endsWith('.cantolico.pt') || origin === 'cantolico.pt')) {
-      response.headers.set('Access-Control-Allow-Origin', origin);
-    } else {
-      // Para domínios não específicos, usar o primeiro domínio permitido
-      response.headers.set('Access-Control-Allow-Origin', allowedOrigins[0]);
-    }
+  const origin = request?.headers.get('origin');
+
+  response.headers.delete('Access-Control-Allow-Origin');
+  if (origin && (getAllowedOrigins().includes(origin) || isSameOrigin(origin, request!.headers.get('host')))) {
+    response.headers.set('Access-Control-Allow-Origin', origin);
   }
-  
-  // Aplicar outros headers
-  Object.entries(headers).forEach(([key, value]) => {
-    if (key !== 'Access-Control-Allow-Origin') { // Já tratado acima
-      response.headers.set(key, value);
-    }
-  });
+
+  Object.entries(getSecureCorsHeaders()).forEach(([key, value]) => response.headers.set(key, value));
 
   return response;
 }

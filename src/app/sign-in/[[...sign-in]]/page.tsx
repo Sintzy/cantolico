@@ -33,7 +33,7 @@ export default function SignInPage() {
           </p>
         </div>
 
-        <p className="text-xs font-medium text-stone-400 flex items-center gap-2">
+        <p className="text-xs font-medium text-stone-500 flex items-center gap-2">
           <span className="text-rose-700">✝</span>
           Qui bene cantat, bis orat
         </p>
@@ -79,14 +79,14 @@ export default function SignInPage() {
                 formFieldLabel: "text-stone-700 text-sm font-medium",
                 footerActionLink: "text-rose-700 hover:text-rose-800 font-medium",
                 dividerLine: "bg-stone-200",
-                dividerText: "text-stone-400 text-xs",
+                dividerText: "text-stone-500 text-xs",
                 identityPreviewText: "text-stone-700",
                 formResendCodeLink: "text-rose-700",
               }
             }}
           />
 
-          <p className="mt-8 text-center text-xs text-stone-400 space-x-1">
+          <p className="mt-8 text-center text-xs text-stone-500 space-x-1">
             <Link href="/terms" className="hover:text-stone-600 transition-colors">Termos de Serviço</Link>
             <span>·</span>
             <Link href="/privacy-policy" className="hover:text-stone-600 transition-colors">Privacidade</Link>

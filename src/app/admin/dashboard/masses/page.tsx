@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Calendar, ChevronLeft, ChevronRight, Church, Eye, Globe, Lock, Music2, RefreshCw, Search, Trash2, User } from 'lucide-react';
 import { toast } from 'sonner';
+import { ErrorState } from '@/components/ErrorState';
+import { confirmAction } from '@/components/ui/confirm';
 import { useSession } from '@/hooks/useClerkSession';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -45,6 +47,7 @@ export default function MassesManagementPage() {
   const [masses, setMasses] = useState<AdminMass[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [search, setSearch] = useState('');
   const [visibility, setVisibility] = useState<'all' | MassVisibility>('all');
   const [page, setPage] = useState(1);
@@ -62,7 +65,9 @@ export default function MassesManagementPage() {
       const data: MassesResponse = await response.json();
       setMasses(data.masses);
       setResult(data);
+      setLoadFailed(false);
     } catch (error) {
+      setLoadFailed(true);
       toast.error(error instanceof Error ? error.message : 'Erro ao carregar missas');
     } finally {
       setLoading(false);
@@ -83,7 +88,12 @@ export default function MassesManagementPage() {
   useEffect(() => setPage(1), [search, visibility]);
 
   const deleteMass = async (mass: AdminMass) => {
-    if (!window.confirm(`Apagar a missa “${mass.name}”? Esta ação não pode ser desfeita.`)) return;
+    if (!(await confirmAction({
+      title: 'Apagar missa?',
+      description: `Apagar a missa “${mass.name}”? Esta ação não pode ser desfeita.`,
+      confirmText: 'Apagar',
+      destructive: true,
+    }))) return;
     try {
       const response = await fetch(`/api/admin/masses/${mass.id}`, { method: 'DELETE' });
       if (!response.ok) throw new Error('Não foi possível apagar a missa');
@@ -99,7 +109,7 @@ export default function MassesManagementPage() {
   }
 
   return (
-    <main className="container mx-auto max-w-6xl space-y-6 px-4 py-8">
+    <div className="container mx-auto max-w-6xl space-y-6 px-4 py-8">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <div className="mb-2 flex items-center gap-2 text-primary"><Church className="h-5 w-5" /><span className="text-sm font-medium">Administração</span></div>
@@ -113,9 +123,9 @@ export default function MassesManagementPage() {
 
       <Card>
         <CardContent className="flex flex-col gap-3 pt-6 sm:flex-row">
-          <div className="relative flex-1"><Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" /><Input className="pl-9" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Pesquisar por nome da missa…" /></div>
+          <div className="relative flex-1"><Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" /><Input aria-label="Pesquisar missas" className="pl-9" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Pesquisar por nome da missa…" /></div>
           <Select value={visibility} onValueChange={(value) => setVisibility(value as 'all' | MassVisibility)}>
-            <SelectTrigger className="w-full sm:w-48"><SelectValue placeholder="Visibilidade" /></SelectTrigger>
+            <SelectTrigger aria-label="Visibilidade" className="w-full sm:w-48"><SelectValue placeholder="Visibilidade" /></SelectTrigger>
             <SelectContent><SelectItem value="all">Todas as visibilidades</SelectItem><SelectItem value="PUBLIC">Públicas</SelectItem><SelectItem value="PRIVATE">Privadas</SelectItem><SelectItem value="NOT_LISTED">Não listadas</SelectItem></SelectContent>
           </Select>
         </CardContent>
@@ -144,10 +154,11 @@ export default function MassesManagementPage() {
             </Card>
           );
         })}
-        {!masses.length && <Card><CardHeader><CardTitle>Nenhuma missa encontrada</CardTitle><CardDescription>Altera os filtros ou tenta novamente mais tarde.</CardDescription></CardHeader></Card>}
+        {loadFailed && <ErrorState title="Não foi possível carregar as missas" onRetry={() => void loadMasses(true)} />}
+        {!loadFailed && !masses.length && <Card><CardHeader><CardTitle>Nenhuma missa encontrada</CardTitle><CardDescription>Altera os filtros ou tenta novamente mais tarde.</CardDescription></CardHeader></Card>}
       </div>
 
       <div className="flex items-center justify-end gap-2"><Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}><ChevronLeft className="mr-1 h-4 w-4" />Anterior</Button><Button variant="outline" size="sm" disabled={page >= result.totalPages} onClick={() => setPage((value) => value + 1)}>Seguinte<ChevronRight className="ml-1 h-4 w-4" /></Button></div>
-    </main>
+    </div>
   );
 }

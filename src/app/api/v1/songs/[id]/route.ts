@@ -3,10 +3,11 @@ import { adminSupabase } from '@/lib/supabase-admin';
 import { partnerApiData, partnerApiError, partnerApiHeaders, withPartnerApiAuth } from '@/lib/partner-api';
 import { isLikelySongId, normalizeSongIdentifier } from '@/lib/song-identifier';
 import { partnerSongSelect, toPartnerSong } from '@/lib/partner-api-songs';
+import { withRoute } from '@/lib/api/route';
 
 type RouteContext = { params: Promise<{ id: string }> };
 
-export async function GET(request: NextRequest, context: RouteContext) {
+async function handleGET(request: NextRequest, context: RouteContext) {
   const access = await withPartnerApiAuth(request);
   if (access.error) return access.error;
 
@@ -53,3 +54,5 @@ export async function GET(request: NextRequest, context: RouteContext) {
 export function OPTIONS() {
   return new NextResponse(null, { status: 204, headers: { Allow: 'GET, OPTIONS' } });
 }
+
+export const GET = withRoute({ auth: 'public' }, handleGET);

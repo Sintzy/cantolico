@@ -1,0 +1,257 @@
+{
+ "uid": "cantolico-database",
+ "title": "Cantólico — Base de dados",
+ "tags": [
+  "cantolico"
+ ],
+ "schemaVersion": 39,
+ "time": {
+  "from": "now-7d",
+  "to": "now"
+ },
+ "refresh": "5m",
+ "links": [
+  {
+   "type": "dashboards",
+   "tags": [
+    "cantolico"
+   ],
+   "title": "Cantólico",
+   "asDropdown": true
+  }
+ ],
+ "panels": [
+  {
+   "type": "stat",
+   "title": "Health com base de dados",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "grafanacloud-prom"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "avg(probe_success{job=\"cantolico-healthcheck\"})",
+     "queryType": "instant",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red",
+        "value": null
+       },
+       {
+        "color": "green",
+        "value": 0.99
+       }
+      ]
+     }
+    }
+   },
+   "description": "/api/health?strict=1 devolve 503 se a base de dados não responder.",
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 8,
+    "h": 4
+   },
+   "id": 1
+  },
+  {
+   "type": "stat",
+   "title": "Falhas do health check à base de dados",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(count_over_time({app=\"cantolico\",environment=\"production\"} |= \"health.database\" | json | details_operation=\"health.database\" [$__range])) or vector(0)",
+     "queryType": "instant",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "description": "Registado a partir da versão 2.2.",
+   "gridPos": {
+    "x": 8,
+    "y": 0,
+    "w": 8,
+    "h": 4
+   },
+   "id": 2,
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "red",
+        "value": 1
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "type": "stat",
+   "title": "Pedidos lentos",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(count_over_time({app=\"cantolico\",environment=\"production\",category=\"performance\"} [$__range])) or vector(0)",
+     "queryType": "instant",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "gridPos": {
+    "x": 16,
+    "y": 0,
+    "w": 8,
+    "h": 4
+   },
+   "id": 3,
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "blue",
+        "value": null
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "Duração do health check",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "grafanacloud-prom"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "avg(probe_duration_seconds{job=\"cantolico-healthcheck\"})",
+     "legendFormat": "duração"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    }
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 4,
+    "w": 12,
+    "h": 7
+   },
+   "id": 4
+  },
+  {
+   "type": "timeseries",
+   "title": "Pedidos lentos ao longo do tempo",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(count_over_time({app=\"cantolico\",environment=\"production\",category=\"performance\"} [$__interval]))",
+     "legendFormat": "lentos"
+    }
+   ],
+   "gridPos": {
+    "x": 12,
+    "y": 4,
+    "w": 12,
+    "h": 7
+   },
+   "id": 5
+  },
+  {
+   "type": "logs",
+   "title": "Erros que referem a base de dados",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "{app=\"cantolico\",environment=\"production\",level=\"error\"} |~ \"(?i)supabase|database|postgres|PGRST\""
+    }
+   ],
+   "options": {
+    "showTime": true,
+    "wrapLogMessage": true,
+    "sortOrder": "Descending"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 11,
+    "w": 24,
+    "h": 9
+   },
+   "id": 6
+  },
+  {
+   "type": "logs",
+   "title": "Pedidos lentos",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "{app=\"cantolico\",environment=\"production\",category=\"performance\"}"
+    }
+   ],
+   "options": {
+    "showTime": true,
+    "wrapLogMessage": true,
+    "sortOrder": "Descending"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 20,
+    "w": 24,
+    "h": 9
+   },
+   "id": 7
+  }
+ ]
+}

@@ -1,4 +1,5 @@
 import { buildMetadata } from "@/lib/seo";
+import { requirePageRole } from "@/lib/auth/page-guard";
 
 export const metadata = buildMetadata({
   title: "Admin | Dashboard",
@@ -7,10 +8,11 @@ export const metadata = buildMetadata({
   index: false,
 });
 
-export default function DashboardLayout({
+export default async function DashboardLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  await requirePageRole("ADMIN", "/admin/dashboard");
   return children;
 }

@@ -25,7 +25,7 @@ const UserHoverCard: React.FC<UserHoverCardProps> = ({ user }) => {
   return (
     <div className="group inline-block relative">
       {/* Avatar e nome principais */}
-      <div className="flex items-center cursor-pointer">
+      <div className="flex items-center cursor-pointer" tabIndex={0}>
         <UserAvatar user={user} size={32} />
         <span className="ml-2 text-sm font-medium">
           {user.name}
@@ -34,7 +34,7 @@ const UserHoverCard: React.FC<UserHoverCardProps> = ({ user }) => {
 
       {/* Card visível no hover */}
       <div
-        className="opacity-0 group-hover:opacity-100 transition-opacity duration-200 ease-in-out
+        className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-200 ease-in-out
                     absolute top-full left-1/2 transform -translate-x-1/2 mt-2 w-64
                     pointer-events-none z-20"
       >

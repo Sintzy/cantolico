@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "../styles/dark-palette.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -8,6 +9,7 @@
 }
 
 :root {
+  color-scheme: light;
   --background: 220 33% 98%;
   --foreground: 222 47% 11%;
   --card: 0 0% 100%;
@@ -141,95 +143,7 @@ body {
   outline-offset: 2px;
 }
 
-:where(.dark) .bg-white,
-:where(.dark) .bg-white\/80,
-:where(.dark) .bg-white\/95 {
-  background-color: hsl(var(--card));
-}
-
-:where(.dark) .bg-white\/50 {
-  background-color: hsl(var(--background) / 0.72);
-}
-
-:where(.dark) .bg-stone-50,
-:where(.dark) .bg-stone-50\/50,
-:where(.dark) .bg-stone-50\/60,
-:where(.dark) .bg-stone-100,
-:where(.dark) .bg-stone-200,
-:where(.dark) .bg-gray-50,
-:where(.dark) .bg-gray-100,
-:where(.dark) .bg-gray-200,
-:where(.dark) .bg-slate-50,
-:where(.dark) .bg-slate-100,
-:where(.dark) .bg-slate-200 {
-  background-color: hsl(var(--muted));
-}
-
-:where(.dark) .bg-rose-50,
-:where(.dark) .bg-rose-50\/90,
-:where(.dark) .bg-red-50,
-:where(.dark) .bg-amber-50,
-:where(.dark) .bg-blue-50 {
-  background-color: hsl(var(--accent));
-}
-
-:where(.dark) .text-stone-950,
-:where(.dark) .text-stone-900,
-:where(.dark) .text-stone-800,
-:where(.dark) .text-gray-900,
-:where(.dark) .text-gray-800,
-:where(.dark) .text-slate-950,
-:where(.dark) .text-slate-900,
-:where(.dark) .text-slate-800 {
-  color: hsl(var(--foreground));
-}
-
-:where(.dark) .text-stone-700,
-:where(.dark) .text-stone-600,
-:where(.dark) .text-gray-700,
-:where(.dark) .text-gray-600,
-:where(.dark) .text-slate-700,
-:where(.dark) .text-slate-600 {
-  color: hsl(var(--card-foreground) / 0.78);
-}
-
-:where(.dark) .text-stone-500,
-:where(.dark) .text-stone-400,
-:where(.dark) .text-gray-500,
-:where(.dark) .text-gray-400,
-:where(.dark) .text-slate-500,
-:where(.dark) .text-slate-400 {
-  color: hsl(var(--muted-foreground));
-}
-
-:where(.dark) .text-rose-700,
-:where(.dark) .text-rose-600 {
-  color: hsl(352 78% 72%);
-}
-
-:where(.dark) .border-stone-100,
-:where(.dark) .border-stone-200,
-:where(.dark) .border-stone-300,
-:where(.dark) .border-gray-100,
-:where(.dark) .border-gray-200,
-:where(.dark) .border-gray-300,
-:where(.dark) .border-gray-400,
-:where(.dark) .border-slate-100,
-:where(.dark) .border-slate-200,
-:where(.dark) .border-slate-300,
-:where(.dark) .border-slate-400 {
-  border-color: hsl(var(--border));
-}
-
-:where(.dark) .divide-stone-100 > :not(:last-child),
-:where(.dark) .divide-stone-200 > :not(:last-child),
-:where(.dark) .divide-gray-100 > :not(:last-child),
-:where(.dark) .divide-gray-200 > :not(:last-child),
-:where(.dark) .divide-slate-100 > :not(:last-child),
-:where(.dark) .divide-slate-200 > :not(:last-child) {
-  border-color: hsl(var(--border));
-}
-
+/* Colours that follow the theme live in styles/dark-palette.css. */
 :where(.dark) .shadow-stone-200\/50,
 :where(.dark) .shadow-stone-200\/40,
 :where(.dark) .shadow-lg,
@@ -238,34 +152,9 @@ body {
   --tw-shadow-color: hsl(0 0% 0% / 0.3);
 }
 
-:where(.dark) .hover\:bg-stone-50:hover,
-:where(.dark) .hover\:bg-stone-100:hover,
-:where(.dark) .hover\:bg-stone-100\/50:hover,
-:where(.dark) .hover\:bg-gray-50:hover,
-:where(.dark) .hover\:bg-gray-100:hover,
-:where(.dark) .hover\:bg-gray-200:hover,
-:where(.dark) .hover\:bg-slate-50:hover,
-:where(.dark) .hover\:bg-slate-100:hover,
-:where(.dark) .hover\:bg-slate-200:hover,
-:where(.dark) .hover\:bg-red-50:hover {
-  background-color: hsl(var(--muted));
-}
-
 :where(.dark) .hover\:border-gray-400:hover,
 :where(.dark) .hover\:border-slate-400:hover {
   border-color: hsl(var(--ring));
-}
-
-:where(.dark) .hover\:text-stone-900:hover,
-:where(.dark) .hover\:text-stone-800:hover,
-:where(.dark) .hover\:text-stone-700:hover,
-:where(.dark) .hover\:text-gray-900:hover,
-:where(.dark) .hover\:text-gray-800:hover,
-:where(.dark) .hover\:text-gray-700:hover,
-:where(.dark) .hover\:text-slate-900:hover,
-:where(.dark) .hover\:text-slate-800:hover,
-:where(.dark) .hover\:text-slate-700:hover {
-  color: hsl(var(--foreground));
 }
 
 :where(.dark) input,
@@ -304,80 +193,6 @@ body {
 
 :where(.dark) .chord-diagrams small {
   color: hsl(var(--card-foreground) / 0.82);
-}
-
-/* EasyMDE */
-:where(.dark) .EasyMDEContainer .editor-toolbar {
-  background: hsl(var(--card));
-  border-color: hsl(var(--border));
-}
-
-:where(.dark) .EasyMDEContainer .editor-toolbar button {
-  color: hsl(var(--card-foreground));
-}
-
-:where(.dark) .EasyMDEContainer .editor-toolbar button.active,
-:where(.dark) .EasyMDEContainer .editor-toolbar button:hover {
-  background: hsl(var(--muted));
-  border-color: hsl(var(--border));
-}
-
-:where(.dark) .EasyMDEContainer .editor-toolbar i.separator {
-  border-left-color: hsl(var(--border));
-  border-right-color: transparent;
-}
-
-:where(.dark) .EasyMDEContainer .CodeMirror {
-  background: hsl(var(--card));
-  border-color: hsl(var(--border));
-  color: hsl(var(--card-foreground));
-}
-
-:where(.dark) .EasyMDEContainer .CodeMirror-gutters {
-  background: hsl(var(--muted));
-  border-right-color: hsl(var(--border));
-}
-
-:where(.dark) .EasyMDEContainer .CodeMirror-linenumber,
-:where(.dark) .EasyMDEContainer .CodeMirror-placeholder,
-:where(.dark) .EasyMDEContainer .editor-statusbar {
-  color: hsl(var(--muted-foreground));
-}
-
-:where(.dark) .EasyMDEContainer .CodeMirror-cursor {
-  border-left-color: hsl(var(--foreground));
-}
-
-:where(.dark) .EasyMDEContainer .CodeMirror-selected,
-:where(.dark) .EasyMDEContainer .CodeMirror-focused .CodeMirror-selected {
-  background: hsl(var(--rose) / 0.22);
-}
-
-:where(.dark) .EasyMDEContainer .editor-preview,
-:where(.dark) .EasyMDEContainer .editor-preview-side,
-:where(.dark) .EasyMDEContainer .editor-preview-full {
-  background: hsl(var(--card));
-  color: hsl(var(--card-foreground));
-  border-color: hsl(var(--border));
-}
-
-:where(.dark) .EasyMDEContainer .editor-preview pre {
-  background: hsl(var(--muted));
-}
-
-:where(.dark) .EasyMDEContainer .cm-s-easymde .cm-comment {
-  background: hsl(var(--muted));
-}
-
-:where(.dark) .EasyMDEContainer .cm-s-easymde .cm-link,
-:where(.dark) .EasyMDEContainer .cm-s-easymde .cm-url {
-  color: hsl(207 92% 72%);
-}
-
-:where(.dark) .EasyMDEContainer .cm-s-easymde .cm-tag,
-:where(.dark) .EasyMDEContainer .cm-s-easymde .cm-attribute,
-:where(.dark) .EasyMDEContainer .cm-s-easymde .cm-string {
-  color: hsl(var(--rose));
 }
 
 /* Sonner */
@@ -595,4 +410,26 @@ input[type="range"]::-webkit-slider-thumb:hover,
 input[type="range"]::-moz-range-thumb:hover {
   transform: scale(1.15);
   box-shadow: 0 4px 14px rgba(15, 23, 42, 0.3);
+}
+
+/* Respect the operating system's "reduce motion" setting. */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  /* Progress indicators still need to move to mean anything. */
+  .animate-spin {
+    animation-duration: 1.5s !important;
+    animation-iteration-count: infinite !important;
+  }
 }

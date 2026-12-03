@@ -1,21 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import {
-  ArrowRight,
-  Check,
-  Church,
-  Globe,
-  Heart,
-  Music,
-  Search,
-  Shield,
-  Users,
-} from "lucide-react";
+import { ArrowRight, Check, Church, Globe, Heart, Music, Search, Users } from "lucide-react";
 import { useSession } from "@/hooks/useClerkSession";
+import { ErrorState } from "@/components/ErrorState";
 
-interface NewsItem {
+export interface NewsItem {
   id: string;
   title: string;
   slug: string;
@@ -24,20 +15,34 @@ interface NewsItem {
   publishedAt: string | null;
 }
 
-export default function HomePageClient() {
+export default function HomePageClient({ initialNews }: { initialNews: NewsItem[] | null }) {
   const { data: session } = useSession();
   const hasUser = !!session?.user;
-  const [news, setNews] = useState<NewsItem[]>([]);
-  const [newsLoading, setNewsLoading] = useState(true);
+  const [news, setNews] = useState<NewsItem[]>(initialNews ?? []);
+  const [newsStatus, setNewsStatus] = useState<"loading" | "ready" | "error">(initialNews ? "ready" : "loading");
 
-  useEffect(() => {
-
-    fetch("/api/news?limit=3")
-      .then(r => r.json())
-      .then(d => setNews(Array.isArray(d) ? d : []))
-      .catch(() => setNews([]))
-      .finally(() => setNewsLoading(false));
+  const loadNews = useCallback(async (signal?: AbortSignal) => {
+    setNewsStatus("loading");
+    try {
+      const response = await fetch("/api/news?limit=3", { signal });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      setNews(Array.isArray(data) ? data : []);
+      setNewsStatus("ready");
+    } catch {
+      if (!signal?.aborted) setNewsStatus("error");
+    }
   }, []);
+
+  // The server normally provides the news; this only covers a failed server lookup.
+  useEffect(() => {
+    if (initialNews) return;
+    const controller = new AbortController();
+    void loadNews(controller.signal);
+    return () => controller.abort();
+  }, [initialNews, loadNews]);
+
+  const newsLoading = newsStatus === "loading";
 
   const formatDate = (v?: string | null) => {
     if (!v) return "";
@@ -118,7 +123,7 @@ export default function HomePageClient() {
                     </div>
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium text-stone-900">{s.title}</p>
-                      <p className="text-xs text-stone-400">{s.moment} · {s.extra}</p>
+                      <p className="text-xs text-stone-500">{s.moment} · {s.extra}</p>
                     </div>
                   </div>
                 ))}
@@ -245,7 +250,7 @@ export default function HomePageClient() {
             ].map(s => (
               <div key={s.n} className="relative z-10 flex flex-col items-center gap-4 text-center">
                 <div className="flex h-10 w-10 items-center justify-center rounded-full border border-stone-200 bg-white">
-                  <span className="font-mono text-xs font-semibold text-stone-400">{s.n}</span>
+                  <span className="font-mono text-xs font-semibold text-stone-500">{s.n}</span>
                 </div>
                 <div>
                   <h3 className="mb-2 text-base font-semibold text-stone-900">{s.title}</h3>
@@ -258,7 +263,7 @@ export default function HomePageClient() {
       </section>
 
       {/* ─── NEWS ────────────────────────────────────────────────── */}
-      {(newsLoading || news.length > 0) && (
+      {(newsStatus !== "ready" || news.length > 0) && (
         <section className="border-b border-stone-100 px-5 py-20 md:py-24">
           <div className="mx-auto max-w-screen-xl">
             <div className="mb-12 flex items-end justify-between">
@@ -270,7 +275,9 @@ export default function HomePageClient() {
               </div>
             </div>
 
-            {newsLoading ? (
+            {newsStatus === "error" ? (
+              <ErrorState title="Não foi possível carregar as notícias" onRetry={() => void loadNews()} />
+            ) : newsLoading ? (
               <div className="grid gap-6 md:grid-cols-3">
                 {[0, 1, 2].map(i => (
                   <div key={i} className="h-64 animate-pulse rounded-2xl bg-stone-100" />
@@ -290,7 +297,7 @@ export default function HomePageClient() {
                       )}
                       <div className="p-6">
                         {item.publishedAt && (
-                          <p className="mb-2 font-mono text-xs text-stone-400">{formatDate(item.publishedAt)}</p>
+                          <p className="mb-2 font-mono text-xs text-stone-500">{formatDate(item.publishedAt)}</p>
                         )}
                         <h3 className="mb-2 text-base font-semibold leading-snug text-stone-900 transition-colors group-hover:text-rose-700">
                           {item.title}
@@ -350,7 +357,7 @@ export default function HomePageClient() {
                   </Link>
                 )}
               </div>
-              <p className="mt-8 text-xs font-medium text-stone-600">
+              <p className="mt-8 text-xs font-medium text-stone-400">
                 100% gratuito · Sem cartão de crédito
               </p>
             </div>

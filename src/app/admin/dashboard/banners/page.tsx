@@ -7,7 +7,7 @@ import { Plus, Edit, Trash2, Eye, EyeOff, Calendar, ArrowUp, ArrowDown, RefreshC
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Spinner, type SpinnerProps } from '@/components/ui/shadcn-io/spinner';
+import { Spinner } from '@/components/ui/shadcn-io/spinner';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -15,7 +15,9 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { TableSkeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
-import { useStableData, useWindowFocus } from '@/hooks/useOptimization';
+import { confirmAction } from '@/components/ui/confirm';
+import { ErrorState } from '@/components/ErrorState';
+import { useStableData } from '@/hooks/useOptimization';
 
 interface Banner {
   id: string;
@@ -118,13 +120,9 @@ export default function BannerManagement() {
 
   const { data: cachedData, loading: dataLoading, error: dataError, refresh: refreshData } = useStableData<Banner[]>(
     fetchBannersData,
-    [],
-    'banners'
+    []
   );
   
-  // Get window focus state but don't use it for auto-refresh
-  const isWindowFocused = useWindowFocus();
-
   useEffect(() => {
     if (status === 'loading') return;
     
@@ -146,21 +144,6 @@ export default function BannerManagement() {
       setLoading(false);
     }
   }, [session, status, cachedData, dataLoading]);
-
-  const fetchBanners = async (forceFetch = false) => {
-    try {
-      setIsRefreshing(true);
-      
-      if (forceFetch) {
-        refreshData(); // This will trigger a fresh fetch
-      }
-    } catch (error) {
-      console.error('Erro ao carregar banners:', error);
-      toast.error('Erro ao carregar banners');
-    } finally {
-      setIsRefreshing(false);
-    }
-  };
 
   const handleManualRefresh = async () => {
     setIsRefreshing(true);
@@ -249,7 +232,12 @@ export default function BannerManagement() {
   };
 
   const deleteBanner = async (banner: Banner) => {
-    if (!confirm(`Tem certeza que deseja remover o banner "${banner.title}"?`)) {
+    if (!(await confirmAction({
+      title: 'Remover banner?',
+      description: `Tem certeza que deseja remover o banner "${banner.title}"?`,
+      confirmText: 'Remover',
+      destructive: true,
+    }))) {
       return;
     }
 
@@ -294,6 +282,14 @@ export default function BannerManagement() {
           </div>
         </div>
         <TableSkeleton rows={5} />
+      </div>
+    );
+  }
+
+  if (dataError && !cachedData) {
+    return (
+      <div className="container mx-auto px-4 py-8">
+        <ErrorState title="Não foi possível carregar os banners" onRetry={() => void refreshData()} />
       </div>
     );
   }
@@ -502,7 +498,7 @@ export default function BannerManagement() {
                     setFormData({ ...formData, type: value });
                   }}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger aria-label="Tipo de banner">
                     <SelectValue placeholder="Seleciona o tipo de banner" />
                   </SelectTrigger>
                   <SelectContent>
@@ -536,7 +532,7 @@ export default function BannerManagement() {
                     setFormData({ ...formData, position: value });
                   }}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger aria-label="Posição do banner">
                     <SelectValue placeholder="Seleciona a posição" />
                   </SelectTrigger>
                   <SelectContent>

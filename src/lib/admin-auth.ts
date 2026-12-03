@@ -1,53 +1,50 @@
 import { NextResponse } from 'next/server';
-import { getClerkSession, ClerkSession } from '@/lib/api-middleware';
+import { getClerkSession, type ClerkSession } from '@/lib/api-middleware';
+import { hasRole, type UserRole } from '@/lib/auth/roles';
 
-function isAdminRole(role: ClerkSession['user']['role']) {
-  return role === 'ADMIN' || role === 'SUPER_ADMIN';
+/** Body and status sent when access is refused. */
+export interface Denial {
+  status: 401 | 403;
+  error: string;
+  message?: string;
+  code?: string;
 }
 
-/**
- * Fast admin authentication check for API routes
- * Returns user session if admin, or error response if not
- */
-export async function requireAdmin(): Promise<{ error: NextResponse | null; session: ClerkSession | null }> {
-  const session = await getClerkSession();
-
-  if (!session) {
-    return {
-      error: NextResponse.json({ error: 'Não autenticado' }, { status: 401 }),
-      session: null
-    };
-  }
-
-  if (!isAdminRole(session.user.role)) {
-    return {
-      error: NextResponse.json({ error: 'Acesso negado' }, { status: 403 }),
-      session: null
-    };
-  }
-
-  return { error: null, session };
+export interface DenialResponses {
+  unauthenticated?: Denial;
+  forbidden?: Denial;
 }
 
+/** The same response whether the caller is signed out or lacks the role. */
+export const denyAll = (denial: Denial): DenialResponses => ({ unauthenticated: denial, forbidden: denial });
+
+const respond = ({ status, ...body }: Denial) => NextResponse.json(body, { status });
+
+/** The error response to send, or null when `session` is at least `minimum`. */
+export function checkRole(session: ClerkSession | null, minimum: UserRole, deny: DenialResponses = {}): NextResponse | null {
+  if (!session) return respond(deny.unauthenticated ?? { status: 401, error: 'Não autenticado' });
+  if (!hasRole(session.user.role, minimum)) return respond(deny.forbidden ?? { status: 403, error: 'Acesso negado' });
+  return null;
+}
+
+type RoleGuard = Promise<{ error: NextResponse; session: null } | { error: null; session: ClerkSession }>;
+
 /**
- * Fast reviewer or admin authentication check
+ * The role guard for API routes: returns the session when the account is at
+ * least `minimum`, or the error response to send.
  */
-export async function requireReviewer(): Promise<{ error: NextResponse | null; session: ClerkSession | null }> {
+export async function requireRole(minimum: UserRole, deny?: DenialResponses): RoleGuard {
   const session = await getClerkSession();
+  const error = checkRole(session, minimum, deny);
+  return error ? { error, session: null } : { error: null, session: session! };
+}
 
-  if (!session) {
-    return {
-      error: NextResponse.json({ error: 'Não autenticado' }, { status: 401 }),
-      session: null
-    };
-  }
+/** ADMIN or SUPER_ADMIN. */
+export function requireAdmin(deny?: DenialResponses): RoleGuard {
+  return requireRole('ADMIN', deny);
+}
 
-  if (!isAdminRole(session.user.role) && session.user.role !== 'REVIEWER') {
-    return {
-      error: NextResponse.json({ error: 'Acesso negado' }, { status: 403 }),
-      session: null
-    };
-  }
-
-  return { error: null, session };
+/** REVIEWER, ADMIN or SUPER_ADMIN. */
+export function requireReviewer(deny?: DenialResponses): RoleGuard {
+  return requireRole('REVIEWER', deny);
 }

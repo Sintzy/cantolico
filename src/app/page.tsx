@@ -1,6 +1,7 @@
 import BannerDisplay from '@/components/BannerDisplay';
-import HomePageClient from './HomePageClient';
-import { buildMetadata, buildOrganizationJsonLd, buildWebsiteJsonLd } from '@/lib/seo';
+import HomePageClient, { type NewsItem } from './HomePageClient';
+import { adminSupabase } from '@/lib/supabase-admin';
+import { buildMetadata, buildOrganizationJsonLd, buildWebsiteJsonLd, serializeJsonLd } from '@/lib/seo';
 
 export const metadata = buildMetadata({
   title: 'Cantólico | Biblioteca de Cânticos Católicos',
@@ -9,7 +10,28 @@ export const metadata = buildMetadata({
   type: 'website',
 });
 
-export default function HomePage() {
+// Only public data is rendered here.
+export const revalidate = 600;
+
+/** `null` means the lookup failed, so the browser tries again and can report it. */
+async function getLatestNews(): Promise<NewsItem[] | null> {
+  try {
+    const { data, error } = await adminSupabase
+      .from('News')
+      .select('id,title,slug,summary,coverImageUrl,publishedAt')
+      .eq('isPublished', true)
+      .order('publishedAt', { ascending: false })
+      .limit(3);
+    if (error) throw new Error(error.message);
+    return data ?? [];
+  } catch (error) {
+    console.error('[HOME] Failed to load news', error);
+    return null;
+  }
+}
+
+export default async function HomePage() {
+  const news = await getLatestNews();
   const websiteStructuredData = buildWebsiteJsonLd();
   const organizationStructuredData = buildOrganizationJsonLd();
 
@@ -17,16 +39,16 @@ export default function HomePage() {
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(websiteStructuredData) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(websiteStructuredData) }}
       />
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(organizationStructuredData) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(organizationStructuredData) }}
       />
       <BannerDisplay page="HOME" />
-      <main className="min-h-screen">
-        <HomePageClient />
-      </main>
+      <div className="min-h-screen">
+        <HomePageClient initialNews={news} />
+      </div>
     </>
   );
 }

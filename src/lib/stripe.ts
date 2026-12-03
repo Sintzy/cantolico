@@ -7,6 +7,8 @@ export interface StripeSubscription {
   customer: string;
   status: string;
   current_period_end?: number;
+  /** Newer Stripe API versions report the period on the items. */
+  items?: { data?: Array<{ current_period_end?: number }> };
   metadata?: Record<string, string | undefined>;
 }
 
@@ -17,6 +19,11 @@ export interface StripeSubscriptionList {
 export interface StripeCustomer {
   id: string;
   email: string | null;
+}
+
+export function subscriptionPeriodEndIso(subscription: StripeSubscription): string | null {
+  const end = subscription.current_period_end ?? subscription.items?.data?.[0]?.current_period_end;
+  return end ? new Date(end * 1000).toISOString() : null;
 }
 
 export function getStripeSecretKey(): string {
@@ -70,6 +77,15 @@ export function mapStripeSubscriptionStatus(status?: string | null): {
   }
 }
 
+const STRIPE_TIMEOUT_MS = 10_000;
+
+export class StripeRequestError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = 'StripeRequestError';
+  }
+}
+
 export async function stripeRequest<T>(
   path: string,
   init: RequestInit & { form?: Record<string, string | number | boolean | null | undefined> } = {}
@@ -84,6 +100,7 @@ export async function stripeRequest<T>(
     : undefined;
 
   const response = await fetch(`${STRIPE_API_BASE}${path}`, {
+    signal: AbortSignal.timeout(STRIPE_TIMEOUT_MS),
     ...rest,
     method: rest.method || (body ? 'POST' : 'GET'),
     headers: {
@@ -97,14 +114,14 @@ export async function stripeRequest<T>(
   const data = await response.json();
 
   if (!response.ok) {
-    throw new Error(data?.error?.message || `Stripe request failed: ${response.status}`);
+    throw new StripeRequestError(data?.error?.message || `Stripe request failed: ${response.status}`, response.status);
   }
 
   return data as T;
 }
 
 export async function retrieveSubscription(subscriptionId: string): Promise<StripeSubscription> {
-  return stripeRequest<StripeSubscription>(`/subscriptions/${subscriptionId}`);
+  return stripeRequest<StripeSubscription>(`/subscriptions/${encodeURIComponent(subscriptionId)}`);
 }
 
 export async function retrieveLatestCustomerSubscription(customerId: string): Promise<StripeSubscription | null> {
@@ -118,5 +135,5 @@ export async function retrieveLatestCustomerSubscription(customerId: string): Pr
 }
 
 export async function retrieveCustomer(customerId: string): Promise<StripeCustomer> {
-  return stripeRequest<StripeCustomer>(`/customers/${customerId}`);
+  return stripeRequest<StripeCustomer>(`/customers/${encodeURIComponent(customerId)}`);
 }

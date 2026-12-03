@@ -1,6 +1,8 @@
 import { getAuthenticatedUser } from "@/lib/clerk-auth";
 import { redirect } from "next/navigation";
 
+export const dynamic = "force-dynamic";
+
 export default async function AdminPage() {
   const user = await getAuthenticatedUser();
 
@@ -12,5 +14,5 @@ export default async function AdminPage() {
     return redirect("/admin/dashboard");
   }
 
-  return redirect("/admin/review");
+  return redirect("/studio");
 }

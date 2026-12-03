@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminSupabaseClient } from '@/lib/supabase-admin';
+import { logOperation } from '@/lib/logging-helpers';
+import { LogCategory } from '@/types/logging';
 
 const startTime = Date.now();
 const DATABASE_CHECK_TIMEOUT_MS = 1500;
@@ -27,6 +29,8 @@ export async function GET(request: NextRequest) {
   } catch {
     checks.database = 'error';
   }
+
+  if (checks.database === 'error') logOperation('health.database', 'failed', {}, LogCategory.DATABASE);
 
   const allOk = Object.values(checks).every((v) => v === 'ok');
   const status = allOk ? 'ok' : 'degraded';

@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase } from '@/lib/supabase-admin';
-import { withAuthApiProtection, withApiProtection, getClerkSession } from '@/lib/api-middleware';
+import { withRoute } from '@/lib/api/route';
+import { getClerkSession } from '@/lib/api-middleware';
 import { logSongStarred, logUserAction } from '@/lib/logging-helpers';
-import { isLikelySongId, normalizeSongIdentifier } from '@/lib/song-identifier';
+import { findSongByIdOrSlug } from '@/lib/data/songs';
+import { isUniqueViolation } from '@/lib/postgrest';
 
 type SongLookup = {
   id: string;
@@ -10,60 +12,27 @@ type SongLookup = {
   slug?: string | null;
 };
 
-async function findSongByIdOrSlug(identifier: string, select: string) {
-  const songIdOrSlug = normalizeSongIdentifier(identifier);
-  const looksLikeId = isLikelySongId(songIdOrSlug);
-  let idLookupError: unknown = null;
+const findSong = (identifier: string, select: string) => findSongByIdOrSlug<SongLookup>(identifier, select);
 
-  if (looksLikeId) {
-    const { data, error } = await adminSupabase
-      .from('Song')
-      .select(select)
-      .eq('id', songIdOrSlug)
-      .limit(1);
+const AUTH_REQUIRED = {
+  unauthenticated: {
+    status: 401,
+    error: 'Authentication required',
+    message: 'Esta API requer autenticação. Faça login para continuar.',
+    code: 'AUTH_REQUIRED',
+  },
+} as const;
 
-    if (error) {
-      idLookupError = error;
-    } else if (data?.[0]) {
-      return { song: data[0] as unknown as SongLookup, error: null };
-    }
-  }
-
-  const { data, error } = await adminSupabase
-    .from('Song')
-    .select(select)
-    .eq('slug', songIdOrSlug)
-    .limit(1);
-
-  if (error) {
-    return { song: null, error };
-  }
-
-  if (!data?.[0] && idLookupError) {
-    return { song: null, error: idLookupError };
-  }
-
-  return { song: (data?.[0] as unknown as SongLookup | undefined) ?? null, error: null };
-}
-
-export const POST = withAuthApiProtection(async (
+export const POST = withRoute({ auth: 'user', sameOrigin: true, deny: AUTH_REQUIRED }, async (
   request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id: string }> },
+  session,
 ) => {
   try {
-    const session = await getClerkSession();
-
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { error: 'Authentication required' },
-        { status: 401 }
-      );
-    }
-
     const { id } = await params;
     const userId = session.user.id;
 
-    const { song, error: songError } = await findSongByIdOrSlug(id, 'id, title, slug');
+    const { song, error: songError } = await findSong(id, 'id, title, slug');
 
     if (songError) {
       throw songError;
@@ -105,8 +74,11 @@ export const POST = withAuthApiProtection(async (
         songId
       });
 
+    // A concurrent request may have starred it between the check and the insert.
+    if (isUniqueViolation(createError)) {
+      return NextResponse.json({ error: 'Song already starred' }, { status: 400 });
+    }
     if (createError) {
-      console.error('Error creating star:', createError);
       throw createError;
     }
 
@@ -133,7 +105,7 @@ export const POST = withAuthApiProtection(async (
     });
 
   } catch (error) {
-    console.error('Error starring song:', error);
+    console.error('Error starring song:', { message: (error as { message?: string })?.message });
     return NextResponse.json(
       { error: 'Internal server error' },
       { status: 500 }
@@ -141,24 +113,16 @@ export const POST = withAuthApiProtection(async (
   }
 });
 
-export const DELETE = withAuthApiProtection(async (
+export const DELETE = withRoute({ auth: 'user', sameOrigin: true, deny: AUTH_REQUIRED }, async (
   request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id: string }> },
+  session,
 ) => {
   try {
-    const session = await getClerkSession();
-
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { error: 'Authentication required' },
-        { status: 401 }
-      );
-    }
-
     const { id } = await params;
     const userId = session.user.id;
 
-    const { song, error: songError } = await findSongByIdOrSlug(id, 'id, title, slug');
+    const { song, error: songError } = await findSong(id, 'id, title, slug');
 
     if (songError) {
       throw songError;
@@ -181,7 +145,6 @@ export const DELETE = withAuthApiProtection(async (
       .eq('songId', songId);
 
     if (deleteError) {
-      console.error('Error removing star:', deleteError);
       throw deleteError;
     }
 
@@ -200,7 +163,7 @@ export const DELETE = withAuthApiProtection(async (
     });
 
   } catch (error) {
-    console.error('Error unstarring song:', error);
+    console.error('Error unstarring song:', { message: (error as { message?: string })?.message });
     return NextResponse.json(
       { error: 'Internal server error' },
       { status: 500 }
@@ -208,7 +171,7 @@ export const DELETE = withAuthApiProtection(async (
   }
 });
 
-export const GET = withApiProtection(async (
+export const GET = withRoute({ auth: 'public', sameOrigin: true }, async (
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) => {
@@ -216,7 +179,7 @@ export const GET = withApiProtection(async (
     const session = await getClerkSession();
     const { id } = await params;
 
-    const { song, error: songError } = await findSongByIdOrSlug(id, 'id');
+    const { song, error: songError } = await findSong(id, 'id');
 
     if (songError) {
       throw songError;
@@ -256,7 +219,7 @@ export const GET = withApiProtection(async (
     });
 
   } catch (error) {
-    console.error('Error getting star status:', error);
+    console.error('Error getting star status:', { message: (error as { message?: string })?.message });
     return NextResponse.json(
       { error: 'Internal server error' },
       { status: 500 }

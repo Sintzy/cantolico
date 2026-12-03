@@ -1,446 +1,349 @@
 {
-  "__inputs": [
+ "uid": "cantolico-security",
+ "title": "Cantólico — Segurança e autenticação",
+ "tags": [
+  "cantolico"
+ ],
+ "schemaVersion": 39,
+ "time": {
+  "from": "now-7d",
+  "to": "now"
+ },
+ "refresh": "5m",
+ "links": [
+  {
+   "type": "dashboards",
+   "tags": [
+    "cantolico"
+   ],
+   "title": "Cantólico",
+   "asDropdown": true
+  }
+ ],
+ "panels": [
+  {
+   "type": "stat",
+   "title": "Pedidos recusados (401/403)",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
     {
-      "name": "DS_LOKI",
-      "label": "Loki",
-      "description": "Loki logs datasource",
-      "type": "datasource",
-      "pluginId": "loki",
-      "pluginName": "Loki"
+     "refId": "A",
+     "expr": "sum(count_over_time({app=\"cantolico\",environment=\"production\",category=\"api\"} |= \"request-end\" | json | __error__=\"\" | http_status_code=~\"401|403\" [$__range])) or vector(0)",
+     "queryType": "instant",
+     "instant": true,
+     "range": false
     }
-  ],
-  "__requires": [
-    {
-      "type": "grafana",
-      "id": "grafana",
-      "name": "Grafana",
-      "version": "10.0.0"
-    },
-    {
-      "type": "datasource",
-      "id": "loki",
-      "name": "Loki",
-      "version": "1.0.0"
-    },
-    {
-      "type": "panel",
-      "id": "timeseries",
-      "name": "Time series",
-      "version": ""
-    },
-    {
-      "type": "panel",
-      "id": "stat",
-      "name": "Stat",
-      "version": ""
-    },
-    {
-      "type": "panel",
-      "id": "logs",
-      "name": "Logs",
-      "version": ""
-    },
-    {
-      "type": "panel",
-      "id": "table",
-      "name": "Table",
-      "version": ""
+   ],
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "id": 1,
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "blue",
+        "value": null
+       }
+      ]
+     }
     }
-  ],
-  "uid": "cantolico-security",
-  "title": "Cantólico — Security",
-  "description": "Security monitoring dashboard: unauthorized attempts, critical actions, and access patterns",
-  "tags": ["cantolico", "security"],
-  "schemaVersion": 38,
-  "version": 1,
-  "refresh": "1m",
-  "time": {
-    "from": "now-24h",
-    "to": "now"
+   }
   },
-  "timepicker": {},
-  "timezone": "browser",
-  "fiscalYearStartMonth": 0,
-  "graphTooltip": 1,
-  "panels": [
+  {
+   "type": "stat",
+   "title": "Em /api/admin",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
     {
-      "id": 100,
-      "type": "row",
-      "title": "Security Overview",
-      "collapsed": false,
-      "gridPos": { "x": 0, "y": 0, "w": 24, "h": 1 }
-    },
-    {
-      "id": 1,
-      "type": "timeseries",
-      "title": "Unauthorized Attempts/min",
-      "datasource": { "type": "loki", "uid": "${DS_LOKI}" },
-      "gridPos": { "x": 0, "y": 1, "w": 6, "h": 8 },
-      "options": {
-        "tooltip": { "mode": "multi", "sort": "none" },
-        "legend": { "displayMode": "list", "placement": "bottom" }
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": { "fixedColor": "red", "mode": "fixed" },
-          "custom": {
-            "lineWidth": 2,
-            "fillOpacity": 20,
-            "showPoints": "never"
-          },
-          "unit": "short"
-        },
-        "overrides": []
-      },
-      "targets": [
-        {
-          "datasource": { "type": "loki", "uid": "${DS_LOKI}" },
-          "expr": "sum(rate({app=\"cantolico\"} | json | tags=~\".*unauthorized.*\" [1m]))",
-          "legendFormat": "Unauthorized/min",
-          "refId": "A"
-        }
-      ]
-    },
-    {
-      "id": 2,
-      "type": "timeseries",
-      "title": "Security Events/min",
-      "datasource": { "type": "loki", "uid": "${DS_LOKI}" },
-      "gridPos": { "x": 6, "y": 1, "w": 6, "h": 8 },
-      "options": {
-        "tooltip": { "mode": "multi", "sort": "none" },
-        "legend": { "displayMode": "list", "placement": "bottom" }
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": { "fixedColor": "dark-red", "mode": "fixed" },
-          "custom": {
-            "lineWidth": 2,
-            "fillOpacity": 15,
-            "showPoints": "never"
-          },
-          "unit": "short"
-        },
-        "overrides": []
-      },
-      "targets": [
-        {
-          "datasource": { "type": "loki", "uid": "${DS_LOKI}" },
-          "expr": "sum(rate({app=\"cantolico\",level=\"security\"}[1m]))",
-          "legendFormat": "Security Events/min",
-          "refId": "A"
-        }
-      ]
-    },
-    {
-      "id": 3,
-      "type": "stat",
-      "title": "Critical Actions",
-      "datasource": { "type": "loki", "uid": "${DS_LOKI}" },
-      "gridPos": { "x": 12, "y": 1, "w": 6, "h": 8 },
-      "options": {
-        "reduceOptions": {
-          "values": false,
-          "calcs": ["lastNotNull"],
-          "fields": ""
-        },
-        "orientation": "auto",
-        "textMode": "auto",
-        "colorMode": "background",
-        "graphMode": "none",
-        "justifyMode": "auto"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              { "color": "green", "value": null },
-              { "color": "yellow", "value": 1 },
-              { "color": "red", "value": 10 }
-            ]
-          },
-          "unit": "short",
-          "mappings": []
-        },
-        "overrides": []
-      },
-      "targets": [
-        {
-          "datasource": { "type": "loki", "uid": "${DS_LOKI}" },
-          "expr": "count_over_time({app=\"cantolico\"} | json | tags=~\".*critical-action.*\" [$__range])",
-          "legendFormat": "Critical Actions",
-          "refId": "A",
-          "queryType": "instant"
-        }
-      ]
-    },
-    {
-      "id": 4,
-      "type": "stat",
-      "title": "Large File Uploads",
-      "datasource": { "type": "loki", "uid": "${DS_LOKI}" },
-      "gridPos": { "x": 18, "y": 1, "w": 6, "h": 8 },
-      "options": {
-        "reduceOptions": {
-          "values": false,
-          "calcs": ["lastNotNull"],
-          "fields": ""
-        },
-        "orientation": "auto",
-        "textMode": "auto",
-        "colorMode": "background",
-        "graphMode": "none",
-        "justifyMode": "auto"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              { "color": "green", "value": null },
-              { "color": "yellow", "value": 5 },
-              { "color": "orange", "value": 20 }
-            ]
-          },
-          "unit": "short",
-          "mappings": []
-        },
-        "overrides": []
-      },
-      "targets": [
-        {
-          "datasource": { "type": "loki", "uid": "${DS_LOKI}" },
-          "expr": "count_over_time({app=\"cantolico\"} | json | tags=~\".*large-file.*\" [$__range])",
-          "legendFormat": "Large File Uploads",
-          "refId": "A",
-          "queryType": "instant"
-        }
-      ]
-    },
-    {
-      "id": 101,
-      "type": "row",
-      "title": "Security Event Logs",
-      "collapsed": false,
-      "gridPos": { "x": 0, "y": 9, "w": 24, "h": 1 }
-    },
-    {
-      "id": 5,
-      "type": "logs",
-      "title": "Security Event Log",
-      "datasource": { "type": "loki", "uid": "${DS_LOKI}" },
-      "gridPos": { "x": 0, "y": 10, "w": 12, "h": 10 },
-      "options": {
-        "dedupStrategy": "none",
-        "enableLogDetails": true,
-        "prettifyLogMessage": true,
-        "showCommonLabels": false,
-        "showLabels": true,
-        "showTime": true,
-        "sortOrder": "Descending",
-        "wrapLogMessage": false
-      },
-      "targets": [
-        {
-          "datasource": { "type": "loki", "uid": "${DS_LOKI}" },
-          "expr": "{app=\"cantolico\",level=\"security\"} | json",
-          "refId": "A"
-        }
-      ]
-    },
-    {
-      "id": 6,
-      "type": "logs",
-      "title": "Critical Actions Log",
-      "datasource": { "type": "loki", "uid": "${DS_LOKI}" },
-      "gridPos": { "x": 12, "y": 10, "w": 12, "h": 10 },
-      "options": {
-        "dedupStrategy": "none",
-        "enableLogDetails": true,
-        "prettifyLogMessage": true,
-        "showCommonLabels": false,
-        "showLabels": true,
-        "showTime": true,
-        "sortOrder": "Descending",
-        "wrapLogMessage": false
-      },
-      "targets": [
-        {
-          "datasource": { "type": "loki", "uid": "${DS_LOKI}" },
-          "expr": "{app=\"cantolico\"} | json | tags=~\".*critical-action.*\"",
-          "refId": "A"
-        }
-      ]
-    },
-    {
-      "id": 102,
-      "type": "row",
-      "title": "Access Patterns",
-      "collapsed": false,
-      "gridPos": { "x": 0, "y": 20, "w": 24, "h": 1 }
-    },
-    {
-      "id": 7,
-      "type": "table",
-      "title": "Unauthorized Access by IP",
-      "datasource": { "type": "loki", "uid": "${DS_LOKI}" },
-      "gridPos": { "x": 0, "y": 21, "w": 12, "h": 10 },
-      "options": {
-        "footer": {
-          "show": false,
-          "reducer": ["sum"],
-          "enablePagination": false
-        },
-        "showHeader": true,
-        "sortBy": [
-          { "displayName": "Value", "desc": true }
-        ]
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": { "mode": "thresholds" },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              { "color": "green", "value": null },
-              { "color": "yellow", "value": 5 },
-              { "color": "red", "value": 20 }
-            ]
-          },
-          "custom": {
-            "align": "auto",
-            "displayMode": "color-background",
-            "inspect": false
-          },
-          "unit": "short",
-          "mappings": []
-        },
-        "overrides": [
-          {
-            "matcher": { "id": "byName", "options": "ip_address" },
-            "properties": [
-              { "id": "displayName", "value": "IP Address" },
-              { "id": "custom.width", "value": 200 }
-            ]
-          },
-          {
-            "matcher": { "id": "byName", "options": "Value" },
-            "properties": [
-              { "id": "displayName", "value": "Attempt Count" }
-            ]
-          }
-        ]
-      },
-      "targets": [
-        {
-          "datasource": { "type": "loki", "uid": "${DS_LOKI}" },
-          "expr": "sum by (ip_address) (count_over_time({app=\"cantolico\"} | json | tags=~\".*unauthorized.*\" [$__range]))",
-          "legendFormat": "{{ip_address}}",
-          "refId": "A",
-          "queryType": "instant"
-        }
-      ],
-      "transformations": [
-        {
-          "id": "labelsToFields",
-          "options": {
-            "mode": "rows"
-          }
-        },
-        {
-          "id": "sortBy",
-          "options": {
-            "fields": [
-              { "displayName": "Value", "desc": true }
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "id": 8,
-      "type": "table",
-      "title": "Admin Attempts by User",
-      "datasource": { "type": "loki", "uid": "${DS_LOKI}" },
-      "gridPos": { "x": 12, "y": 21, "w": 12, "h": 10 },
-      "options": {
-        "footer": {
-          "show": false,
-          "reducer": ["sum"],
-          "enablePagination": false
-        },
-        "showHeader": true,
-        "sortBy": [
-          { "displayName": "Value", "desc": true }
-        ]
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": { "mode": "thresholds" },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              { "color": "green", "value": null },
-              { "color": "yellow", "value": 3 },
-              { "color": "red", "value": 10 }
-            ]
-          },
-          "custom": {
-            "align": "auto",
-            "displayMode": "color-background",
-            "inspect": false
-          },
-          "unit": "short",
-          "mappings": []
-        },
-        "overrides": [
-          {
-            "matcher": { "id": "byName", "options": "user_email" },
-            "properties": [
-              { "id": "displayName", "value": "User Email" },
-              { "id": "custom.width", "value": 260 }
-            ]
-          },
-          {
-            "matcher": { "id": "byName", "options": "Value" },
-            "properties": [
-              { "id": "displayName", "value": "Event Count" }
-            ]
-          }
-        ]
-      },
-      "targets": [
-        {
-          "datasource": { "type": "loki", "uid": "${DS_LOKI}" },
-          "expr": "sum by (user_email) (count_over_time({app=\"cantolico\",level=\"security\"} | json [$__range]))",
-          "legendFormat": "{{user_email}}",
-          "refId": "A",
-          "queryType": "instant"
-        }
-      ],
-      "transformations": [
-        {
-          "id": "labelsToFields",
-          "options": {
-            "mode": "rows"
-          }
-        },
-        {
-          "id": "sortBy",
-          "options": {
-            "fields": [
-              { "displayName": "Value", "desc": true }
-            ]
-          }
-        }
-      ]
+     "refId": "A",
+     "expr": "sum(count_over_time({app=\"cantolico\",environment=\"production\",category=\"api\"} |= \"request-end\" | json | __error__=\"\" | http_status_code=~\"401|403\" | http_path=~\"/api/admin.*\" [$__range])) or vector(0)",
+     "queryType": "instant",
+     "instant": true,
+     "range": false
     }
-  ]
+   ],
+   "gridPos": {
+    "x": 6,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "id": 2,
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "blue",
+        "value": null
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "type": "stat",
+   "title": "Limite de pedidos (429)",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(count_over_time({app=\"cantolico\",environment=\"production\",category=\"api\"} |= \"request-end\" | json | __error__=\"\" | http_status_code=\"429\" [$__range])) or vector(0)",
+     "queryType": "instant",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "gridPos": {
+    "x": 12,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "id": 3,
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "blue",
+        "value": null
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "type": "stat",
+   "title": "Ações críticas",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(count_over_time({app=\"cantolico\",environment=\"production\"} |= \"CRITICAL ACTION\" [$__range])) or vector(0)",
+     "queryType": "instant",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "gridPos": {
+    "x": 18,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "id": 4,
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "blue",
+        "value": null
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "Recusados ao longo do tempo",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (http_status_code) (count_over_time({app=\"cantolico\",environment=\"production\",category=\"api\"} |= \"request-end\" | json | __error__=\"\" | http_status_code=~\"401|403\" [$__interval]))",
+     "legendFormat": "{{http_status_code}}"
+    }
+   ],
+   "gridPos": {
+    "x": 0,
+    "y": 4,
+    "w": 24,
+    "h": 7
+   },
+   "id": 5
+  },
+  {
+   "type": "bargauge",
+   "title": "Recusados por IP",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "topk(12, sum by (network_ip_address) (count_over_time({app=\"cantolico\",environment=\"production\",category=\"api\"} |= \"request-end\" | json | __error__=\"\" | http_status_code=~\"401|403\" [$__range])))",
+     "legendFormat": "{{network_ip_address}}",
+     "queryType": "instant",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "options": {
+    "orientation": "horizontal",
+    "displayMode": "basic",
+    "reduceOptions": {
+     "values": true,
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": ""
+    }
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 11,
+    "w": 12,
+    "h": 9
+   },
+   "id": 6,
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "blue"
+     },
+     "noValue": "Sem recusas"
+    }
+   }
+  },
+  {
+   "type": "bargauge",
+   "title": "Recusados por rota",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "topk(12, sum by (route) (count_over_time({app=\"cantolico\",environment=\"production\",category=\"api\"} |= \"request-end\" | json | __error__=\"\" | http_status_code=~\"401|403\" | label_format route=`{{ regexReplaceAll \"[0-9a-f]{8}-[0-9a-f-]{27}|\\\\bc[a-z0-9]{24}\\\\b|\\\\b[0-9]+\\\\b\" .http_path \":id\" }}` [$__range])))",
+     "legendFormat": "{{route}}",
+     "queryType": "instant",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "options": {
+    "orientation": "horizontal",
+    "displayMode": "basic",
+    "reduceOptions": {
+     "values": true,
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": ""
+    }
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 11,
+    "w": 12,
+    "h": 9
+   },
+   "id": 7,
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "blue"
+     },
+     "noValue": "Sem recusas"
+    }
+   }
+  },
+  {
+   "type": "logs",
+   "title": "Ações críticas",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "{app=\"cantolico\",environment=\"production\"} |= \"CRITICAL ACTION\""
+    }
+   ],
+   "options": {
+    "showTime": true,
+    "wrapLogMessage": true,
+    "sortOrder": "Descending"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 20,
+    "w": 12,
+    "h": 9
+   },
+   "id": 8
+  },
+  {
+   "type": "logs",
+   "title": "Eventos de segurança",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "{app=\"cantolico\",environment=\"production\",level=\"security\"}"
+    }
+   ],
+   "options": {
+    "showTime": true,
+    "wrapLogMessage": true,
+    "sortOrder": "Descending"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 20,
+    "w": 12,
+    "h": 9
+   },
+   "id": 9
+  }
+ ]
 }

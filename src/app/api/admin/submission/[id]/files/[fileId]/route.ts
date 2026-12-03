@@ -2,110 +2,50 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
 import { logger } from '@/lib/logger';
 import { LogCategory } from '@/types/logging';
-import { getClientIP } from '@/lib/utils';
+import { isUuid } from '@/lib/postgrest';
+import { listSubmissionObjects } from '@/lib/submission-files';
+import { denyAll, requireAdmin } from '@/lib/admin-auth';
 
-import { getClerkSession } from '@/lib/api-middleware';
+const DENIAL = denyAll({ status: 401, error: 'Não autorizado' });
+
 /**
  * DELETE /api/admin/submission/[id]/files/[fileId]
- * Delete a specific file from a submission
+ * `fileId` is the storage object id or name. Only objects listed inside this
+ * submission's folder can be removed.
  */
 export async function DELETE(
   req: NextRequest,
   { params }: { params: Promise<{ id: string; fileId: string }> }
 ) {
-  const clientIp = getClientIP(req.headers);
-  const startTime = Date.now();
+  const { error: denied, session } = await requireAdmin(DENIAL);
+  if (denied) return denied;
+  const { id: submissionId, fileId } = await params;
+  if (!isUuid(submissionId)) return NextResponse.json({ error: 'Submissão não encontrada' }, { status: 404 });
 
   try {
-    const session = await getClerkSession();
-    if (!session || session.user.role !== 'ADMIN') {
-      logger.warn('Unauthorized file deletion attempt', {
-        category: LogCategory.SECURITY,
-        network: { ip_address: clientIp },
-        http: { method: 'DELETE', status_code: 401 },
-        tags: ['unauthorized', 'file-deletion']
-      });
-      return NextResponse.json({ error: 'Não autorizado' }, { status: 401 });
-    }
+    const target = (await listSubmissionObjects(submissionId)).find(
+      (object) => !object.name.startsWith('.') && (object.id === fileId || object.name === fileId),
+    );
+    if (!target) return NextResponse.json({ error: 'Ficheiro não encontrado' }, { status: 404 });
 
-    const { id: submissionId, fileId } = await params;
+    const { error } = await supabase.storage.from('songs').remove([`songs/${submissionId}/${target.name}`]);
+    if (error) throw error;
 
-    logger.info('Attempting to delete submission file', {
-      category: LogCategory.UPLOAD,
-      domain: { submission_id: submissionId },
-      user: {
-        user_id: session.user.id,
-        user_email: session.user.email,
-        user_role: session.user.role
-      },
-      network: { ip_address: clientIp },
-      details: { file_id: fileId }
-    });
-
-    // Decode the fileId if it's URL-encoded
-    const decodedFileId = decodeURIComponent(fileId);
-    
-    // Construct the storage path - the fileId should contain the full path
-    let storagePath = decodedFileId;
-    
-    // If it's just a filename, construct the full path
-    if (!storagePath.includes('/')) {
-      storagePath = `songs/${submissionId}/${decodedFileId}`;
-    }
-
-    // Delete the file from storage
-    const { error: deleteError } = await supabase.storage
-      .from('songs')
-      .remove([storagePath]);
-
-    if (deleteError) {
-      logger.error('Failed to delete file from storage', {
-        category: LogCategory.UPLOAD,
-        domain: { submission_id: submissionId },
-        details: { file_id: fileId, storage_path: storagePath },
-        error: { error_message: deleteError.message }
-      });
-      return NextResponse.json(
-        { error: 'Erro ao apagar ficheiro do storage' },
-        { status: 500 }
-      );
-    }
-
-    const duration = Date.now() - startTime;
     logger.success('File deleted successfully', {
       category: LogCategory.UPLOAD,
       domain: { submission_id: submissionId },
-      user: {
-        user_id: session.user.id,
-        user_email: session.user.email
-      },
-      network: { ip_address: clientIp },
-      details: { file_id: fileId, storage_path: storagePath },
-      performance: { response_time_ms: duration },
-      tags: ['file-deletion', 'success']
+      user: { user_id: session.user.id },
+      details: { file_name: target.name },
+      tags: ['file-deletion', 'success'],
     });
-
-    return NextResponse.json({
-      success: true,
-      message: 'Ficheiro apagado com sucesso'
-    }, { status: 200 });
-
+    return NextResponse.json({ success: true, message: 'Ficheiro apagado com sucesso' });
   } catch (error) {
-    const duration = Date.now() - startTime;
     logger.error('Error deleting submission file', {
-      category: LogCategory.SYSTEM,
-      network: { ip_address: clientIp },
-      error: {
-        error_message: error instanceof Error ? error.message : String(error),
-        stack_trace: error instanceof Error ? error.stack : undefined
-      },
-      performance: { response_time_ms: duration },
-      tags: ['file-deletion', 'error']
+      category: LogCategory.UPLOAD,
+      domain: { submission_id: submissionId },
+      error: { error_message: error instanceof Error ? error.message : String(error) },
+      tags: ['file-deletion', 'error'],
     });
-
-    return NextResponse.json(
-      { error: 'Erro ao apagar ficheiro da submissão' },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: 'Erro ao apagar ficheiro da submissão' }, { status: 500 });
   }
 }

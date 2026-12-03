@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
 import { toast } from 'sonner';
+import { ErrorState } from '@/components/ErrorState';
 
 interface NewsItem {
   id: string;
@@ -28,6 +29,7 @@ export default function NewsAdminPage() {
   const [loading, setLoading] = useState(true);
   const [items, setItems] = useState<NewsItem[]>([]);
   const [saving, setSaving] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const [title, setTitle] = useState('');
   const [summary, setSummary] = useState('');
@@ -48,12 +50,14 @@ export default function NewsAdminPage() {
 
   const loadNews = async () => {
     setLoading(true);
+    setLoadFailed(false);
     try {
       const res = await fetch('/api/admin/news');
       if (!res.ok) throw new Error('Erro ao carregar notícias');
       const data = await res.json();
       setItems(Array.isArray(data) ? data : []);
-    } catch (err) {
+    } catch {
+      setLoadFailed(true);
       toast.error('Erro ao carregar notícias');
     } finally {
       setLoading(false);
@@ -94,7 +98,7 @@ export default function NewsAdminPage() {
       setPublishedAt('');
       setIsPublished(true);
       await loadNews();
-    } catch (err) {
+    } catch {
       toast.error('Erro ao criar notícia');
     } finally {
       setSaving(false);
@@ -135,7 +139,7 @@ export default function NewsAdminPage() {
             </div>
 
             <div className="flex items-center gap-3">
-              <Switch checked={isPublished} onCheckedChange={setIsPublished} />
+              <Switch aria-label="Publicar" checked={isPublished} onCheckedChange={setIsPublished} />
               <span className="text-sm text-slate-700">Publicar</span>
             </div>
 
@@ -160,6 +164,8 @@ export default function NewsAdminPage() {
         <CardContent>
           {loading ? (
             <p className="text-slate-600">A carregar...</p>
+          ) : loadFailed ? (
+            <ErrorState title="Não foi possível carregar as notícias" onRetry={() => void loadNews()} />
           ) : items.length === 0 ? (
             <p className="text-slate-600">Sem notícias ainda.</p>
           ) : (

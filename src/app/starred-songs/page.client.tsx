@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import removeAccents from 'remove-accents';
-import { Clock, Heart, Music, Search, SlidersHorizontal, Star, X } from 'lucide-react';
+import { Clock, Music, Search, SlidersHorizontal, Star, X } from 'lucide-react';
 import AddToPlaylistButton from '@/components/AddToPlaylistButton';
 import StarButton from '@/components/StarButton';
 import { Badge } from '@/components/ui/badge';
@@ -55,8 +55,8 @@ const ITEMS_PER_PAGE = 12;
 const sortOptions = [
   { value: 'starred-desc', label: 'Mais recente' },
   { value: 'starred-asc', label: 'Mais antiga' },
-  { value: 'title-asc', label: 'Titulo A-Z' },
-  { value: 'title-desc', label: 'Titulo Z-A' },
+  { value: 'title-asc', label: 'Título A-Z' },
+  { value: 'title-desc', label: 'Título Z-A' },
 ];
 
 interface StarredSongsClientProps {
@@ -119,9 +119,9 @@ export default function StarredSongsClient({ songs }: StarredSongsClientProps) {
   const filterContent = (
     <div className="space-y-5">
       <div className="space-y-2">
-        <Label className="text-sm font-medium text-foreground">Ordenacao</Label>
+        <Label className="text-sm font-medium text-foreground">Ordenação</Label>
         <Select value={sortBy} onValueChange={(v) => setSortBy(v as SortOption)}>
-          <SelectTrigger className="h-9 border-border bg-background">
+          <SelectTrigger aria-label="Ordenação" className="h-9 border-border bg-background">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -154,7 +154,7 @@ export default function StarredSongsClient({ songs }: StarredSongsClientProps) {
   );
 
   return (
-    <main className="min-h-screen bg-background text-foreground">
+    <div className="min-h-screen bg-background text-foreground">
       <section className="border-b border-border bg-background pt-24 pb-10">
         <div className="mx-auto max-w-screen-xl px-5">
           <div className="mb-5 flex items-center gap-3">
@@ -167,10 +167,10 @@ export default function StarredSongsClient({ songs }: StarredSongsClientProps) {
           <div className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
             <div>
               <h1 className="font-display text-[clamp(2.4rem,5vw,4.4rem)] leading-none text-foreground">
-                Musicas Favoritas
+                Músicas Favoritas
               </h1>
               <p className="mt-5 max-w-2xl text-base leading-relaxed text-muted-foreground md:text-lg">
-                Os canticos que guardaste para voltar a encontrar rapidamente.
+                Os cânticos que guardaste para voltar a encontrar rapidamente.
               </p>
             </div>
             <div className="flex items-center gap-3 rounded-xl border border-border bg-card px-4 py-3">
@@ -194,7 +194,8 @@ export default function StarredSongsClient({ songs }: StarredSongsClientProps) {
               <Input
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Pesquisar cantico..."
+                aria-label="Pesquisar cântico favorito"
+                placeholder="Pesquisar cântico..."
                 className="h-10 border-border bg-card pl-10"
               />
             </div>
@@ -219,7 +220,8 @@ export default function StarredSongsClient({ songs }: StarredSongsClientProps) {
               <Input
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Pesquisar cantico..."
+                aria-label="Pesquisar cântico favorito"
+                placeholder="Pesquisar cântico..."
                 className="h-10 border-border bg-card pl-10"
               />
             </div>
@@ -246,17 +248,17 @@ export default function StarredSongsClient({ songs }: StarredSongsClientProps) {
                   <Star className="h-6 w-6 text-muted-foreground" />
                 </div>
                 <h2 className="text-lg font-semibold">
-                  {searchTerm ? 'Nenhuma musica encontrada' : 'Nenhuma musica favorita'}
+                  {searchTerm ? 'Nenhuma música encontrada' : 'Nenhuma música favorita'}
                 </h2>
                 <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
                   {searchTerm
                     ? 'Tenta ajustar a pesquisa ou limpar os filtros.'
-                    : 'Explora a biblioteca e guarda os canticos que usas mais vezes.'}
+                    : 'Explora a biblioteca e guarda os cânticos que usas mais vezes.'}
                 </p>
                 <Button asChild className="mt-5">
                   <Link href="/musics">
                     <Music className="mr-2 h-4 w-4" />
-                    Explorar canticos
+                    Explorar cânticos
                   </Link>
                 </Button>
               </CardContent>
@@ -274,9 +276,9 @@ export default function StarredSongsClient({ songs }: StarredSongsClientProps) {
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                           <div className="min-w-0">
-                            <h3 className="text-lg font-semibold leading-tight text-card-foreground transition-colors group-hover:text-rose-700">
+                            <h2 className="text-lg font-semibold leading-tight text-card-foreground transition-colors group-hover:text-rose-700">
                               <Link href={`/musics/${song.slug || song.id}`}>{song.title}</Link>
-                            </h3>
+                            </h2>
                             <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                               <span className="inline-flex items-center gap-1.5">
                                 <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
@@ -390,7 +392,7 @@ export default function StarredSongsClient({ songs }: StarredSongsClientProps) {
           )}
         </div>
       </section>
-    </main>
+    </div>
   );
 }
 

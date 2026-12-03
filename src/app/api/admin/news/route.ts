@@ -2,69 +2,55 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase } from '@/lib/supabase-admin';
 import { titleToSlug } from '@/lib/slugs';
 
-import { getClerkSession } from '@/lib/api-middleware';
+import { requireAdmin } from '@/lib/admin-auth';
 async function generateUniqueNewsSlug(title: string) {
   const baseSlug = titleToSlug(title);
   if (!baseSlug) {
-    throw new Error('Slug inválida');
+    return null;
   }
 
-  const { count } = await adminSupabase
-    .from('News')
-    .select('id', { count: 'exact', head: true })
-    .like('slug', `${baseSlug}%`);
-
-  if (!count || count === 0) {
-    return baseSlug;
-  }
-
-  let counter = 1;
-  while (true) {
-    const candidate = `${baseSlug}-${counter}`;
-    const { data } = await adminSupabase
+  for (let counter = 0; counter < 100; counter += 1) {
+    const candidate = counter ? `${baseSlug}-${counter}` : baseSlug;
+    const { data, error } = await adminSupabase
       .from('News')
       .select('id')
       .eq('slug', candidate)
       .limit(1);
 
-    if (!data || data.length === 0) {
-      return candidate;
-    }
-
-    counter += 1;
+    if (error) throw new Error(`News slug lookup failed: ${error.message}`);
+    if (!data?.length) return candidate;
   }
+
+  return `${baseSlug}-${Date.now()}`;
 }
 
 export async function GET() {
   try {
-    const session = await getClerkSession();
-    if (!session || session.user.role !== 'ADMIN') {
-      return NextResponse.json({ error: 'Acesso negado' }, { status: 403 });
-    }
+    const { error: authError } = await requireAdmin();
+    if (authError) return authError;
 
     const { data, error } = await adminSupabase
       .from('News')
       .select('id, title, slug, summary, coverImageUrl, isPublished, publishedAt, createdAt')
-      .order('createdAt', { ascending: false });
+      .order('createdAt', { ascending: false })
+      .limit(500);
 
     if (error) {
       return NextResponse.json({ error: 'Erro ao carregar notícias' }, { status: 500 });
     }
 
     return NextResponse.json(data || []);
-  } catch (error) {
+  } catch {
     return NextResponse.json({ error: 'Erro interno do servidor' }, { status: 500 });
   }
 }
 
 export async function POST(request: NextRequest) {
   try {
-    const session = await getClerkSession();
-    if (!session || session.user.role !== 'ADMIN') {
-      return NextResponse.json({ error: 'Acesso negado' }, { status: 403 });
-    }
+    const { error: authError, session } = await requireAdmin();
+    if (authError) return authError;
 
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
     const {
       title,
       summary,
@@ -74,14 +60,20 @@ export async function POST(request: NextRequest) {
       publishedAt
     } = body || {};
 
-    if (!title || !content) {
+    if (typeof title !== 'string' || typeof content !== 'string' || !title.trim() || !content.trim()) {
       return NextResponse.json({ error: 'Título e conteúdo são obrigatórios' }, { status: 400 });
     }
 
+    const requested = publishedAt ? new Date(publishedAt) : new Date();
+    if (isPublished && Number.isNaN(requested.getTime())) {
+      return NextResponse.json({ error: 'Data de publicação inválida' }, { status: 400 });
+    }
+    const publishDate = isPublished ? requested.toISOString() : null;
+
     const slug = await generateUniqueNewsSlug(title);
-    const publishDate = isPublished
-      ? new Date(publishedAt || new Date().toISOString()).toISOString()
-      : null;
+    if (!slug) {
+      return NextResponse.json({ error: 'Título inválido' }, { status: 400 });
+    }
 
     const { data, error } = await adminSupabase
       .from('News')
@@ -93,17 +85,18 @@ export async function POST(request: NextRequest) {
         coverImageUrl: coverImageUrl || null,
         isPublished: !!isPublished,
         publishedAt: publishDate,
-        createdById: session.user.id
+        createdById: session!.user.id
       })
       .select('id, title, slug, summary, coverImageUrl, isPublished, publishedAt, createdAt')
       .single();
 
     if (error || !data) {
-      return NextResponse.json({ error: 'Erro ao criar notícia' }, { status: 500 });
+      console.error('[ADMIN_NEWS_CREATE]', { code: error?.code });
+      return NextResponse.json({ error: 'Erro ao criar notícia' }, { status: error?.code === '23505' ? 409 : 500 });
     }
 
     return NextResponse.json(data);
-  } catch (error) {
+  } catch {
     return NextResponse.json({ error: 'Erro interno do servidor' }, { status: 500 });
   }
 }

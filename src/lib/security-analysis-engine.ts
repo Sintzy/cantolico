@@ -1,4 +1,4 @@
-import { supabase } from '@/lib/supabase-client';
+import { adminSupabase as supabase } from '@/lib/supabase-admin';
 import { createSecurityAlert } from '@/lib/logging-middleware';
 
 // ================================================
@@ -269,7 +269,7 @@ class SecurityAnalysisEngine {
   private async countFailedLogins(since: Date): Promise<number> {
     const { count } = await supabase
       .from('logs')
-      .select('id', { count: 'exact' })
+      .select('id', { count: 'exact', head: true })
       .eq('category', 'AUTHENTICATION')
       .eq('level', 'WARNING')
       .gte('created_at', since.toISOString());
@@ -281,6 +281,8 @@ class SecurityAnalysisEngine {
     const { data } = await supabase
       .from('logs')
       .select('ip_address')
+      .order('created_at', { ascending: false })
+      .limit(1000)
       .gte('created_at', since.toISOString())
       .not('ip_address', 'is', null);
     
@@ -292,6 +294,8 @@ class SecurityAnalysisEngine {
     const { data } = await supabase
       .from('logs')
       .select('url')
+      .order('created_at', { ascending: false })
+      .limit(1000)
       .gte('created_at', since.toISOString())
       .not('url', 'is', null);
     
@@ -309,16 +313,16 @@ class SecurityAnalysisEngine {
   private async calculate4xxErrorRate(since: Date): Promise<number> {
     const { count: totalRequests } = await supabase
       .from('logs')
-      .select('id', { count: 'exact' })
+      .select('id', { count: 'exact', head: true })
       .gte('created_at', since.toISOString())
-      .not('status_code', 'is', null);
+      .not('details->>status_code', 'is', null);
 
     const { count: errorRequests } = await supabase
       .from('logs')
-      .select('id', { count: 'exact' })
+      .select('id', { count: 'exact', head: true })
       .gte('created_at', since.toISOString())
-      .gte('status_code', 400)
-      .lt('status_code', 500);
+      .gte('details->>status_code', '400')
+      .lt('details->>status_code', '500');
 
     if (!totalRequests || totalRequests === 0) return 0;
     return (errorRequests || 0) / totalRequests;
@@ -327,7 +331,7 @@ class SecurityAnalysisEngine {
   private async countAdminEndpointAttempts(since: Date): Promise<number> {
     const { count } = await supabase
       .from('logs')
-      .select('id', { count: 'exact' })
+      .select('id', { count: 'exact', head: true })
       .gte('created_at', since.toISOString())
       .or('url.ilike.%/admin%,url.ilike.%/api/admin%');
     
@@ -368,12 +372,12 @@ class SecurityAnalysisEngine {
 
     const { count: recentTraffic } = await supabase
       .from('logs')
-      .select('id', { count: 'exact' })
+      .select('id', { count: 'exact', head: true })
       .gte('created_at', lastHour.toISOString());
 
     const { count: historicalTraffic } = await supabase
       .from('logs')
-      .select('id', { count: 'exact' })
+      .select('id', { count: 'exact', head: true })
       .gte('created_at', last24Hours.toISOString())
       .lt('created_at', lastHour.toISOString());
 
@@ -410,7 +414,7 @@ class SecurityAnalysisEngine {
       
       const { count: adminAccess } = await supabase
         .from('logs')
-        .select('id', { count: 'exact' })
+        .select('id', { count: 'exact', head: true })
         .gte('created_at', since.toISOString())
         .eq('user_role', 'ADMIN');
 
@@ -546,6 +550,8 @@ class SecurityAnalysisEngine {
     const { data } = await supabase
       .from('logs')
       .select('ip_address')
+      .order('created_at', { ascending: false })
+      .limit(1000)
       .gte('created_at', since.toISOString())
       .in('level', ['WARNING', 'ERROR'])
       .not('ip_address', 'is', null);
@@ -559,8 +565,8 @@ class SecurityAnalysisEngine {
 
     // Retornar IPs com mais de 10 eventos suspeitos
     return Array.from(ipCounts.entries())
-      .filter(([_, count]) => count >= 10)
-      .map(([ip, _]) => ip);
+      .filter(([, count]) => count >= 10)
+      .map(([ip]) => ip);
   }
 
   private async analyzeThreatActor(ip: string): Promise<ThreatActor | null> {
@@ -679,7 +685,6 @@ class SecurityAnalysisEngine {
   // ================================================
 
   private async gatherPatternEvidence(pattern: SecurityPattern): Promise<any[]> {
-    const evidence: any[] = [];
     const timeWindow = new Date(Date.now() - pattern.timeWindow * 60 * 1000);
 
     // Buscar logs relevantes para o padrão

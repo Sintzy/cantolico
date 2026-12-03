@@ -1,8 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { signOut } from '@/hooks/useClerkSession';
+import { useSignOut } from '@/hooks/useClerkSession';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 
 interface DeleteAccountModalProps {
   isOpen: boolean;
@@ -26,7 +26,7 @@ export default function DeleteAccountModal({
   const [confirmText, setConfirmText] = useState('');
   const [error, setError] = useState('');
   const [step, setStep] = useState(1); // 1: Aviso inicial, 2: Confirmação final
-  const router = useRouter();
+  const signOut = useSignOut();
 
   const expectedConfirmText = isAdminAction ? 'ELIMINAR CONTA' : 'ELIMINAR A MINHA CONTA';
 
@@ -68,12 +68,9 @@ export default function DeleteAccountModal({
         throw new Error(data.error || 'Erro ao eliminar conta');
       }
 
-      console.log('✅ Conta eliminada com sucesso:', data);
-
       // Se é auto-eliminação, fazer logout e redirecionar
       if (!isAdminAction) {
-        await signOut({ redirect: false });
-        router.push('/sign-up?message=account-deleted');
+        await signOut('/sign-up?message=account-deleted');
       } else {
         // Se é ação de admin, chamar callback de sucesso
         onSuccess?.();
@@ -89,30 +86,23 @@ export default function DeleteAccountModal({
     }
   };
 
-  if (!isOpen) return null;
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      {/* Background com blur */}
-      <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={handleClose}></div>
-      
-      {/* Modal */}
-      <div className="relative bg-white rounded-lg max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl">
-        
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) handleClose(); }}>
+      <DialogContent showCloseButton={false} className="block max-h-[90vh] w-full overflow-y-auto bg-white p-0 shadow-2xl sm:max-w-2xl">
         {step === 1 && (
           <div className="p-6">
             <div className="flex items-center mb-6">
-              <div className="text-4xl mr-4">⚠️</div>
+              <div className="text-4xl mr-4" aria-hidden="true">⚠️</div>
               <div>
-                <h2 className="text-xl font-bold text-red-600">
+                <DialogTitle className="text-xl font-bold text-red-600">
                   {isAdminAction ? 'Eliminar Conta de Utilizador' : 'Eliminar a Minha Conta'}
-                </h2>
-                <p className="text-gray-600 text-sm">
+                </DialogTitle>
+                <DialogDescription className="text-gray-600 text-sm">
                   {isAdminAction ? 
                     `Estás prestes a eliminar a conta de: ${targetUserName}` :
                     'Esta ação é irreversível e permanente'
                   }
-                </p>
+                </DialogDescription>
               </div>
             </div>
 
@@ -153,6 +143,7 @@ export default function DeleteAccountModal({
                 <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
                   <h3 className="font-semibold text-yellow-800 mb-2">👨‍💼 Razão da eliminação (opcional):</h3>
                   <textarea
+                    aria-label="Razão da eliminação"
                     value={reason}
                     onChange={(e) => setReason(e.target.value)}
                     placeholder="Descreve a razão para esta eliminação administrativa..."
@@ -189,12 +180,12 @@ export default function DeleteAccountModal({
         {step === 2 && (
           <div className="p-6">
             <div className="flex items-center mb-6">
-              <div className="text-4xl mr-4">🔥</div>
+              <div className="text-4xl mr-4" aria-hidden="true">🔥</div>
               <div>
-                <h2 className="text-xl font-bold text-red-600">Confirmação Final</h2>
-                <p className="text-gray-600 text-sm">
+                <DialogTitle className="text-xl font-bold text-red-600">Confirmação Final</DialogTitle>
+                <DialogDescription className="text-gray-600 text-sm">
                   Última oportunidade para cancelar
-                </p>
+                </DialogDescription>
               </div>
             </div>
 
@@ -208,6 +199,7 @@ export default function DeleteAccountModal({
               
               <input
                 type="text"
+                aria-label={`Escreve ${expectedConfirmText} para confirmar`}
                 value={confirmText}
                 onChange={(e) => setConfirmText(e.target.value)}
                 placeholder={`Escreve: ${expectedConfirmText}`}
@@ -217,7 +209,7 @@ export default function DeleteAccountModal({
             </div>
 
             {error && (
-              <div className="bg-red-50 border border-red-200 rounded-lg p-3 mb-4">
+              <div role="alert" className="bg-red-50 border border-red-200 rounded-lg p-3 mb-4">
                 <p className="text-red-600 text-sm">❌ {error}</p>
               </div>
             )}
@@ -247,7 +239,7 @@ export default function DeleteAccountModal({
             </div>
           </div>
         )}
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

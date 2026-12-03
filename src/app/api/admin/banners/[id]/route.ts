@@ -1,115 +1,81 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
-import { logApiRequestError, logUnauthorizedAccess } from '@/lib/logging-helpers';
+import { logApiRequestError } from '@/lib/logging-helpers';
+import { requireAdmin } from '@/lib/admin-auth';
+import { errorResponse } from '@/lib/auth/http';
+import { pickBannerFields } from '@/lib/banner-input';
 
-import { getClerkSession } from '@/lib/api-middleware';
-export async function GET(request: NextRequest, context: { params: Promise<{ id: string }> }) {
+type RouteContext = { params: Promise<{ id: string }> };
+
+const notFound = () => NextResponse.json({ error: 'Banner não encontrado' }, { status: 404 });
+
+export async function GET(_request: NextRequest, context: RouteContext) {
   try {
-    const session = await getClerkSession();
-    if (!session || session.user.role !== 'ADMIN') {
-      return NextResponse.json({ error: 'Acesso negado' }, { status: 403 });
-    }
+    const { error: authError } = await requireAdmin();
+    if (authError) return authError;
+
     const { id } = await context.params;
     const { data: banner, error } = await supabase
       .from('Banner')
       .select('*')
       .eq('id', id)
-      .single();
-    if (error || !banner) {
-      return NextResponse.json({ error: 'Banner não encontrado' }, { status: 404 });
-    }
-    return NextResponse.json(banner);
+      .maybeSingle();
+    if (error) throw new Error(`Banner lookup failed: ${error.message}`);
+    return banner ? NextResponse.json(banner) : notFound();
   } catch (error) {
-    return NextResponse.json({ error: 'Erro interno do servidor' }, { status: 500 });
+    return errorResponse(error, 'ADMIN_BANNER');
   }
 }
 
-export async function PUT(request: NextRequest, context: { params: Promise<{ id: string }> }) {
+export async function PUT(request: NextRequest, context: RouteContext) {
   try {
-    const session = await getClerkSession();
-    if (!session || session.user.role !== 'ADMIN') {
-      return NextResponse.json({ error: 'Acesso negado' }, { status: 403 });
-    }
+    const { error: authError } = await requireAdmin();
+    if (authError) return authError;
+
     const { id } = await context.params;
-    const body = await request.json();
-    const { title, message, type, position, priority, isActive, pages, startDate, endDate } = body;
+    const fields = pickBannerFields(await request.json().catch(() => null));
+    if (!Object.keys(fields).length) {
+      return NextResponse.json({ error: 'Nenhum dado para atualizar' }, { status: 400 });
+    }
     const { data: updated, error } = await supabase
       .from('Banner')
-      .update({
-        title,
-        message,
-        type,
-        position,
-        priority,
-        isActive,
-        pages,
-        startDate,
-        endDate
-      })
+      .update(fields)
       .eq('id', id)
       .select()
-      .single();
-    if (error || !updated) {
+      .maybeSingle();
+    if (error) {
       return NextResponse.json({ error: 'Erro ao atualizar banner' }, { status: 500 });
     }
-    return NextResponse.json(updated);
+    return updated ? NextResponse.json(updated) : notFound();
   } catch (error) {
-    return NextResponse.json({ error: 'Erro interno do servidor' }, { status: 500 });
+    return errorResponse(error, 'ADMIN_BANNER');
   }
 }
 
-export async function DELETE(request: NextRequest, context: { params: Promise<{ id: string }> }) {
+export async function DELETE(_request: NextRequest, context: RouteContext) {
   try {
-    const session = await getClerkSession();
-    if (!session || session.user.role !== 'ADMIN') {
-      return NextResponse.json({ error: 'Acesso negado' }, { status: 403 });
-    }
-    
+    const { error: authError } = await requireAdmin();
+    if (authError) return authError;
+
     const { id } = await context.params;
-
-    // Obter informações de IP e User-Agent para logs
-    const ip = request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip') || 'unknown';
-    const userAgent = request.headers.get('user-agent') || 'unknown';
-
-    // Buscar banner antes de eliminar para logs
-    const { data: banner, error: fetchError } = await supabase
-      .from('Banner')
-      .select('id, title, type, isActive')
-      .eq('id', id)
-      .single();
-
-    if (fetchError || !banner) {
-      await logUnauthorizedAccess({
-        event_type: 'unauthorized_access',
-        resource: `/api/admin/banners/${id}`,
-        user: { user_id: session.user.id, user_email: session.user.email || undefined, user_role: session.user.role },
-        details: { bannerId: id, action: 'banner_delete_not_found' }
-      });
-      return NextResponse.json({ error: 'Banner não encontrado' }, { status: 404 });
-    }
-
-    console.log('Banner delete initiated:', { bannerId: banner.id, title: banner.title });
-
-    const { error: deleteError } = await supabase
+    const { data: deleted, error } = await supabase
       .from('Banner')
       .delete()
-      .eq('id', id);
+      .eq('id', id)
+      .select('id');
 
-    if (deleteError) {
+    if (error) {
       await logApiRequestError({
         method: 'DELETE',
         url: `/api/admin/banners/${id}`,
         status_code: 500,
-        error: { error_message: deleteError.message, error_code: deleteError.code }
+        error: { error_message: error.message, error_code: error.code }
       });
       return NextResponse.json({ error: 'Erro ao eliminar banner' }, { status: 500 });
     }
 
-    console.log('Banner deleted successfully:', { bannerId: banner.id, title: banner.title });
-
-    return NextResponse.json({ success: true });
+    return deleted?.length ? NextResponse.json({ success: true }) : notFound();
   } catch (error) {
-    console.error('Error deleting banner:', error);
-    return NextResponse.json({ error: 'Erro interno do servidor' }, { status: 500 });
+    return errorResponse(error, 'ADMIN_BANNER');
   }
 }

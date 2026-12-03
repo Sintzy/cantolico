@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
-import { getClerkSession } from '@/lib/api-middleware';
 import { FileType } from '@/types/song-files';
-
-const AUDIO_EXTENSIONS = ['mp3', 'wav', 'ogg', 'm4a', 'aac'];
-const AUDIO_MIME_TYPES = ['audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/ogg', 'audio/mp4', 'audio/aac'];
+import { isSafeId, isUniqueViolation, isUuid } from '@/lib/postgrest';
+import { MAX_DESCRIPTION_LENGTH } from '@/lib/song-payload';
+import { MAX_FILE_BYTES, SNIFF_BYTES, declaredFileType, sanitizeFileName, validateUpload } from '@/lib/upload-validation';
+import { denyAll, requireReviewer } from '@/lib/admin-auth';
+import { findSongByIdOrSlug } from '@/lib/data/songs';
 
 type UploadDetails = {
   fileName: string;
@@ -15,69 +16,61 @@ type UploadDetails = {
   extension: string;
 };
 
+/** The declared name only selects the expected type; the content is verified after upload. */
 function getUploadDetails(body: unknown): UploadDetails | { error: string } {
   if (!body || typeof body !== 'object') {
     return { error: 'Dados de upload inválidos' };
   }
 
-  const { fileName, fileType, fileSize, mimeType, description } = body as Record<string, unknown>;
+  const { fileName, fileType, fileSize, description } = body as Record<string, unknown>;
   if (typeof fileName !== 'string' || typeof fileType !== 'string' || typeof fileSize !== 'number' || typeof description !== 'string') {
     return { error: 'Dados de upload incompletos' };
   }
-
-  if (!Object.values(FileType).includes(fileType as FileType) || !description.trim()) {
+  if (!Object.values(FileType).includes(fileType as FileType) || !description.trim() || description.length > MAX_DESCRIPTION_LENGTH) {
     return { error: 'Tipo e descrição do ficheiro são obrigatórios' };
   }
-
-  const extension = fileName.split('.').pop()?.toLowerCase();
-  const isPdf = fileType === FileType.PDF;
-  const validExtension = isPdf ? extension === 'pdf' : !!extension && AUDIO_EXTENSIONS.includes(extension);
-  if (!validExtension) {
+  const declared = declaredFileType(fileName, fileType as FileType);
+  if (!declared) {
     return { error: 'A extensão do ficheiro não corresponde ao tipo selecionado' };
   }
-
-  const normalizedMimeType = typeof mimeType === 'string' ? mimeType : '';
-  if (isPdf && normalizedMimeType && normalizedMimeType !== 'application/pdf') {
-    return { error: 'Apenas ficheiros PDF são permitidos' };
-  }
-  if (!isPdf && normalizedMimeType && !AUDIO_MIME_TYPES.includes(normalizedMimeType)) {
-    return { error: 'Apenas ficheiros de áudio permitidos são aceites' };
-  }
-
-  const maxSize = isPdf ? 50 * 1024 * 1024 : 20 * 1024 * 1024;
+  const maxSize = MAX_FILE_BYTES[declared.kind];
   if (!Number.isFinite(fileSize) || fileSize <= 0 || fileSize > maxSize) {
     return { error: `Ficheiro demasiado grande. Máximo: ${maxSize / 1024 / 1024}MB` };
   }
 
   return {
-    fileName,
+    fileName: sanitizeFileName(fileName),
     fileType: fileType as FileType,
     fileSize,
-    mimeType: normalizedMimeType || (isPdf ? 'application/pdf' : 'audio/mpeg'),
+    mimeType: declared.mimeType,
     description: description.trim(),
-    extension: extension!
+    extension: declared.extension
   };
 }
 
-async function requireUploadSession() {
-  const session = await getClerkSession();
-  if (!session || (session.user.role !== 'ADMIN' && session.user.role !== 'REVIEWER')) {
-    return null;
+/** Reads only the first bytes of a stored object. */
+async function readObjectHead(storagePath: string): Promise<Uint8Array | null> {
+  const { data, error } = await supabase.storage.from('songs').createSignedUrl(storagePath, 60);
+  if (error || !data) return null;
+  const response = await fetch(data.signedUrl, { headers: { Range: `bytes=0-${SNIFF_BYTES - 1}` } });
+  if (!response.ok || !response.body) return null;
+  // Stop after the head even if the server ignores the Range header.
+  const reader = response.body.getReader();
+  const bytes: number[] = [];
+  while (bytes.length < SNIFF_BYTES) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    bytes.push(...value.subarray(0, SNIFF_BYTES - bytes.length));
   }
-  return session;
+  await reader.cancel().catch(() => {});
+  return Uint8Array.from(bytes);
 }
 
-async function findSong(songIdOrSlug: string) {
-  const { data, error } = await supabase
-    .from('Song')
-    .select('id, currentVersionId')
-    .or(`id.eq.${songIdOrSlug},slug.eq.${songIdOrSlug}`)
-    .single();
+const DENIAL = denyAll({ status: 401, error: 'Não autorizado' });
 
-  if (error || !data?.currentVersionId) {
-    return null;
-  }
-  return data;
+async function findSong(songIdOrSlug: string) {
+  const { song, error } = await findSongByIdOrSlug(songIdOrSlug);
+  return !error && song?.currentVersionId && isSafeId(song.id) ? song : null;
 }
 
 /**
@@ -88,10 +81,8 @@ export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const session = await requireUploadSession();
-  if (!session) {
-    return NextResponse.json({ error: 'Não autorizado' }, { status: 401 });
-  }
+  const { error: denied } = await requireReviewer(DENIAL);
+  if (denied) return denied;
 
   try {
     const details = getUploadDetails(await req.json());
@@ -120,7 +111,8 @@ export async function POST(
       success: true,
       fileId,
       storagePath,
-      token: data.token
+      token: data.token,
+      contentType: details.mimeType
     });
   } catch (error) {
     console.error('Error preparing direct song file upload:', error);
@@ -133,10 +125,8 @@ export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const session = await requireUploadSession();
-  if (!session) {
-    return NextResponse.json({ error: 'Não autorizado' }, { status: 401 });
-  }
+  const { error: denied, session } = await requireReviewer(DENIAL);
+  if (denied) return denied;
 
   try {
     const body = await req.json();
@@ -146,7 +136,7 @@ export async function PATCH(
     }
 
     const fileId = typeof body.fileId === 'string' ? body.fileId : '';
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(fileId)) {
+    if (!isUuid(fileId)) {
       return NextResponse.json({ error: 'Identificador de ficheiro inválido' }, { status: 400 });
     }
 
@@ -168,10 +158,28 @@ export async function PATCH(
       return NextResponse.json({ error: 'O ficheiro não foi encontrado no armazenamento' }, { status: 404 });
     }
 
+    // A registered file must never be re-validated or removed by a repeated call.
+    const { data: registered, error: registeredError } = await supabase
+      .from('SongFile').select('id').eq('id', fileId).maybeSingle();
+    if (registeredError) throw registeredError;
+    if (registered) {
+      return NextResponse.json({ error: 'O ficheiro já está registado' }, { status: 409 });
+    }
+
+    // Size, content type and content are all taken from the stored object.
     const storedSize = Number(storedFile.metadata?.size);
-    if (Number.isFinite(storedSize) && storedSize !== details.fileSize) {
+    const storedType = String(storedFile.metadata?.mimetype || '');
+    const head = await readObjectHead(storagePath);
+    if (!head) {
+      return NextResponse.json({ error: 'Não foi possível verificar o ficheiro enviado' }, { status: 502 });
+    }
+    const checked = validateUpload(head, storedSize, details.fileType);
+    if (!checked.ok || checked.file.mimeType !== details.mimeType || storedType !== details.mimeType) {
       await supabase.storage.from('songs').remove([storagePath]);
-      return NextResponse.json({ error: 'O tamanho do ficheiro enviado não é válido' }, { status: 400 });
+      return NextResponse.json(
+        { error: checked.ok ? 'O conteúdo do ficheiro não corresponde à extensão' : checked.error },
+        { status: 400 }
+      );
     }
 
     const { data: songFile, error: dbError } = await supabase
@@ -182,8 +190,8 @@ export async function PATCH(
         fileType: details.fileType,
         fileName: details.fileName,
         fileKey: storagePath,
-        fileSize: details.fileSize,
-        mimeType: details.mimeType,
+        fileSize: storedSize,
+        mimeType: checked.file.mimeType,
         description: details.description,
         isPrincipal: false,
         uploadedById: session.user.id,
@@ -193,8 +201,9 @@ export async function PATCH(
       .single();
 
     if (dbError) {
-      console.error('Error registering uploaded song file:', dbError);
-      await supabase.storage.from('songs').remove([storagePath]);
+      console.error('Error registering uploaded song file:', { code: dbError.code });
+      // A duplicate means a concurrent call registered this very object: keep it.
+      if (!isUniqueViolation(dbError)) await supabase.storage.from('songs').remove([storagePath]);
       return NextResponse.json({ error: 'Erro ao guardar informação do ficheiro na base de dados' }, { status: 500 });
     }
 

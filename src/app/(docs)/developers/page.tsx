@@ -21,11 +21,11 @@ function Endpoint({ path, children }: { path: string; children: ReactNode }) {
 
 export default function DevelopersPage() {
   return (
-    <main className="min-h-screen bg-stone-50 pb-20 pt-24 text-stone-900">
+    <div className="min-h-screen bg-stone-50 pb-20 pt-24 text-stone-900">
       <header className="border-b border-stone-200 bg-white"><div className="mx-auto max-w-5xl px-4 py-12 sm:px-6"><p className="mb-4 flex items-center gap-2 text-sm font-medium text-rose-700"><Code2 className="h-4 w-4" />Can♱ólico Partner API · v1</p><h1 className="font-display text-4xl leading-tight sm:text-5xl">API do Cantólico.</h1><p className="mt-4 max-w-3xl text-base leading-relaxed text-stone-600 sm:text-lg">Pesquisa cânticos e consulta sugestões para cada celebração.</p></div></header>
 
       <div className="mx-auto grid max-w-5xl gap-8 px-4 py-10 sm:px-6 lg:grid-cols-[13rem_1fr]">
-        <aside className="lg:sticky lg:top-24 lg:h-fit"><p className="mb-3 text-xs font-semibold uppercase tracking-widest text-stone-400">Nesta página</p><nav className="grid gap-2 text-sm text-stone-600"><a href="#autenticacao" className="hover:text-rose-700">Autenticação</a><a href="#catalogo" className="hover:text-rose-700">Pesquisa</a><a href="#canto" className="hover:text-rose-700">Ficha de cântico</a><a href="#sugestoes" className="hover:text-rose-700">Sugestões</a><a href="#erros" className="hover:text-rose-700">Limites e erros</a></nav></aside>
+        <aside className="lg:sticky lg:top-24 lg:h-fit"><p className="mb-3 text-xs font-semibold uppercase tracking-widest text-stone-500">Nesta página</p><nav className="grid gap-2 text-sm text-stone-600"><a href="#autenticacao" className="hover:text-rose-700">Autenticação</a><a href="#catalogo" className="hover:text-rose-700">Pesquisa</a><a href="#canto" className="hover:text-rose-700">Ficha de cântico</a><a href="#sugestoes" className="hover:text-rose-700">Sugestões</a><a href="#erros" className="hover:text-rose-700">Limites e erros</a></nav></aside>
 
         <div className="space-y-10">
           <section id="autenticacao" className="scroll-mt-24 space-y-4"><div><p className="mb-2 flex items-center gap-2 text-sm font-medium text-rose-700"><KeyRound className="h-4 w-4" />Autenticação</p><h2 className="font-display text-3xl">Chave de API</h2></div><p className="text-stone-600">Envia a chave em <code>Authorization: Bearer &lt;api_key&gt;</code> ou <code>X-API-Key</code>.</p><CodeBlock>{`curl "${baseUrl}/songs?q=aleluia" -H "Authorization: Bearer ctk_a_tua_chave"`}</CodeBlock><p className="text-sm text-stone-500">URL base: <code>{baseUrl}</code>. Respostas em JSON.</p></section>
@@ -39,6 +39,6 @@ export default function DevelopersPage() {
           <section id="erros" className="scroll-mt-24 space-y-4"><h2 className="font-display text-3xl">Limites e erros</h2><p className="text-stone-600">Limite: 120 pedidos por minuto por chave. As respostas incluem <code>X-RateLimit-Limit</code>, <code>X-RateLimit-Remaining</code> e <code>X-RateLimit-Reset</code>.</p><CodeBlock>{'{ "error": { "code": "invalid_api_key", "message": "É necessária uma chave de API válida." } }'}</CodeBlock><ul className="grid gap-1 text-sm text-stone-600"><li><strong>401</strong> chave inválida, revogada ou expirada</li><li><strong>403</strong> chave sem permissão</li><li><strong>404</strong> recurso não encontrado</li><li><strong>422</strong> parâmetros inválidos</li><li><strong>429</strong> limite atingido; inclui <code>Retry-After</code></li><li><strong>500</strong> erro temporário</li></ul></section>
         </div>
       </div>
-    </main>
+    </div>
   );
 }

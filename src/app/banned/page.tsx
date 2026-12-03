@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useSession, signOut } from "@/hooks/useClerkSession";
+import { useSession, useSignOut } from "@/hooks/useClerkSession";
 import { useRouter } from "next/navigation";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import { Separator } from "@/components/ui/separator";
 
 export default function BannedPage() {
   const { data: session, status } = useSession();
+  const signOut = useSignOut();
   const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [moderationInfo, setModerationInfo] = useState<any>(null);
@@ -39,7 +40,7 @@ export default function BannedPage() {
   }, [session, status, router]);
 
   const handleLogout = async () => {
-    await signOut({ callbackUrl: "/" });
+    await signOut("/");
   };
 
   const handleContact = () => {

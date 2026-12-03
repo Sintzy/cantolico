@@ -1,18 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getClerkSession } from '@/lib/api-middleware';
 import { generateSecurityReport, getSecurityMetrics } from '@/lib/security-analysis-engine';
+import { denyAll, requireAdmin, requireReviewer } from '@/lib/admin-auth';
+
+const VIEW_DENIAL = denyAll({ status: 403, error: 'Acesso negado. Apenas administradores podem acessar análises de segurança.' });
+
+const RUN_DENIAL = denyAll({ status: 403, error: 'Acesso negado. Apenas administradores podem executar análises.' });
 
 export async function GET(req: NextRequest) {
   try {
-    const session = await getClerkSession();
-    const token = session?.user;
-
-    if (!token || (token.role !== 'ADMIN' && token.role !== 'REVIEWER')) {
-      return NextResponse.json(
-        { error: 'Acesso negado. Apenas administradores podem acessar análises de segurança.' },
-        { status: 403 }
-      );
-    }
+    const { error: denied } = await requireReviewer(VIEW_DENIAL);
+    if (denied) return denied;
 
     const url = new URL(req.url);
     const type = url.searchParams.get('type') || 'full';
@@ -93,8 +90,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(
       { 
         success: false, 
-        error: 'Erro interno do servidor',
-        details: error instanceof Error ? error.message : 'Erro desconhecido'
+        error: 'Erro interno do servidor'
       },
       { status: 500 }
     );
@@ -103,15 +99,9 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const session = await getClerkSession();
-    const token = session?.user;
-
-    if (!token || token.role !== 'ADMIN') {
-      return NextResponse.json(
-        { error: 'Acesso negado. Apenas administradores podem executar análises.' },
-        { status: 403 }
-      );
-    }
+    const { error: denied, session } = await requireAdmin(RUN_DENIAL);
+    if (denied) return denied;
+    const token = session.user;
 
     const body = await req.json();
     const { action } = body;
@@ -157,8 +147,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       { 
         success: false, 
-        error: 'Erro interno do servidor',
-        details: error instanceof Error ? error.message : 'Erro desconhecido'
+        error: 'Erro interno do servidor'
       },
       { status: 500 }
     );

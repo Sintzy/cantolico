@@ -59,7 +59,7 @@ export default function Footer() {
             <p className="max-w-xs text-sm leading-relaxed text-stone-500">
               Biblioteca colaborativa para descobrir, organizar e partilhar cânticos católicos em português.
             </p>
-            <div className="font-mono text-xs text-stone-400" data-nosnippet>
+            <div className="font-mono text-xs text-stone-500" data-nosnippet>
               <a
                 href={fullCommit ? `https://github.com/sintzy/cantolico/commit/${fullCommit}` : "https://github.com/sintzy/cantolico"}
                 target="_blank"
@@ -76,15 +76,15 @@ export default function Footer() {
 
           {/* Navigation */}
           <div>
-            <h4 className="mb-4 text-xs font-semibold uppercase tracking-widest text-stone-900">
+            <h2 className="mb-4 text-xs font-semibold uppercase tracking-widest text-stone-900">
               Navegação
-            </h4>
+            </h2>
             <ul className="space-y-2.5">
               {[
                 { href: "/musics", label: "Músicas" },
                 { href: "/sugestoes", label: "Sugestões para a Missa" },
                 { href: "/developers", label: "API para parceiros" },
-                { href: "/musics/create", label: "Nova Música" },
+                { href: "/studio/new", label: "Nova Música" },
                 { href: "/playlists/explore", label: "Playlists Públicas" },
                 { href: "/terms", label: "Termos e Condições" },
                 { href: "/privacy-policy", label: "Privacidade" },
@@ -100,9 +100,9 @@ export default function Footer() {
 
           {/* Contact */}
           <div>
-            <h4 className="mb-4 text-xs font-semibold uppercase tracking-widest text-stone-900">
+            <h2 className="mb-4 text-xs font-semibold uppercase tracking-widest text-stone-900">
               Contacto
-            </h4>
+            </h2>
             <div className="space-y-3">
               <a
                 href="mailto:miguel@cantolico.pt"
@@ -135,7 +135,7 @@ export default function Footer() {
                 href="https://github.com/sintzy"
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 text-xs text-stone-400 transition-colors hover:text-stone-600"
+                className="inline-flex items-center gap-1 text-xs text-stone-500 transition-colors hover:text-stone-600"
               >
                 Criado por miguel
                 <ArrowUpRight className="h-3 w-3" />
@@ -145,10 +145,10 @@ export default function Footer() {
         </div>
 
         <div className="mt-10 flex items-center justify-between border-t border-stone-100 pt-6" data-nosnippet>
-          <span className="text-xs text-stone-400">
+          <span className="text-xs text-stone-500">
             © {new Date().getFullYear()} Cantólico · Código e conteúdos originais do Cantólico licenciados sob CC BY-NC 4.0. Conteúdos de terceiros mantêm os respetivos direitos.
           </span>
-          <span className="flex items-center gap-1.5 text-xs text-stone-400">
+          <span className="flex items-center gap-1.5 text-xs text-stone-500">
             <span className="text-rose-700 text-xs leading-none">✝</span>
             Qui bene cantat, bis orat
           </span>

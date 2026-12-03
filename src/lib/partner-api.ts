@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
+import { checkRateLimit } from './rate-limit';
 
 const DEFAULT_RATE_LIMIT = 120;
 const RATE_LIMIT_WINDOW_MS = 60_000;
@@ -43,7 +44,10 @@ type DatabasePartnerApiKey = {
   rateLimit: number;
   isActive: boolean;
   expiresAt: string | null;
+  lastUsedAt: string | null;
 };
+
+const USAGE_WRITE_INTERVAL_MS = 5 * 60 * 1000;
 
 export function hashPartnerApiKey(key: string): string {
   return createHash('sha256').update(key).digest('hex');
@@ -190,7 +194,7 @@ async function authenticateDatabasePartnerApi(
   const { adminSupabase } = await import('@/lib/supabase-admin');
   const { data, error } = await adminSupabase
     .from('PartnerApiKey')
-    .select('id,name,secretHash,scopes,rateLimit,isActive,expiresAt')
+    .select('id,name,secretHash,scopes,rateLimit,isActive,expiresAt,lastUsedAt')
     .eq('secretHash', hashPartnerApiKey(receivedKey))
     .maybeSingle();
 
@@ -226,7 +230,7 @@ async function authenticateDatabasePartnerApi(
 
   // This deliberately does not delay the API response. Failure to record usage
   // must never make a valid partner request fail.
-  void adminSupabase
+  if (!apiKey.lastUsedAt || now - Date.parse(apiKey.lastUsedAt) > USAGE_WRITE_INTERVAL_MS) void adminSupabase
     .from('PartnerApiKey')
     .update({ lastUsedAt: new Date(now).toISOString(), updatedAt: new Date(now).toISOString() })
     .eq('id', apiKey.id)
@@ -262,7 +266,7 @@ export function partnerApiData<T>(data: T, init?: ResponseInit) {
       ...init,
       headers: {
         ...partnerApiHeaders(),
-        ...(init?.headers || {}),
+        ...init?.headers,
       },
     },
   );
@@ -295,8 +299,13 @@ export async function withPartnerApiAuth(
   const databaseResult = receivedKey
     ? await authenticateDatabasePartnerApi(receivedKey, requiredScope, now)
     : null;
-  const result = databaseResult || authenticatePartnerApi(request.headers, process.env, now, requiredScope);
-  if (result.ok) return { auth: result };
+  let result = databaseResult || authenticatePartnerApi(request.headers, process.env, now, requiredScope);
+  if (result.ok) {
+    // The check above is per instance; this one is shared between instances.
+    const shared = await checkRateLimit({ scope: 'partner', limit: result.limit, windowSeconds: 60 }, result.key);
+    if (shared.allowed) return { auth: { ...result, remaining: Math.min(result.remaining, shared.remaining) } };
+    result = { ok: false, code: 'rate_limit_exceeded', status: 429, retryAfter: shared.retryAfter };
+  }
 
   const response = partnerApiError(
     result.code,

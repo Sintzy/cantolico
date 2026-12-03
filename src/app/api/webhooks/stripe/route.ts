@@ -6,7 +6,18 @@ import {
   retrieveCustomer,
   retrieveSubscription,
   StripeSubscription,
+  subscriptionPeriodEndIso,
 } from '@/lib/stripe';
+import { wasEventProcessed, markEventProcessed } from '@/lib/billing/webhook-events';
+import {
+  applyDispute,
+  applyRefund,
+  grantLifetimePremium,
+} from '@/lib/billing/lifetime-premium';
+import { isLifetimePremium } from '@/lib/billing/premium-state';
+import { escapeLikePattern } from '@/lib/mass-collaboration';
+import { withRoute } from '@/lib/api/route';
+import { logOperation } from '@/lib/logging-helpers';
 
 export const runtime = 'nodejs';
 
@@ -71,46 +82,41 @@ function verifyStripeSignature(rawBody: string, signatureHeader: string): boolea
   return signatures.some(signature => timingSafeEqualHex(expected, signature));
 }
 
-function periodEndToIso(subscription: StripeSubscription): string | null {
-  return subscription.current_period_end
-    ? new Date(subscription.current_period_end * 1000).toISOString()
-    : null;
-}
-
 async function findUserIdForSubscription(
   supabase: ReturnType<typeof createAdminSupabaseClient>,
   subscription: StripeSubscription
 ): Promise<number | null> {
   const metadataUserId = subscription.metadata?.userId ? Number(subscription.metadata.userId) : null;
 
-  if (metadataUserId && Number.isFinite(metadataUserId)) {
+  if (metadataUserId && Number.isInteger(metadataUserId)) {
     return metadataUserId;
   }
 
-  const { data: userByCustomer } = await supabase
+  const { data: userByCustomer, error: customerError } = await supabase
     .from('User')
     .select('id')
     .eq('stripeCustomerId', subscription.customer)
     .maybeSingle();
 
+  if (customerError) throw new Error(`User lookup by customer failed: ${customerError.message}`);
+
   if (userByCustomer?.id) {
     return userByCustomer.id;
   }
 
-  const customer = await retrieveCustomer(subscription.customer).catch(error => {
-    console.warn('[STRIPE WEBHOOK] Nao foi possivel obter customer:', error);
-    return null;
-  });
+  const customer = await retrieveCustomer(subscription.customer);
 
   if (!customer?.email) {
     return null;
   }
 
-  const { data: userByEmail } = await supabase
+  const { data: userByEmail, error: emailError } = await supabase
     .from('User')
     .select('id')
-    .eq('email', customer.email)
+    .ilike('email', escapeLikePattern(customer.email))
     .maybeSingle();
+
+  if (emailError) throw new Error(`User lookup by email failed: ${emailError.message}`);
 
   return userByEmail?.id || null;
 }
@@ -123,83 +129,38 @@ async function syncSubscription(subscription: StripeSubscription) {
   if (!userId) {
     console.warn('[STRIPE WEBHOOK] Subscricao sem utilizador correspondente:', {
       subscriptionId: subscription.id,
-      customerId: subscription.customer,
     });
     return;
   }
 
-  // A previous recurring subscription can emit delayed cancellation events
-  // after the person has bought the lifetime product. Do not let those events
-  // revoke a one-time Premium purchase (which has no subscription ID or end).
-  const { data: existingUser } = await supabase
+  const { data: existingUser, error: existingError } = await supabase
     .from('User')
-    .select('plan, premiumUntil, stripeSubscriptionId')
+    .select('plan, planStatus, premiumUntil, stripeSubscriptionId')
     .eq('id', userId)
     .maybeSingle();
 
-  if (
-    existingUser?.plan === 'premium' &&
-    !existingUser.premiumUntil &&
-    !existingUser.stripeSubscriptionId
-  ) {
+  if (existingError) throw new Error(`User lookup failed: ${existingError.message}`);
+  if (!existingUser) return;
+
+  // A previous recurring subscription can emit delayed events after the person
+  // has bought the lifetime product. Do not let those revoke it.
+  if (isLifetimePremium(existingUser)) {
     return;
   }
 
-  const update = {
-    plan,
-    planStatus,
-    premiumUntil: periodEndToIso(subscription),
-    stripeCustomerId: subscription.customer,
-    stripeSubscriptionId: subscription.id,
-    updatedAt: new Date().toISOString(),
-  };
-
-  const { error } = await supabase
-    .from('User')
-    .update(update)
-    .eq('id', userId);
-
-  if (error) {
-    console.error('[STRIPE WEBHOOK] Erro ao sincronizar subscricao:', error);
-    throw error;
-  }
-}
-
-async function grantLifetimePremium(session: any) {
-  if (session.payment_status !== 'paid') {
-    console.warn('[STRIPE WEBHOOK] Pagamento Premium ainda não confirmado:', session.id);
-    return;
-  }
-
-  const rawUserId = session.metadata?.userId || session.client_reference_id;
-  const userId = Number(rawUserId);
-  const customerId = typeof session.customer === 'string' ? session.customer : null;
-
-  if (!Number.isFinite(userId) || !customerId) {
-    console.warn('[STRIPE WEBHOOK] Compra Premium sem utilizador ou cliente:', session.id);
-    return;
-  }
-
-  const supabase = createAdminSupabaseClient();
   const { error } = await supabase
     .from('User')
     .update({
-      plan: 'premium',
-      planStatus: 'active',
-      // null is the durable representation of lifetime access in the existing
-      // schema. Clearing the subscription ID is also what distinguishes it
-      // from a legacy recurring plan in the billing portal.
-      premiumUntil: null,
-      stripeCustomerId: customerId,
-      stripeSubscriptionId: null,
+      plan,
+      planStatus,
+      premiumUntil: subscriptionPeriodEndIso(subscription),
+      stripeCustomerId: subscription.customer,
+      stripeSubscriptionId: subscription.id,
       updatedAt: new Date().toISOString(),
     })
     .eq('id', userId);
 
-  if (error) {
-    console.error('[STRIPE WEBHOOK] Erro ao ativar Premium vitalício:', error);
-    throw error;
-  }
+  if (error) throw new Error(`Subscription sync failed: ${error.message}`);
 }
 
 async function handleCheckoutCompleted(session: any) {
@@ -233,7 +194,29 @@ async function handleCheckoutCompleted(session: any) {
   });
 }
 
-export async function POST(request: Request) {
+async function handleEvent(event: StripeEvent) {
+  switch (event.type) {
+    case 'checkout.session.completed':
+    case 'checkout.session.async_payment_succeeded':
+      await handleCheckoutCompleted(event.data.object);
+      break;
+    case 'customer.subscription.created':
+    case 'customer.subscription.updated':
+    case 'customer.subscription.deleted':
+      // Read the current object: events can arrive late or out of order.
+      await syncSubscription(await retrieveSubscription(event.data.object.id));
+      break;
+    case 'charge.refunded':
+      await applyRefund(event.data.object);
+      break;
+    case 'charge.dispute.created':
+    case 'charge.dispute.closed':
+      await applyDispute(event.data.object);
+      break;
+  }
+}
+
+async function handlePOST(request: Request) {
   const signature = request.headers.get('stripe-signature');
   const rawBody = await request.text();
 
@@ -241,30 +224,31 @@ export async function POST(request: Request) {
     return new NextResponse('Missing signature', { status: 400 });
   }
 
-  if (!verifyStripeSignature(rawBody, signature)) {
-    return new NextResponse('Invalid signature', { status: 400 });
-  }
-
-  const event = JSON.parse(rawBody) as StripeEvent;
-
+  let eventType = 'unknown';
   try {
-    switch (event.type) {
-      case 'checkout.session.completed':
-      case 'checkout.session.async_payment_succeeded':
-        await handleCheckoutCompleted(event.data.object);
-        break;
-      case 'customer.subscription.created':
-      case 'customer.subscription.updated':
-      case 'customer.subscription.deleted':
-        await syncSubscription(event.data.object as StripeSubscription);
-        break;
-      default:
-        console.log(`[STRIPE WEBHOOK] Evento ignorado: ${event.type}`);
+    if (!verifyStripeSignature(rawBody, signature)) {
+      logOperation('stripe.webhook', 'rejected', { reason: 'invalid_signature' });
+      return new NextResponse('Invalid signature', { status: 400 });
     }
+
+    const event = JSON.parse(rawBody) as StripeEvent;
+    eventType = event.type;
+
+    if (await wasEventProcessed(event.id)) {
+      logOperation('stripe.webhook', 'ok', { event_type: eventType, duplicate: true });
+      return NextResponse.json({ received: true, duplicate: true });
+    }
+
+    await handleEvent(event);
+    await markEventProcessed(event.id, event.type);
   } catch (error) {
-    console.error('[STRIPE WEBHOOK] Erro ao processar evento:', error);
+    console.error('[STRIPE WEBHOOK] Erro ao processar evento:', error instanceof Error ? error.message : 'unknown error');
+    logOperation('stripe.webhook', 'failed', { event_type: eventType }, undefined, error);
     return new NextResponse('Webhook handler failed', { status: 500 });
   }
 
+  logOperation('stripe.webhook', 'ok', { event_type: eventType });
   return NextResponse.json({ received: true });
 }
+
+export const POST = withRoute({ auth: 'public' }, handlePOST);

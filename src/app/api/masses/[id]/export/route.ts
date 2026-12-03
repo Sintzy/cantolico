@@ -8,8 +8,8 @@ import {
   formatMassTime,
   LiturgicalMoment 
 } from '@/types/mass';
-import { extractChords, transposeText } from '@/lib/chord-processor';
-import { findMembershipByEmail } from '@/lib/mass-collaboration';
+import { extractChords, toLyricsText, transposeSource } from '@/lib/music';
+import { canViewMass } from '@/lib/data/masses';
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -66,7 +66,7 @@ export const GET = async (request: NextRequest, context: RouteParams) => {
             title,
             author,
             capo,
-            SongVersion!SongVersion_songId_fkey (
+            SongVersion!Song_currentVersionId_fkey (
               sourceText,
               lyricsPlain,
               keyOriginal
@@ -84,23 +84,8 @@ export const GET = async (request: NextRequest, context: RouteParams) => {
       );
     }
 
-    // Check access
-    const isOwner = session?.user?.id === mass.userId;
-    const isAdmin = session?.user?.role === 'ADMIN';
-
-    if (mass.visibility === 'PRIVATE' && !isOwner && !isAdmin) {
-      const { data: memberships, error: membershipError } = await supabase
-        .from('MassMember')
-        .select('userEmail, status')
-        .eq('massId', massId);
-
-      const membership = membershipError ? null : findMembershipByEmail(memberships, session?.user?.email);
-      if (membership?.status !== 'ACCEPTED') {
-        return NextResponse.json(
-          { error: 'Não tens permissão para exportar esta missa' },
-          { status: 403 }
-        );
-      }
+    if (!(await canViewMass(massId, mass, session?.user))) {
+      return NextResponse.json({ error: 'Não tens permissão para exportar esta missa' }, { status: 403 });
     }
 
     // Sort items by moment order, then by item order
@@ -134,11 +119,11 @@ export const GET = async (request: NextRequest, context: RouteParams) => {
         const song = item.Song;
         if (!song) continue;
 
-        const version = song.SongVersion?.[0];
+        const version = Array.isArray(song.SongVersion) ? song.SongVersion[0] : song.SongVersion;
         const sourceText = version?.sourceText || '';
-        const lyricsPlain = version?.lyricsPlain || '';
+        const lyricsPlain = toLyricsText(sourceText || version?.lyricsPlain || '');
         const transpose = item.transpose || 0;
-        const lyricsWithChords = transpose !== 0 ? transposeText(sourceText, transpose) : sourceText;
+        const lyricsWithChords = transposeSource(sourceText, transpose);
         const chords = extractChords(lyricsWithChords);
 
         momentData.songs.push({

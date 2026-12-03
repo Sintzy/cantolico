@@ -2,7 +2,8 @@
 
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
-import { AlertTriangle, BookOpen, CalendarDays, Check, ChevronLeft, ChevronRight, Church, Clock3, ExternalLink, Info, LoaderCircle, LocateFixed, MapPin, Search, Sparkles } from 'lucide-react';
+import { AlertTriangle, BookOpen, Check, ChevronLeft, ChevronRight, Church, Clock3, ExternalLink, Info, LoaderCircle, LocateFixed, MapPin, Search, Sparkles } from 'lucide-react';
+import { ErrorState } from '@/components/ErrorState';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 
 type Song = { id: string; title: string; slug: string | null; tags: string[] };
@@ -91,6 +92,7 @@ export default function SuggestionsPageClient() {
   const [date, setDate] = useState(localToday);
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [loading, setLoading] = useState(true);
   const [locality, setLocality] = useState('');
   const [churches, setChurches] = useState<ChurchResult[]>([]);
@@ -109,7 +111,7 @@ export default function SuggestionsPageClient() {
       .catch(() => { if (!controller.signal.aborted) setError(true); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [date]);
+  }, [date, attempt]);
 
   const celebrationSummary = data?.celebration.summary;
   const alternativeCelebrations = celebrationSummary?.alternatives || [];
@@ -171,20 +173,20 @@ export default function SuggestionsPageClient() {
           <div className="mb-3 flex items-center gap-3">
             <span className="text-sm text-rose-700">✝</span>
             <span className="h-px w-6 bg-stone-300" />
-            <span className="text-xs font-medium uppercase tracking-[0.18em] text-stone-400">Preparação da Missa</span>
+            <span className="text-xs font-medium uppercase tracking-[0.18em] text-stone-500">Preparação da Missa</span>
           </div>
           <h1 className="mb-3 font-display text-3xl leading-tight text-stone-900 sm:text-4xl md:text-5xl">Sugestões de cânticos</h1>
           <p className="max-w-2xl text-sm leading-relaxed text-stone-500 sm:text-base">Prepara cada momento da Missa a partir do calendário litúrgico e da biblioteca Cantólico.</p>
         </div>
       </header>
 
-      <main className="mx-auto flex max-w-7xl flex-col gap-8 px-3 py-6 pb-20 sm:gap-10 sm:px-4 sm:py-8 sm:pb-8 md:px-8 md:py-14">
+      <div className="mx-auto flex max-w-7xl flex-col gap-8 px-3 py-6 pb-20 sm:gap-10 sm:px-4 sm:py-8 sm:pb-8 md:px-8 md:py-14">
         <section className="border-b border-stone-100 pb-6">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div className="flex items-center gap-3">
               <button aria-label="Dia anterior" onClick={() => setDate(current => moveDate(current, -1))} className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-stone-200 text-stone-500 transition-colors hover:bg-stone-50 hover:text-stone-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700"><ChevronLeft className="h-4 w-4" /></button>
               <div>
-                <p className="text-xs font-medium uppercase tracking-[0.18em] text-stone-400">Celebração escolhida</p>
+                <p className="text-xs font-medium uppercase tracking-[0.18em] text-stone-500">Celebração escolhida</p>
                 <p className="mt-1 font-medium text-stone-900">{dateLabel(date)}</p>
               </div>
               <button aria-label="Dia seguinte" onClick={() => setDate(current => moveDate(current, 1))} className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-stone-200 text-stone-500 transition-colors hover:bg-stone-50 hover:text-stone-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700"><ChevronRight className="h-4 w-4" /></button>
@@ -203,7 +205,7 @@ export default function SuggestionsPageClient() {
                   <div className="overflow-y-auto border-t border-stone-100 px-5 py-4 sm:px-6 sm:py-5">
                     <form onSubmit={searchLocality} className="flex gap-2">
                       <label className="sr-only" htmlFor="church-locality">Localidade</label>
-                      <div className="relative min-w-0 flex-1"><MapPin className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" /><input id="church-locality" value={locality} onChange={event => setLocality(event.target.value)} placeholder="Localidade, por exemplo Fátima" className="h-10 w-full rounded-md border border-stone-200 bg-white py-2 pl-9 pr-3 text-sm text-stone-800 outline-none transition-colors placeholder:text-stone-400 focus:border-rose-700 focus:ring-2 focus:ring-rose-700/15" /></div>
+                      <div className="relative min-w-0 flex-1"><MapPin className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-500" /><input id="church-locality" value={locality} onChange={event => setLocality(event.target.value)} placeholder="Localidade, por exemplo Fátima" className="h-10 w-full rounded-md border border-stone-200 bg-white py-2 pl-9 pr-3 text-sm text-stone-800 outline-none transition-colors placeholder:text-stone-500 focus:border-rose-700 focus:ring-2 focus:ring-rose-700/15" /></div>
                       <button type="button" onClick={useLocation} disabled={churchLoading} title="Usar a minha localização" aria-label="Usar a minha localização" className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-stone-200 bg-white text-stone-500 transition-colors hover:border-stone-300 hover:bg-stone-50 hover:text-rose-800 disabled:cursor-wait disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700"><LocateFixed className="h-4 w-4" /></button>
                       <button type="submit" disabled={churchLoading} className="inline-flex h-10 items-center justify-center rounded-md bg-stone-900 px-3 text-sm font-medium text-white transition-colors hover:bg-rose-700 disabled:cursor-wait disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700"><Search className="h-4 w-4" /><span className="sr-only">Pesquisar</span></button>
                     </form>
@@ -218,10 +220,10 @@ export default function SuggestionsPageClient() {
                           const isSelected = selectedChurch?.id === church.id;
                           const scheduledDate = nextMassDate(church);
                           return <article key={church.id} className={`px-4 py-3.5 transition-colors ${isSelected ? 'bg-rose-50/60' : 'hover:bg-stone-50/70'}`}>
-                            <div className="flex min-w-0 items-start gap-3"><Church className="mt-0.5 h-4 w-4 shrink-0 text-stone-400" /><div className="min-w-0 flex-1"><div className="flex items-start justify-between gap-3"><h3 className="truncate text-sm font-semibold text-stone-900">{church.nome}</h3>{distanceLabel(church.distancia_m) && <span className="shrink-0 rounded-full bg-stone-100 px-2 py-0.5 text-xs tabular-nums text-stone-600">{distanceLabel(church.distancia_m)}</span>}</div>{church.endereco && <p className="mt-1 truncate text-xs leading-relaxed text-stone-500">{church.endereco}</p>}</div></div>
-                            <div className="mt-2.5 flex items-center justify-between gap-3 pl-7"><p className="flex min-w-0 items-center gap-1.5 truncate text-sm text-stone-700"><Clock3 className="h-3.5 w-3.5 shrink-0 text-rose-700" />{massLabel(church)}</p><button type="button" onClick={() => prepareForChurch(church)} disabled={!scheduledDate} className="shrink-0 text-sm font-medium text-rose-700 transition-colors hover:text-rose-900 disabled:cursor-not-allowed disabled:text-stone-400">{isSelected ? <span className="inline-flex items-center gap-1"><Check className="h-3.5 w-3.5" /> Escolhida</span> : scheduledDate ? 'Preparar' : 'Sem horário'}</button></div>
+                            <div className="flex min-w-0 items-start gap-3"><Church className="mt-0.5 h-4 w-4 shrink-0 text-stone-500" /><div className="min-w-0 flex-1"><div className="flex items-start justify-between gap-3"><h3 className="truncate text-sm font-semibold text-stone-900">{church.nome}</h3>{distanceLabel(church.distancia_m) && <span className="shrink-0 rounded-full bg-stone-100 px-2 py-0.5 text-xs tabular-nums text-stone-600">{distanceLabel(church.distancia_m)}</span>}</div>{church.endereco && <p className="mt-1 truncate text-xs leading-relaxed text-stone-500">{church.endereco}</p>}</div></div>
+                            <div className="mt-2.5 flex items-center justify-between gap-3 pl-7"><p className="flex min-w-0 items-center gap-1.5 truncate text-sm text-stone-700"><Clock3 className="h-3.5 w-3.5 shrink-0 text-rose-700" />{massLabel(church)}</p><button type="button" onClick={() => prepareForChurch(church)} disabled={!scheduledDate} className="shrink-0 text-sm font-medium text-rose-700 transition-colors hover:text-rose-900 disabled:cursor-not-allowed disabled:text-stone-500">{isSelected ? <span className="inline-flex items-center gap-1"><Check className="h-3.5 w-3.5" /> Escolhida</span> : scheduledDate ? 'Preparar' : 'Sem horário'}</button></div>
                             {(church.horario_condicional || church.aviso?.texto || church.aviso?.missa_alternada) && <p className="mt-2 line-clamp-1 pl-7 text-xs text-amber-800">{church.aviso?.texto || 'Horário sujeito a confirmação.'}</p>}
-                            <a href={church.url} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 pl-7 text-[11px] text-stone-400 transition-colors hover:text-stone-600">Fonte: horariosmissas.pt <ExternalLink className="h-3 w-3" /></a>
+                            <a href={church.url} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 pl-7 text-[11px] text-stone-500 transition-colors hover:text-stone-600">Fonte: horariosmissas.pt <ExternalLink className="h-3 w-3" /></a>
                           </article>;
                         })}
                       </div>
@@ -235,16 +237,16 @@ export default function SuggestionsPageClient() {
         </section>
 
         {loading && <div className="flex min-h-64 items-center justify-center gap-3 text-sm text-stone-500"><LoaderCircle className="h-5 w-5 animate-spin text-rose-700" /> A preparar sugestões…</div>}
-        {error && <div className="rounded-xl border border-red-200 bg-red-50 p-8 text-center text-red-800"><CalendarDays className="mx-auto mb-3 h-8 w-8" /><p className="font-semibold">Não foi possível consultar o calendário agora.</p><p className="mt-1 text-sm opacity-80">Tenta novamente dentro de instantes.</p></div>}
+        {!loading && error && <ErrorState title="Não foi possível consultar o calendário agora." description="Tenta novamente dentro de instantes." onRetry={() => setAttempt(value => value + 1)} />}
 
-        {!loading && data && (
+        {!loading && !error && data && (
           <>
             <section className="rounded-xl border border-stone-200 bg-white p-5 sm:p-6">
               <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
                 <div className="flex min-w-0 gap-3.5">
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-stone-100 text-stone-600"><BookOpen className="h-5 w-5" /></span>
                   <div className="min-w-0">
-                    <p className="text-xs font-medium uppercase tracking-[0.18em] text-stone-400">Liturgia do dia · {dateLabel(data.celebration.date)}</p>
+                    <p className="text-xs font-medium uppercase tracking-[0.18em] text-stone-500">Liturgia do dia · {dateLabel(data.celebration.date)}</p>
                     <h2 className="mt-2 font-display text-2xl leading-tight text-stone-900 sm:text-3xl">{data.celebration.summary?.name || data.celebration.title}</h2>
                     {data.celebration.summary?.name && <p className="mt-2 text-sm text-stone-500">{data.celebration.title}</p>}
                   </div>
@@ -260,7 +262,7 @@ export default function SuggestionsPageClient() {
                   {alternativeCelebrations.length > 0 && (
                     <Dialog>
                       <DialogTrigger asChild>
-                        <button aria-label="Ver celebrações particulares e notas do calendário" className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-stone-400 transition-colors hover:bg-stone-100 hover:text-rose-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700">
+                        <button aria-label="Ver celebrações particulares e notas do calendário" className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-stone-500 transition-colors hover:bg-stone-100 hover:text-rose-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700">
                           <Info className="h-4 w-4" />
                         </button>
                       </DialogTrigger>
@@ -283,7 +285,7 @@ export default function SuggestionsPageClient() {
                 <div className="mt-5 grid overflow-hidden rounded-lg border border-stone-200 sm:grid-cols-2 lg:grid-cols-4">
                   {data.celebration.summary.readings.map((reading, index) => (
                     <div key={reading.kind} className={`bg-white px-4 py-3 ${index > 0 ? 'border-t border-stone-100 sm:border-t-0 lg:border-l' : ''}`}>
-                      <p className="text-[10px] font-bold uppercase tracking-widest text-stone-400">{readingLabels[reading.kind]}</p>
+                      <p className="text-[10px] font-bold uppercase tracking-widest text-stone-500">{readingLabels[reading.kind]}</p>
                       <p className="mt-1 text-sm font-medium leading-snug text-stone-700">{reading.reference}</p>
                       {reading.alternative && <p className="mt-1.5 text-xs leading-snug text-stone-500"><span className="font-semibold text-stone-600">Ou:</span> {reading.alternative}</p>}
                     </div>
@@ -307,7 +309,7 @@ export default function SuggestionsPageClient() {
                     <div className="mt-4 space-y-2">
                       {suggestion.songs.length ? suggestion.songs.map((song, index) => (
                         <Link key={song.id} href={`/musics/${song.slug || song.id}`} className={`group flex items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${index === 0 ? 'border border-rose-200 bg-rose-50 text-rose-900 shadow-sm hover:border-rose-300 hover:bg-rose-100' : 'bg-stone-50 text-stone-700 hover:bg-rose-50 hover:text-rose-800'}`}>
-                          <span className="min-w-0 truncate">{index === 0 && <span className="mr-2 inline-flex items-center gap-1 rounded-full bg-rose-700 px-1.5 py-0.5 align-middle text-[9px] font-bold uppercase tracking-wide text-white"><Sparkles className="h-2.5 w-2.5" />Principal</span>}{song.title}</span><ChevronRight className={`h-4 w-4 shrink-0 ${index === 0 ? 'text-rose-700' : 'text-stone-400 group-hover:text-rose-700'}`} />
+                          <span className="min-w-0 truncate">{index === 0 && <span className="mr-2 inline-flex items-center gap-1 rounded-full bg-rose-700 px-1.5 py-0.5 align-middle text-[9px] font-bold uppercase tracking-wide text-white"><Sparkles className="h-2.5 w-2.5" />Principal</span>}{song.title}</span><ChevronRight className={`h-4 w-4 shrink-0 ${index === 0 ? 'text-rose-700' : 'text-stone-500 group-hover:text-rose-700'}`} />
                         </Link>
                       )) : <p className="rounded-lg bg-stone-50 px-3 py-3 text-sm text-stone-500">Ainda não há cânticos classificados neste momento.</p>}
                     </div>
@@ -315,10 +317,10 @@ export default function SuggestionsPageClient() {
                 ))}
               </div>
             </section>
-            <p className="flex items-center justify-center gap-1.5 text-center text-xs text-stone-400">Calendário: <a href={data.source.url} target="_blank" rel="noreferrer" className="underline transition-colors hover:text-stone-700">{data.source.name}</a><ExternalLink className="h-3 w-3" /> · As sugestões são uma ajuda à preparação; confirma sempre as leituras e as orientações da tua comunidade.</p>
+            <p className="flex items-center justify-center gap-1.5 text-center text-xs text-stone-500">Calendário: <a href={data.source.url} target="_blank" rel="noreferrer" className="underline transition-colors hover:text-stone-700">{data.source.name}</a><ExternalLink className="h-3 w-3" /> · As sugestões são uma ajuda à preparação; confirma sempre as leituras e as orientações da tua comunidade.</p>
           </>
         )}
-      </main>
+      </div>
     </div>
   );
 }

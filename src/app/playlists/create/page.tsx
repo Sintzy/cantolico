@@ -191,7 +191,7 @@ export default function CreatePlaylistPage() {
           <div className="flex items-center gap-3 mb-3">
             <span className="text-rose-700 text-sm">✝</span>
             <span className="h-px w-6 bg-stone-300" />
-            <span className="text-xs font-medium tracking-[0.18em] text-stone-400 uppercase">Nova Playlist</span>
+            <span className="text-xs font-medium tracking-[0.18em] text-stone-500 uppercase">Nova Playlist</span>
           </div>
           <h1 className="font-display text-4xl text-stone-900 leading-tight">Criar Playlist</h1>
         </div>
@@ -220,21 +220,21 @@ export default function CreatePlaylistPage() {
                   placeholder="As minhas favoritas"
                   maxLength={100}
                   required
-                  className="border-stone-200 bg-white rounded-lg text-stone-900 focus:border-stone-400 focus-visible:ring-0 placeholder:text-stone-400"
+                  className="border-stone-200 bg-white rounded-lg text-stone-900 focus:border-stone-400 focus-visible:ring-0 placeholder:text-stone-500"
                 />
               </div>
 
               {/* Descrição */}
               <div className="space-y-1.5">
                 <Label htmlFor="description" className="text-stone-700 text-sm font-medium">
-                  Descrição <span className="text-stone-400 font-normal">(opcional)</span>
+                  Descrição <span className="text-stone-500 font-normal">(opcional)</span>
                 </Label>
                 <Textarea
                   id="description"
                   value={form.description}
                   onChange={(e) => setForm(prev => ({ ...prev, description: e.target.value }))}
                   placeholder="Uma breve descrição da playlist..."
-                  className="min-h-[80px] resize-none border-stone-200 bg-white rounded-lg text-stone-900 focus:border-stone-400 focus-visible:ring-0 placeholder:text-stone-400"
+                  className="min-h-[80px] resize-none border-stone-200 bg-white rounded-lg text-stone-900 focus:border-stone-400 focus-visible:ring-0 placeholder:text-stone-500"
                   maxLength={500}
                 />
               </div>
@@ -267,7 +267,7 @@ export default function CreatePlaylistPage() {
                       >
                         <Icon className={cn(
                           "h-4 w-4",
-                          isSelected ? "text-rose-700" : "text-stone-400"
+                          isSelected ? "text-rose-700" : "text-stone-500"
                         )} />
                         <div className="flex-1">
                           <div className={cn(
@@ -297,7 +297,7 @@ export default function CreatePlaylistPage() {
                   <div className="space-y-3">
                     <div>
                       <Label className="text-stone-700 text-sm font-medium">
-                        Colaboradores <span className="text-stone-400 font-normal">(opcional)</span>
+                        Colaboradores <span className="text-stone-500 font-normal">(opcional)</span>
                       </Label>
                       <p className="text-xs text-stone-500 mt-1">
                         Adiciona pessoas que podem editar esta playlist
@@ -305,12 +305,12 @@ export default function CreatePlaylistPage() {
                     </div>
 
                     <div className="flex gap-2">
-                      <Input
+                      <Input aria-label="Email do colaborador"
                         type="email"
                         value={newMemberEmail}
                         onChange={(e) => setNewMemberEmail(e.target.value)}
                         placeholder="email@exemplo.com"
-                        className="text-sm border-stone-200 bg-white rounded-lg text-stone-900 focus:border-stone-400 focus-visible:ring-0 placeholder:text-stone-400"
+                        className="text-sm border-stone-200 bg-white rounded-lg text-stone-900 focus:border-stone-400 focus-visible:ring-0 placeholder:text-stone-500"
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') {
                             e.preventDefault();
@@ -318,7 +318,7 @@ export default function CreatePlaylistPage() {
                           }
                         }}
                       />
-                      <Button
+                      <Button aria-label="Adicionar colaborador"
                         type="button"
                         variant="outline"
                         size="sm"
@@ -344,12 +344,12 @@ export default function CreatePlaylistPage() {
                                 Pendente
                               </Badge>
                             </div>
-                            <Button
+                            <Button aria-label={`Remover ${email}`}
                               type="button"
                               variant="ghost"
                               size="sm"
                               onClick={() => handleRemoveMemberEmail(email)}
-                              className="h-auto p-1 text-stone-400 hover:text-stone-900"
+                              className="h-7 w-7 p-0 text-stone-500 hover:text-stone-900"
                             >
                               <X className="h-3 w-3" />
                             </Button>

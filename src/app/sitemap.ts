@@ -4,6 +4,26 @@ import { SITE_URL } from '@/lib/seo'
 
 export const revalidate = 3600
 
+// Must not exceed PostgREST's max_rows (1000 by default).
+const PAGE = 1000
+
+/** Read in ranges: a single select is silently cut off at the server's row cap. */
+async function allSongs() {
+  const rows: { slug: string; updatedAt: string; createdAt: string }[] = []
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await adminSupabase
+      .from('Song')
+      .select('slug, updatedAt, createdAt')
+      .not('slug', 'is', null)
+      .order('createdAt', { ascending: false })
+      .order('id', { ascending: true })
+      .range(from, from + PAGE - 1)
+    if (error) throw new Error(`Sitemap songs lookup failed: ${error.message}`)
+    rows.push(...(data ?? []))
+    if ((data?.length ?? 0) < PAGE) return { data: rows }
+  }
+}
+
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const base = SITE_URL
 
@@ -21,11 +41,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   try {
     const [{ data: songs }, { data: masses }] = await Promise.all([
-      adminSupabase
-        .from('Song')
-        .select('slug, updatedAt, createdAt')
-        .not('slug', 'is', null)
-        .order('createdAt', { ascending: false }),
+      allSongs(),
       adminSupabase
         .from('Mass')
         .select('id, updatedAt, createdAt')

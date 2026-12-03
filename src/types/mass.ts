@@ -17,6 +17,21 @@ export const LITURGICAL_MOMENTS = [
   'OUTRO'
 ] as const;
 
+/** The song library names some moments differently from a Mass. */
+const SONG_MOMENT_NAMES: Record<string, string | null> = {
+  SALMO_RESPONSORIAL: 'SALMO',
+  ACLAMACAO_EVANGELHO: 'ACLAMACAO',
+  OFERENDAS: 'OFERTORIO',
+  SAUDACAO_PAZ: null,
+  CORDEIRO_DEUS: 'CORDEIRO_DE_DEUS',
+  ACAO_GRACAS: 'ACAO_DE_GRACAS',
+  OUTRO: null,
+};
+
+/** The song moment that fits a moment of the Mass, if there is one. */
+export const songMomentFor = (moment: string): string | null =>
+  moment in SONG_MOMENT_NAMES ? SONG_MOMENT_NAMES[moment] : moment;
+
 export type LiturgicalMoment = typeof LITURGICAL_MOMENTS[number];
 
 export const normalizeHiddenMoments = (value: unknown): LiturgicalMoment[] => {
@@ -132,6 +147,8 @@ export interface MassItem {
     currentVersion?: {
       sourceText?: string | null;
       keyOriginal?: string | null;
+      youtubeLink?: string | null;
+      spotifyLink?: string | null;
     } | null;
   } | null;
 }
@@ -181,44 +198,6 @@ export interface Mass {
   };
 }
 
-export interface MassForm {
-  name: string;
-  description: string;
-  date: string;
-  parish: string;
-  celebrant: string;
-  celebration: string;
-  liturgicalColor: LiturgicalColor | '';
-  visibility: MassVisibility;
-  hiddenMoments: LiturgicalMoment[];
-}
-
-export interface MassTemplate {
-  id: string;
-  name: string;
-  description: string | null;
-  celebration: string | null;
-  isPublic: boolean;
-  userId: number;
-  createdAt: string;
-  updatedAt: string;
-  items?: MassTemplateItem[];
-}
-
-export interface MassTemplateItem {
-  id: string;
-  templateId: string;
-  songId: string;
-  moment: LiturgicalMoment;
-  order: number;
-  note: string | null;
-  song?: {
-    id: string;
-    title: string;
-    slug: string;
-  } | null;
-}
-
 // Helper functions
 export const getMassVisibilityLabel = (visibility: MassVisibility): string => {
   switch (visibility) {
@@ -233,41 +212,9 @@ export const getMassVisibilityLabel = (visibility: MassVisibility): string => {
   }
 };
 
-export const getMomentLabel = (moment: LiturgicalMoment): string => {
-  return LITURGICAL_MOMENT_LABELS[moment] || moment;
-};
-
-export const getColorLabel = (color: LiturgicalColor | null): string => {
-  if (!color) return '';
-  return LITURGICAL_COLOR_LABELS[color] || color;
-};
-
 export const getColorHex = (color: LiturgicalColor | null): string => {
   if (!color) return '#6b7280';
   return LITURGICAL_COLOR_HEX[color] || '#6b7280';
-};
-
-export const sortMoments = (items: MassItem[]): MassItem[] => {
-  return [...items].sort((a, b) => {
-    const orderA = LITURGICAL_MOMENT_ORDER[a.moment] || 99;
-    const orderB = LITURGICAL_MOMENT_ORDER[b.moment] || 99;
-    if (orderA !== orderB) return orderA - orderB;
-    return a.order - b.order;
-  });
-};
-
-export const groupItemsByMoment = (items: MassItem[]): Record<LiturgicalMoment, MassItem[]> => {
-  const sorted = sortMoments(items);
-  const grouped: Partial<Record<LiturgicalMoment, MassItem[]>> = {};
-  
-  for (const item of sorted) {
-    if (!grouped[item.moment]) {
-      grouped[item.moment] = [];
-    }
-    grouped[item.moment]!.push(item);
-  }
-  
-  return grouped as Record<LiturgicalMoment, MassItem[]>;
 };
 
 export const formatMassDate = (dateString: string | null): string => {

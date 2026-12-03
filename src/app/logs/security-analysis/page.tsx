@@ -1,7 +1,8 @@
 'use client';
 
+import { ErrorState } from '@/components/ErrorState';
 import React, { useState, useEffect } from 'react';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -43,6 +44,7 @@ export default function SecurityAnalysisPage() {
   const [loading, setLoading] = useState(true);
   const [analyzing, setAnalyzing] = useState(false);
   const [lastUpdate, setLastUpdate] = useState<Date>(new Date());
+  const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
     loadData();
@@ -51,6 +53,7 @@ export default function SecurityAnalysisPage() {
   const loadData = async () => {
     try {
       setLoading(true);
+      setLoadFailed(false);
       const response = await fetch('/api/logs/security-analysis?type=full');
       
       if (response.ok) {
@@ -58,8 +61,11 @@ export default function SecurityAnalysisPage() {
         setInsights(data.data.insights);
         setMetrics(data.data.metrics);
         setLastUpdate(new Date());
+      } else {
+        setLoadFailed(true);
       }
     } catch (error) {
+      setLoadFailed(true);
       console.error('Erro ao carregar análise de segurança:', error);
     } finally {
       setLoading(false);
@@ -134,6 +140,14 @@ export default function SecurityAnalysisPage() {
   const filterInsightsByType = (type: string) => {
     return insights.filter(insight => insight.type === type);
   };
+
+  if (!loading && loadFailed) {
+    return (
+      <div className="mx-auto max-w-2xl px-4 py-12">
+        <ErrorState title="Não foi possível carregar a análise de segurança" onRetry={() => void loadData()} />
+      </div>
+    );
+  }
 
   if (loading) {
     return (
