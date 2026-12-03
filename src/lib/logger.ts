@@ -23,6 +23,8 @@ const LOKI_PASSWORD = process.env.LOKI_PASSWORD;
 const APP_NAME = process.env.NEXT_PUBLIC_APP_NAME || 'cantolico';
 const SERVICE_NAME = 'nextjs';
 const ENVIRONMENT = (process.env.NODE_ENV || 'development') as 'development' | 'production' | 'staging' | 'test';
+/** Preview deployments are also built with NODE_ENV=production; Vercel tells them apart. */
+const DEPLOY_ENVIRONMENT = (process.env.VERCEL_ENV || ENVIRONMENT) as LogEvent['environment'] & string;
 const MIN_LOG_LEVEL = process.env.MIN_LOG_LEVEL || (ENVIRONMENT === 'production' ? 'info' : 'debug');
 
 /**
@@ -31,7 +33,7 @@ const MIN_LOG_LEVEL = process.env.MIN_LOG_LEVEL || (ENVIRONMENT === 'production'
 const DEFAULT_LABELS = {
   app: APP_NAME,
   service: SERVICE_NAME,
-  environment: ENVIRONMENT,
+  environment: DEPLOY_ENVIRONMENT,
 };
 
 /**
@@ -79,7 +81,7 @@ function formatLogEventForLoki(event: LogEvent): Record<string, any> {
     level: event.level,
     category: event.category,
     message: event.message,
-    environment: event.environment || ENVIRONMENT,
+    environment: event.environment || DEPLOY_ENVIRONMENT,
     
     // Contextos
     ...(normalizedUser && { user: normalizedUser }),
@@ -97,79 +99,11 @@ function formatLogEventForLoki(event: LogEvent): Record<string, any> {
 }
 
 /**
- * Extrair labels do Loki a partir do evento
- * Labels são usados para indexação e filtros rápidos no Loki
+ * Labels do Loki: só valores com poucas variantes, porque cada combinação cria um stream.
+ * Ids, IP, email, estado HTTP e tags ficam na linha (`| json` no Grafana).
  */
 export function extractLokiLabels(event: LogEvent): Record<string, string> {
-  const labels: Record<string, string> = {
-    ...DEFAULT_LABELS,
-    level: event.level,
-    category: event.category,
-  };
-
-  // Adicionar user_id como label se existir (suporta user_id ou id)
-  const userId = event.user?.user_id || event.user?.id;
-  if (userId) {
-    labels.user_id = String(userId);
-  }
-
-  // O email fica só dentro da linha do log (user.user_email), nunca como label:
-  // as labels são indexadas e cada valor cria um stream.
-
-  // Adicionar user_role como label se existir (suporta user_role ou role)
-  const userRole = event.user?.user_role || event.user?.role;
-  if (userRole) {
-    labels.user_role = userRole;
-  }
-
-  // Adicionar IP como label se existir
-  if (event.network?.ip_address) {
-    labels.ip_address = event.network.ip_address;
-  }
-
-  // Adicionar IDs de domínio como labels quando presentes
-  if (event.domain?.song_id) {
-    labels.song_id = String(event.domain.song_id);
-  }
-
-  if (event.domain?.playlist_id) {
-    labels.playlist_id = String(event.domain.playlist_id);
-  }
-
-  if (event.domain?.submission_id) {
-    labels.submission_id = String(event.domain.submission_id);
-  }
-
-  if (event.domain?.email_type) {
-    labels.email_type = event.domain.email_type;
-  }
-
-  // Adicionar request_id como label se existir
-  if (event.correlation?.request_id) {
-    labels.request_id = event.correlation.request_id;
-  }
-
-  // Adicionar correlation_id como label se existir
-  if (event.correlation?.correlation_id) {
-    labels.correlation_id = event.correlation.correlation_id;
-  }
-
-  // Adicionar tags como string única (separada por vírgulas)
-  if (event.tags && event.tags.length > 0) {
-    labels.tags = event.tags.join(',');
-  }
-
-  // Adicionar método HTTP como label se existir
-  if (event.http?.method) {
-    labels.http_method = event.http.method;
-  }
-
-  // Adicionar status code como label se existir
-  if (event.http?.status_code) {
-    labels.http_status = String(event.http.status_code);
-  }
-
-  return labels;
+  return { ...DEFAULT_LABELS, level: event.level, category: event.category };
 }
 
 /**
@@ -318,7 +252,7 @@ winston.addColors(CUSTOM_COLORS);
  */
 class CentralizedLogger implements ILogger {
   private baseEvent: Partial<LogEvent> = {
-    environment: ENVIRONMENT,
+    environment: DEPLOY_ENVIRONMENT,
   };
 
   /**
@@ -440,7 +374,7 @@ class CentralizedLogger implements ILogger {
    * Limpar contexto padrão
    */
   clearDefaultContext(): void {
-    this.baseEvent = { environment: ENVIRONMENT };
+    this.baseEvent = { environment: DEPLOY_ENVIRONMENT };
   }
 }
 

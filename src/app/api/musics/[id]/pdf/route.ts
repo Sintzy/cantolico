@@ -10,6 +10,7 @@ import { premiumRequiredResponse, userCanUseFeature } from '@/lib/premium';
 import * as fs from 'fs';
 import * as path from 'path';
 import { findSongByIdOrSlug } from '@/lib/data/songs';
+import { withRoute } from '@/lib/api/route';
 
 interface PdfSong {
   id: string;
@@ -44,7 +45,7 @@ const getMomentDisplayName = (momentKey: string): string => {
     .join(' ');
 };
 
-export async function GET(
+async function handleGET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -188,3 +189,5 @@ export async function GET(
     return NextResponse.json({ error: 'Erro interno do servidor' }, { status: 500 });
   }
 }
+
+export const GET = withRoute({ auth: 'public' }, handleGET);

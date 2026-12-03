@@ -16,6 +16,8 @@ import {
 } from '@/lib/billing/lifetime-premium';
 import { isLifetimePremium } from '@/lib/billing/premium-state';
 import { escapeLikePattern } from '@/lib/mass-collaboration';
+import { withRoute } from '@/lib/api/route';
+import { logOperation } from '@/lib/logging-helpers';
 
 export const runtime = 'nodejs';
 
@@ -214,7 +216,7 @@ async function handleEvent(event: StripeEvent) {
   }
 }
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   const signature = request.headers.get('stripe-signature');
   const rawBody = await request.text();
 
@@ -222,14 +224,18 @@ export async function POST(request: Request) {
     return new NextResponse('Missing signature', { status: 400 });
   }
 
+  let eventType = 'unknown';
   try {
     if (!verifyStripeSignature(rawBody, signature)) {
+      logOperation('stripe.webhook', 'rejected', { reason: 'invalid_signature' });
       return new NextResponse('Invalid signature', { status: 400 });
     }
 
     const event = JSON.parse(rawBody) as StripeEvent;
+    eventType = event.type;
 
     if (await wasEventProcessed(event.id)) {
+      logOperation('stripe.webhook', 'ok', { event_type: eventType, duplicate: true });
       return NextResponse.json({ received: true, duplicate: true });
     }
 
@@ -237,8 +243,12 @@ export async function POST(request: Request) {
     await markEventProcessed(event.id, event.type);
   } catch (error) {
     console.error('[STRIPE WEBHOOK] Erro ao processar evento:', error instanceof Error ? error.message : 'unknown error');
+    logOperation('stripe.webhook', 'failed', { event_type: eventType }, undefined, error);
     return new NextResponse('Webhook handler failed', { status: 500 });
   }
 
+  logOperation('stripe.webhook', 'ok', { event_type: eventType });
   return NextResponse.json({ received: true });
 }
+
+export const POST = withRoute({ auth: 'public' }, handlePOST);

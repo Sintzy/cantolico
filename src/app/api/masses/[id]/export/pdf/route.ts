@@ -9,6 +9,7 @@ import { MASS_MOMENT_LABELS, MASS_MOMENT_ORDER } from '@/lib/mass-export';
 import * as fs from 'fs';
 import * as path from 'path';
 import { canViewMass } from '@/lib/data/masses';
+import { withRoute } from '@/lib/api/route';
 
 const splitVerses = (text: string) => text.split(/\n{2,}/).map(v => v.trim()).filter(Boolean);
 const extractLyricLines = (text: string) => text.split('\n').map(l => l.trim()).filter(Boolean);
@@ -30,7 +31,7 @@ function wrapText(text: string, font: any, size: number, maxWidth: number): stri
   return lines;
 }
 
-export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function handleGET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
     const { searchParams } = new URL(request.url);
@@ -538,3 +539,5 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     return NextResponse.json({ error: 'Erro ao exportar PDF da missa' }, { status: 500 });
   }
 }
+
+export const GET = withRoute({ auth: 'public' }, handleGET);

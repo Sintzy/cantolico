@@ -12,6 +12,7 @@ import {
   stripSongMarkup,
 } from '@/lib/mass-export';
 import { canViewMass } from '@/lib/data/masses';
+import { withRoute } from '@/lib/api/route';
 
 const SLIDE_WIDTH = 13.333;
 const SLIDE_HEIGHT = 7.5;
@@ -58,7 +59,7 @@ function normaliseForProjection(value: string, withChords: boolean): string {
   return withChords ? cleanChordText(value) : stripSongMarkup(value);
 }
 
-export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function handleGET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
     const session = await getClerkSession();
@@ -287,3 +288,5 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     return NextResponse.json({ error: 'Erro ao exportar PowerPoint' }, { status: 500 });
   }
 }
+
+export const GET = withRoute({ auth: 'public' }, handleGET);

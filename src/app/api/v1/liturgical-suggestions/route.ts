@@ -3,8 +3,9 @@ import { getStoredLiturgicalSuggestions } from '@/lib/liturgical-calendar-store'
 import { partnerApiData, partnerApiError, partnerApiHeaders, withPartnerApiAuth } from '@/lib/partner-api';
 import { partnerSongUrl } from '@/lib/partner-api-songs';
 import { isIsoDate, todayInLisbon } from '@/lib/liturgical-suggestions';
+import { withRoute } from '@/lib/api/route';
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const access = await withPartnerApiAuth(request);
   if (access.error) return access.error;
 
@@ -33,3 +34,5 @@ export async function GET(request: NextRequest) {
 export function OPTIONS() {
   return new NextResponse(null, { status: 204, headers: { Allow: 'GET, OPTIONS' } });
 }
+
+export const GET = withRoute({ auth: 'public' }, handleGET);

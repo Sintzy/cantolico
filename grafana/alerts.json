@@ -1,0 +1,237 @@
+{
+ "folderUid": "ffjcjl",
+ "contactPoint": "Cantolico Alerts",
+ "notification": {
+  "groupBy": [
+   "grafana_folder",
+   "alertname"
+  ],
+  "critical": {
+   "groupWait": "30s",
+   "groupInterval": "5m",
+   "repeatInterval": "4h"
+  },
+  "warning": {
+   "groupWait": "5m",
+   "groupInterval": "30m",
+   "repeatInterval": "24h"
+  }
+ },
+ "rules": [
+  {
+   "uid": "dfm2kt0fgo934f",
+   "title": "Cantólico — Site em baixo",
+   "group": "cantolico-uptime",
+   "severity": "critical",
+   "datasource": "grafanacloud-prom",
+   "expr": "avg(probe_success{job=\"cantolico-healthcheck\"})",
+   "windowSeconds": 600,
+   "threshold": {
+    "type": "lt",
+    "value": 0.5
+   },
+   "for": "3m",
+   "noDataState": "Alerting",
+   "execErrState": "Alerting",
+   "summary": "Site ou base de dados em baixo"
+  },
+  {
+   "uid": "cantolico-tls-expiry",
+   "title": "Cantólico — Certificado TLS a expirar",
+   "group": "cantolico-uptime",
+   "severity": "warning",
+   "datasource": "grafanacloud-prom",
+   "expr": "(min(probe_ssl_earliest_cert_expiry{job=\"cantolico-healthcheck\"}) - time()) / 86400",
+   "windowSeconds": 600,
+   "threshold": {
+    "type": "lt",
+    "value": 14
+   },
+   "for": "1h",
+   "noDataState": "OK",
+   "execErrState": "OK",
+   "summary": "O certificado de www.cantolico.pt expira em menos de 14 dias"
+  },
+  {
+   "uid": "efm2jut2wlq80b",
+   "title": "Cantólico — Vários erros 5xx",
+   "group": "cantolico-api",
+   "severity": "critical",
+   "datasource": "grafanacloud-logs",
+   "expr": "sum(count_over_time({app=\"cantolico\",environment=\"production\",category=\"api\"} |= \"request-end\" | json | __error__=\"\" | http_status_code>=500 [10m])) or vector(0)",
+   "windowSeconds": 600,
+   "threshold": {
+    "type": "gt",
+    "value": 9
+   },
+   "for": "0s",
+   "noDataState": "OK",
+   "execErrState": "OK",
+   "summary": "10 ou mais erros 5xx em 10 minutos",
+   "description": "Ver https://cantolico.grafana.net/d/cantolico-api-overview"
+  },
+  {
+   "uid": "ffm2k272ev4sgb",
+   "title": "Cantólico — Muitos pedidos recusados",
+   "group": "cantolico-api",
+   "severity": "warning",
+   "datasource": "grafanacloud-logs",
+   "expr": "sum(count_over_time({app=\"cantolico\",environment=\"production\",category=\"api\"} |= \"request-end\" | json | __error__=\"\" | http_status_code=~\"401|403\" [10m])) or vector(0)",
+   "windowSeconds": 600,
+   "threshold": {
+    "type": "gt",
+    "value": 200
+   },
+   "for": "0s",
+   "noDataState": "OK",
+   "execErrState": "OK",
+   "summary": "Mais de 200 pedidos 401/403 em 10 minutos",
+   "description": "Ver https://cantolico.grafana.net/d/cantolico-security"
+  },
+  {
+   "uid": "efm2ke6f9mj9ca",
+   "title": "Cantólico — Sondagem à área de administração",
+   "group": "cantolico-security",
+   "severity": "warning",
+   "datasource": "grafanacloud-logs",
+   "expr": "sum by (network_ip_address) (count_over_time({app=\"cantolico\",environment=\"production\",category=\"api\"} |= \"request-end\" | json | __error__=\"\" | http_status_code=~\"401|403\" | http_path=~\"/api/admin.*\" [10m]))",
+   "windowSeconds": 600,
+   "threshold": {
+    "type": "gt",
+    "value": 20
+   },
+   "for": "0s",
+   "noDataState": "OK",
+   "execErrState": "OK",
+   "summary": "Mais de 20 recusas em /api/admin a partir de {{ $labels.network_ip_address }} em 10 minutos",
+   "description": "Ver https://cantolico.grafana.net/d/cantolico-security"
+  },
+  {
+   "uid": "cfm2k6y8rda80d",
+   "title": "Cantólico — API lenta",
+   "group": "cantolico-performance",
+   "severity": "warning",
+   "datasource": "grafanacloud-logs",
+   "expr": "quantile_over_time(0.95, {app=\"cantolico\",environment=\"production\",category=\"api\"} |= \"request-end\" | json | __error__=\"\" | unwrap http_response_time_ms [15m]) by (service) and sum by (service) (count_over_time({app=\"cantolico\",environment=\"production\",category=\"api\"} |= \"request-end\" [15m])) >= 50",
+   "windowSeconds": 900,
+   "threshold": {
+    "type": "gt",
+    "value": 3000
+   },
+   "for": "5m",
+   "noDataState": "OK",
+   "execErrState": "OK",
+   "summary": "p95 da API acima de 3 s (com pelo menos 50 pedidos em 15 minutos)",
+   "description": "Ver https://cantolico.grafana.net/d/cantolico-api-overview"
+  },
+  {
+   "uid": "cantolico-logs-silent",
+   "title": "Cantólico — Sem logs de produção",
+   "group": "cantolico-performance",
+   "severity": "warning",
+   "datasource": "grafanacloud-logs",
+   "expr": "sum(count_over_time({app=\"cantolico\",environment=\"production\"} [8h])) or vector(0)",
+   "windowSeconds": 28800,
+   "threshold": {
+    "type": "lt",
+    "value": 1
+   },
+   "for": "0s",
+   "noDataState": "Alerting",
+   "execErrState": "OK",
+   "summary": "A aplicação não envia logs há 8 horas",
+   "description": "Sem logs, os outros alertas não veem erros. Verificar as variáveis LOKI_* na Vercel."
+  },
+  {
+   "uid": "cantolico-stripe-webhook",
+   "title": "Cantólico — Webhook Stripe a falhar",
+   "group": "cantolico-integrations",
+   "severity": "critical",
+   "datasource": "grafanacloud-logs",
+   "expr": "sum(count_over_time({app=\"cantolico\",environment=\"production\"} |= \"stripe.webhook\" | json | details_operation=\"stripe.webhook\" | details_outcome=\"failed\" [15m])) or vector(0)",
+   "windowSeconds": 900,
+   "threshold": {
+    "type": "gt",
+    "value": 0
+   },
+   "for": "0s",
+   "noDataState": "OK",
+   "execErrState": "OK",
+   "summary": "Um evento do Stripe não foi processado nos últimos 15 minutos",
+   "description": "Um pagamento pode não ter atribuído Premium. Ver https://cantolico.grafana.net/d/cantolico-payments"
+  },
+  {
+   "uid": "cantolico-clerk-webhook",
+   "title": "Cantólico — Webhook Clerk a falhar",
+   "group": "cantolico-integrations",
+   "severity": "warning",
+   "datasource": "grafanacloud-logs",
+   "expr": "sum(count_over_time({app=\"cantolico\",environment=\"production\"} |= \"clerk.webhook\" | json | details_operation=\"clerk.webhook\" | details_outcome=\"failed\" [30m])) or vector(0)",
+   "windowSeconds": 1800,
+   "threshold": {
+    "type": "gt",
+    "value": 2
+   },
+   "for": "0s",
+   "noDataState": "OK",
+   "execErrState": "OK",
+   "summary": "3 ou mais falhas do webhook do Clerk em 30 minutos",
+   "description": "As contas podem ficar dessincronizadas. Ver https://cantolico.grafana.net/d/cantolico-payments"
+  },
+  {
+   "uid": "cantolico-email-failures",
+   "title": "Cantólico — Emails a falhar",
+   "group": "cantolico-integrations",
+   "severity": "warning",
+   "datasource": "grafanacloud-logs",
+   "expr": "sum(count_over_time({app=\"cantolico\",environment=\"production\",category=\"email\",level=\"error\"} [30m])) or vector(0)",
+   "windowSeconds": 1800,
+   "threshold": {
+    "type": "gt",
+    "value": 2
+   },
+   "for": "0s",
+   "noDataState": "OK",
+   "execErrState": "OK",
+   "summary": "3 ou mais falhas de envio de email em 30 minutos",
+   "description": "Ver https://cantolico.grafana.net/d/cantolico-email"
+  },
+  {
+   "uid": "cantolico-cron-failed",
+   "title": "Cantólico — Cron litúrgico falhou",
+   "group": "cantolico-integrations",
+   "severity": "warning",
+   "datasource": "grafanacloud-logs",
+   "expr": "sum(count_over_time({app=\"cantolico\",environment=\"production\"} |= \"cron.liturgical-sync\" | json | details_operation=\"cron.liturgical-sync\" | details_outcome=\"failed\" [1h])) or vector(0)",
+   "windowSeconds": 3600,
+   "threshold": {
+    "type": "gt",
+    "value": 0
+   },
+   "for": "0s",
+   "noDataState": "OK",
+   "execErrState": "OK",
+   "summary": "A sincronização do calendário litúrgico falhou",
+   "description": "Ver https://cantolico.grafana.net/d/cantolico-payments"
+  },
+  {
+   "uid": "cantolico-cron-missing",
+   "title": "Cantólico — Cron litúrgico não correu",
+   "group": "cantolico-integrations",
+   "severity": "warning",
+   "datasource": "grafanacloud-logs",
+   "expr": "sum(count_over_time({app=\"cantolico\",environment=\"production\"} |= \"cron.liturgical-sync\" | json | details_operation=\"cron.liturgical-sync\" | details_outcome=\"ok\" [26h])) or vector(0)",
+   "windowSeconds": 93600,
+   "threshold": {
+    "type": "lt",
+    "value": 1
+   },
+   "for": "0s",
+   "noDataState": "OK",
+   "execErrState": "OK",
+   "summary": "Nenhuma sincronização do calendário litúrgico com sucesso em 26 horas",
+   "description": "Ativar só depois de a versão 2.2 estar em produção e CRON_SECRET definido na Vercel.",
+   "paused": true
+  }
+ ]
+}

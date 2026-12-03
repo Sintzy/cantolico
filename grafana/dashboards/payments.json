@@ -1,0 +1,378 @@
+{
+ "uid": "cantolico-payments",
+ "title": "Cantólico — Pagamentos, webhooks e cron",
+ "tags": [
+  "cantolico"
+ ],
+ "schemaVersion": 39,
+ "time": {
+  "from": "now-30d",
+  "to": "now"
+ },
+ "refresh": "5m",
+ "links": [
+  {
+   "type": "dashboards",
+   "tags": [
+    "cantolico"
+   ],
+   "title": "Cantólico",
+   "asDropdown": true
+  }
+ ],
+ "panels": [
+  {
+   "type": "stat",
+   "title": "Checkouts Premium iniciados",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(count_over_time({app=\"cantolico\",environment=\"production\",category=\"api\"} |= \"request-end\" | json | __error__=\"\" | http_path=\"/api/billing/checkout\" | http_method=\"POST\" | http_status_code<400 [$__range])) or vector(0)",
+     "queryType": "instant",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "id": 1,
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "blue",
+        "value": null
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "type": "stat",
+   "title": "Checkouts de donativo iniciados",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(count_over_time({app=\"cantolico\",environment=\"production\",category=\"api\"} |= \"request-end\" | json | __error__=\"\" | http_path=\"/api/donations/checkout\" | http_method=\"POST\" | http_status_code<400 [$__range])) or vector(0)",
+     "queryType": "instant",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "description": "Registado a partir da versão 2.2.",
+   "gridPos": {
+    "x": 6,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "id": 2,
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "blue",
+        "value": null
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "type": "stat",
+   "title": "Webhooks Stripe falhados",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(count_over_time({app=\"cantolico\",environment=\"production\"} |= \"stripe.webhook\" | json | details_operation=\"stripe.webhook\" | details_outcome=\"failed\" [$__range])) or vector(0)",
+     "queryType": "instant",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "description": "Registado a partir da versão 2.2.",
+   "gridPos": {
+    "x": 12,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "id": 3,
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "red",
+        "value": 1
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "type": "stat",
+   "title": "Execuções do cron com sucesso",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(count_over_time({app=\"cantolico\",environment=\"production\"} |= \"cron.liturgical-sync\" | json | details_operation=\"cron.liturgical-sync\" | details_outcome=\"ok\" [$__range])) or vector(0)",
+     "queryType": "instant",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "description": "Calendário litúrgico, diário. Registado a partir da versão 2.2.",
+   "gridPos": {
+    "x": 18,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "id": 4,
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "blue",
+        "value": null
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "Webhook Stripe por resultado",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (details_outcome) (count_over_time({app=\"cantolico\",environment=\"production\"} |= \"stripe.webhook\" | json | details_operation=\"stripe.webhook\" [$__interval]))",
+     "legendFormat": "{{details_outcome}}"
+    }
+   ],
+   "gridPos": {
+    "x": 0,
+    "y": 4,
+    "w": 12,
+    "h": 7
+   },
+   "id": 5
+  },
+  {
+   "type": "timeseries",
+   "title": "Webhook Clerk por resultado",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (details_outcome) (count_over_time({app=\"cantolico\",environment=\"production\"} |= \"clerk.webhook\" | json | details_operation=\"clerk.webhook\" [$__interval]))",
+     "legendFormat": "{{details_outcome}}"
+    }
+   ],
+   "gridPos": {
+    "x": 12,
+    "y": 4,
+    "w": 12,
+    "h": 7
+   },
+   "id": 6
+  },
+  {
+   "type": "bargauge",
+   "title": "Eventos Stripe por tipo",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (details_event_type, details_outcome) (count_over_time({app=\"cantolico\",environment=\"production\"} |= \"stripe.webhook\" | json | details_operation=\"stripe.webhook\" [$__range]))",
+     "legendFormat": "{{details_event_type}} · {{details_outcome}}",
+     "queryType": "instant",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "options": {
+    "orientation": "horizontal",
+    "displayMode": "basic",
+    "reduceOptions": {
+     "values": true,
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": ""
+    }
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 11,
+    "w": 12,
+    "h": 9
+   },
+   "id": 7,
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "blue"
+     },
+     "noValue": "Sem eventos"
+    }
+   }
+  },
+  {
+   "type": "bargauge",
+   "title": "Eventos Clerk por tipo",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (details_event_type, details_outcome) (count_over_time({app=\"cantolico\",environment=\"production\"} |= \"clerk.webhook\" | json | details_operation=\"clerk.webhook\" [$__range]))",
+     "legendFormat": "{{details_event_type}} · {{details_outcome}}",
+     "queryType": "instant",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "options": {
+    "orientation": "horizontal",
+    "displayMode": "basic",
+    "reduceOptions": {
+     "values": true,
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": ""
+    }
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 11,
+    "w": 12,
+    "h": 9
+   },
+   "id": 8,
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "blue"
+     },
+     "noValue": "Sem eventos"
+    }
+   }
+  },
+  {
+   "type": "logs",
+   "title": "Falhas e rejeições de webhooks",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "{app=\"cantolico\",environment=\"production\",level=~\"warn|error\"} |~ \"(stripe|clerk).webhook\""
+    }
+   ],
+   "options": {
+    "showTime": true,
+    "wrapLogMessage": true,
+    "sortOrder": "Descending"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 20,
+    "w": 12,
+    "h": 9
+   },
+   "id": 9
+  },
+  {
+   "type": "logs",
+   "title": "Cron",
+   "datasource": {
+    "type": "loki",
+    "uid": "grafanacloud-logs"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "{app=\"cantolico\",environment=\"production\"} |= \"cron.liturgical-sync\""
+    }
+   ],
+   "options": {
+    "showTime": true,
+    "wrapLogMessage": true,
+    "sortOrder": "Descending"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 20,
+    "w": 12,
+    "h": 9
+   },
+   "id": 10
+  }
+ ]
+}

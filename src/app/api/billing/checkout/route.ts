@@ -4,13 +4,14 @@ import { createAdminSupabaseClient } from '@/lib/supabase-admin';
 import { getAppUrl, getStripeLifetimePriceId, stripeRequest } from '@/lib/stripe';
 import { isPremiumState } from '@/lib/premium';
 import { isRestricted } from '@/lib/auth/moderation-state';
+import { withRoute } from '@/lib/api/route';
 
 interface StripeCheckoutSession {
   id: string;
   url: string | null;
 }
 
-export async function POST(_request: NextRequest) {
+async function handlePOST(_request: NextRequest) {
   const user = await getAuthenticatedUser();
 
   if (!user) {
@@ -80,3 +81,5 @@ export async function POST(_request: NextRequest) {
 
   return NextResponse.json({ url: session.url });
 }
+
+export const POST = withRoute({ auth: 'public' }, handlePOST);

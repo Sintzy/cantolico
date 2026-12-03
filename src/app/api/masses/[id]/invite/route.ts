@@ -139,6 +139,7 @@ async function POSTHandler(request: NextRequest, { params }: RouteParams, sessio
 
     const token = await issueInviteToken('MassMember', invite.id);
     const sent = await sendEmail({
+      type: 'mass_invite',
       to: email,
       subject: `⛪ Convite para colaborar na missa "${mass.name}"`,
       html: createMassInviteEmailTemplate(

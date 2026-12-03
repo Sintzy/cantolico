@@ -114,6 +114,7 @@ export async function invitePlaylistMember(args: {
     const token = await issueInviteToken('PlaylistMember', invite.id);
     const { data: account } = await adminSupabase.from('User').select('name').eq('email', email).maybeSingle();
     const sent = await sendEmail({
+      type: 'playlist_invite',
       to: email,
       subject: `🎵 Convite para colaborar na playlist "${args.playlist.name}"`,
       html: createPlaylistInviteEmailTemplate(

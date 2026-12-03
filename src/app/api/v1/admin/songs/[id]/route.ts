@@ -8,10 +8,11 @@ import { countSongReferences, deleteSong } from '@/lib/song-deletion';
 import { revalidateSongs } from '@/lib/revalidate-songs';
 import { loadSong, withHistory } from '@/lib/studio/history';
 import { auditApiMutation, getApiActorId, uniqueApiSlug } from '@/lib/data/partner-songs';
+import { withRoute } from '@/lib/api/route';
 
 type RouteContext = { params: Promise<{ id: string }> };
 
-export async function PATCH(request: NextRequest, context: RouteContext) {
+async function handlePATCH(request: NextRequest, context: RouteContext) {
   const access = await withPartnerApiAuth(request, 'songs:write');
   if (access.error) return access.error;
   const actorId = await getApiActorId();
@@ -116,7 +117,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
   return partnerApiData(toPartnerSong(updated), { headers: partnerApiHeaders(access.auth) });
 }
 
-export async function DELETE(request: NextRequest, context: RouteContext) {
+async function handleDELETE(request: NextRequest, context: RouteContext) {
   const access = await withPartnerApiAuth(request, 'songs:delete');
   if (access.error) return access.error;
   const actorId = await getApiActorId();
@@ -153,3 +154,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
 export function OPTIONS() {
   return new NextResponse(null, { status: 204, headers: { Allow: 'PATCH, DELETE, OPTIONS' } });
 }
+
+export const PATCH = withRoute({ auth: 'public' }, handlePATCH);
+
+export const DELETE = withRoute({ auth: 'public' }, handleDELETE);

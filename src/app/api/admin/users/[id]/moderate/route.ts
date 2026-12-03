@@ -29,14 +29,14 @@ async function notify(
   const args = [name, reason] as const;
   const by = moderator;
   if (action === 'WARNING') {
-    await sendEmail({ to, subject: 'Advertência Recebida - Cantólico', html: createWarningEmailTemplate(...args, by) });
+    await sendEmail({ type: 'moderation_warning', to, subject: 'Advertência Recebida - Cantólico', html: createWarningEmailTemplate(...args, by) });
   } else if (action === 'SUSPENSION') {
     const duration = expiresAt
       ? `Até ${new Date(expiresAt).toLocaleDateString('pt-PT')} às ${new Date(expiresAt).toLocaleTimeString('pt-PT')}`
       : 'Duração indeterminada';
-    await sendEmail({ to, subject: 'Conta Suspensa Temporariamente - Cantólico', html: createSuspensionEmailTemplate(...args, duration, by) });
+    await sendEmail({ type: 'moderation_suspension', to, subject: 'Conta Suspensa Temporariamente - Cantólico', html: createSuspensionEmailTemplate(...args, duration, by) });
   } else {
-    await sendEmail({ to, subject: 'Conta Banida Permanentemente - Cantólico', html: createBanEmailTemplate(...args, by) });
+    await sendEmail({ type: 'moderation_ban', to, subject: 'Conta Banida Permanentemente - Cantólico', html: createBanEmailTemplate(...args, by) });
   }
 }
 

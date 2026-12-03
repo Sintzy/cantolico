@@ -3,13 +3,14 @@ import { getAuthenticatedUser } from '@/lib/clerk-auth';
 import { errorResponse } from '@/lib/auth/http';
 import { createAdminSupabaseClient } from '@/lib/supabase-admin';
 import { getAppUrl, stripeRequest } from '@/lib/stripe';
+import { withRoute } from '@/lib/api/route';
 
 interface StripePortalSession {
   id: string;
   url: string;
 }
 
-export async function POST() {
+async function handlePOST() {
   try {
     const user = await getAuthenticatedUser();
 
@@ -40,3 +41,5 @@ export async function POST() {
     return errorResponse(error, 'STRIPE_PORTAL', 'Nao foi possivel abrir o portal de pagamentos');
   }
 }
+
+export const POST = withRoute({ auth: 'public' }, handlePOST);

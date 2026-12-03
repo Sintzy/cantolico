@@ -120,6 +120,7 @@ async function POSTHandler(
         );
         
         await sendEmail({
+          type: 'submission_rejected',
           to: user.email,
           subject: '📝 A tua submissão foi rejeitada - Cantólico',
           html: emailTemplate

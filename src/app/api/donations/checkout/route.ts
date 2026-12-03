@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAppUrl, stripeRequest } from '@/lib/stripe';
 import { clientAddress, enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
+import { withRoute } from '@/lib/api/route';
 
 interface StripeCheckoutSession {
   id: string;
@@ -26,7 +27,7 @@ function parseDonationAmount(value: unknown) {
   return cents;
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const limited = await enforceRateLimit(RATE_LIMITS.donation, clientAddress(request.headers));
   if (limited) return limited;
 
@@ -81,3 +82,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withRoute({ auth: 'public' }, handlePOST);

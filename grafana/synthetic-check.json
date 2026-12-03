@@ -1,0 +1,18 @@
+{
+ "job": "cantolico-healthcheck",
+ "target": "https://www.cantolico.pt/api/health?strict=1",
+ "frequencyMs": 120000,
+ "timeoutMs": 10000,
+ "probes": [
+  "Paris",
+  "Spain",
+  "Frankfurt"
+ ],
+ "validStatusCodes": [
+  200
+ ],
+ "failIfNotSSL": true,
+ "labels": {
+  "app": "cantolico"
+ }
+}

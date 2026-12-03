@@ -4,10 +4,15 @@ import { test } from 'node:test';
 import { extractLokiLabels } from './logger';
 import { LogCategory, LogLevel } from '@/types/logging';
 
-test('the user email is never a Loki label', () => {
-  for (const user of [{ user_id: 1, user_email: 'a@example.test' }, { id: 1, email: 'a@example.test' }]) {
-    const labels = extractLokiLabels({ level: LogLevel.INFO, category: LogCategory.API, message: 'x', user } as never);
-    assert.equal(labels.user_id, '1');
-    assert.ok(!Object.values(labels).includes('a@example.test'));
-  }
+test('Loki labels stay low cardinality: ids, addresses and tags are not labels', () => {
+  const labels = extractLokiLabels({
+    level: LogLevel.INFO,
+    category: LogCategory.API,
+    message: 'x',
+    user: { user_id: 1, user_email: 'a@example.test' },
+    network: { ip_address: '192.0.2.1' },
+    correlation: { request_id: 'r1' },
+    tags: ['request-end'],
+  } as never);
+  assert.deepEqual(Object.keys(labels).sort(), ['app', 'category', 'environment', 'level', 'service']);
 });

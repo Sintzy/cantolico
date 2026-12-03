@@ -14,7 +14,6 @@ import {
   LogCategory,
   ApiErrorLogData,
   PlaylistLogData,
-  EmailLogData,
   SecurityLogData,
   ErrorContext,
 } from '@/types/logging';
@@ -120,47 +119,31 @@ export function logPlaylistSongRemoved(data: PlaylistLogData & { song_id: string
 
 /**
  * ==========================================
- * HELPERS PARA EMAIL
+ * OPERAÇÕES MONITORIZADAS
  * ==========================================
  */
 
-/**
- * Log de email enviado com sucesso
- */
-export function logEmailSent(data: EmailLogData): void {
-  logger.info(`${data.email_type} email sent`, {
-    category: LogCategory.EMAIL,
-    user: data.user,
-    correlation: data.correlation,
-    domain: {
-      email_type: data.email_type,
-      email_to: data.email_to,
-      email_status: 'sent',
-    },
-    tags: ['email', 'sent', data.email_type || ''],
-    details: {
-      template: data.template,
-      ...data.details,
-    },
-  });
-}
+export type OperationOutcome = 'ok' | 'rejected' | 'failed';
 
 /**
- * Log de falha no envio de email
+ * Resultado de uma operação que o Grafana acompanha (webhooks, cron, email, pesquisa).
+ * As consultas filtram por `details_operation` e `details_outcome`: não mudar estes nomes
+ * sem atualizar `grafana/`.
  */
-export function logEmailFailed(data: EmailLogData): void {
-  logger.error(`${data.email_type} email failed`, {
-    category: LogCategory.EMAIL,
-    user: data.user,
-    correlation: data.correlation,
-    domain: {
-      email_type: data.email_type,
-      email_to: data.email_to,
-      email_status: 'failed',
-    },
-    error: data.error,
-    tags: ['email', 'error', 'failed', data.email_type || ''],
-    details: data.details,
+export function logOperation(
+  operation: string,
+  outcome: OperationOutcome,
+  details: Record<string, unknown> = {},
+  category: LogCategory = LogCategory.SYSTEM,
+  error?: unknown,
+): void {
+  const level = outcome === 'ok' ? 'info' : outcome === 'rejected' ? 'warn' : 'error';
+  logger[level](`${operation} ${outcome}`, {
+    category,
+    correlation: currentCorrelation(),
+    details: { ...details, operation, outcome },
+    error: error ? { error_message: error instanceof Error ? error.message : String(error) } : undefined,
+    tags: [operation],
   });
 }
 

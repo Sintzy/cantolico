@@ -182,7 +182,7 @@ export interface LogEvent {
   details?: Record<string, any>;
   
   // Ambiente
-  environment?: 'development' | 'staging' | 'production' | 'test';
+  environment?: 'development' | 'preview' | 'staging' | 'production' | 'test';
 }
 
 /**
@@ -253,17 +253,6 @@ export interface PlaylistLogData {
   user?: UserContext;
   correlation?: CorrelationContext;
   operation?: 'create' | 'update' | 'delete' | 'add_song' | 'remove_song' | 'share';
-  details?: Record<string, any>;
-}
-
-export interface EmailLogData {
-  email_type: DomainContext['email_type'];
-  email_to: string;
-  email_status: DomainContext['email_status'];
-  user?: UserContext;
-  correlation?: CorrelationContext;
-  template?: string;
-  error?: ErrorContext;
   details?: Record<string, any>;
 }
 

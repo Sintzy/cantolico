@@ -19,6 +19,7 @@ export async function approveSubmission(
     if (submitter?.email) {
       // sendEmail reports failures in its result; approval never depends on it.
       await sendEmail({
+        type: 'submission_approved',
         to: submitter.email,
         subject: 'A tua música foi aprovada! - Cantólico',
         html: createApprovalEmailTemplate(

@@ -7,6 +7,8 @@ import { mirrorRole } from '@/lib/auth/admins';
 import { fetchClerkUser, invalidateClerkUser, mergeClerkMetadata, primaryVerifiedEmail } from '@/lib/auth/clerk-api';
 import { hasRole, parseRole } from '@/lib/auth/roles';
 import { escapeLikePattern, normalizeEmail } from '@/lib/mass-collaboration';
+import { withRoute } from '@/lib/api/route';
+import { logOperation } from '@/lib/logging-helpers';
 
 export const runtime = 'nodejs';
 
@@ -156,11 +158,12 @@ async function update(supabase: Supabase, clerkUserId: string) {
   if (role && role !== user.role) await mirrorRole(user.id, role);
 }
 
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   const secret = process.env.CLERK_WEBHOOK_SECRET;
 
   if (!secret) {
     console.error('[CLERK WEBHOOK] CLERK_WEBHOOK_SECRET nao configurado');
+    logOperation('clerk.webhook', 'failed', { reason: 'not_configured' });
     return new Response('Webhook secret not configured', { status: 500 });
   }
 
@@ -182,6 +185,7 @@ export async function POST(req: Request) {
     evt = new Webhook(secret).verify(rawBody, svixHeaders) as WebhookEvent;
   } catch {
     console.warn('[CLERK WEBHOOK] Verificacao falhou');
+    logOperation('clerk.webhook', 'rejected', { reason: 'invalid_signature' });
     return new Response('Webhook verification failed', { status: 400 });
   }
 
@@ -205,8 +209,12 @@ export async function POST(req: Request) {
     }
   } catch (error) {
     console.error('[CLERK WEBHOOK] Falha:', { type: evt.type, reason: error instanceof Error ? error.message : 'unknown' });
+    logOperation('clerk.webhook', 'failed', { event_type: evt.type }, undefined, error);
     return new Response('Webhook handler failed', { status: 500 });
   }
 
+  logOperation('clerk.webhook', 'ok', { event_type: evt.type });
   return ok();
 }
+
+export const POST = withRoute({ auth: 'public' }, handlePOST);

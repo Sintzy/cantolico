@@ -1,5 +1,5 @@
 import { Resend } from 'resend';
-import { logEmailSent, logEmailFailed } from '@/lib/logging-helpers';
+import { logOperation } from '@/lib/logging-helpers';
 import { logger } from '@/lib/logger';
 import { LogCategory } from '@/types/logging';
 import { escapeHtml, maskEmail, sanitizeSubject } from './html-escape';
@@ -7,7 +7,19 @@ import { normalizeEmail } from './mass-collaboration';
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 
+export type EmailType =
+  | 'welcome'
+  | 'security_alert'
+  | 'moderation_warning'
+  | 'moderation_suspension'
+  | 'moderation_ban'
+  | 'submission_approved'
+  | 'submission_rejected'
+  | 'playlist_invite'
+  | 'mass_invite';
+
 export interface EmailTemplate {
+  type: EmailType;
   to: string;
   subject: string;
   html: string;
@@ -366,21 +378,15 @@ ${buttonsHtml}
 
 export async function sendEmail(template: EmailTemplate): Promise<{ success: boolean; error?: string }> {
   // Addresses are masked in logs; subjects can contain user text and are omitted.
-  const recipient = maskEmail(template.to);
+  const details = { email_type: template.type, recipient: maskEmail(template.to) };
   try {
     if (!normalizeEmail(template.to)) {
-      logger.warn('Email not sent: invalid recipient address', {
-        category: LogCategory.EMAIL,
-        details: { recipient },
-      });
+      logOperation('email.send', 'rejected', { ...details, reason: 'invalid_recipient' }, LogCategory.EMAIL);
       return { success: false, error: 'Endereço de email inválido' };
     }
 
     if (!process.env.RESEND_API_KEY) {
-      logger.warn('RESEND_API_KEY not configured. Email will not be sent.', {
-        category: LogCategory.EMAIL,
-        details: { recipient },
-      });
+      logOperation('email.send', 'failed', { ...details, reason: 'not_configured' }, LogCategory.EMAIL);
       return { success: false, error: 'Serviço de email não configurado' };
     }
 
@@ -393,21 +399,10 @@ export async function sendEmail(template: EmailTemplate): Promise<{ success: boo
     });
     if (response?.error) throw new Error(response.error.message);
 
-    logger.info('Email sent successfully', {
-      category: LogCategory.EMAIL,
-      details: { recipient },
-    });
-
+    logOperation('email.send', 'ok', details, LogCategory.EMAIL);
     return { success: true };
   } catch (error) {
-    logger.error('Failed to send email', {
-      category: LogCategory.EMAIL,
-      error: {
-        error_message: error instanceof Error ? error.message : 'Unknown error',
-        error_type: error instanceof Error ? error.constructor.name : 'Unknown',
-      },
-      details: { recipient },
-    });
+    logOperation('email.send', 'failed', details, LogCategory.EMAIL, error);
     return { success: false, error: 'Erro ao enviar email' };
   }
 }
@@ -833,6 +828,7 @@ export async function sendSecurityAlert(
     }
     
     const template: EmailTemplate = {
+      type: 'security_alert',
       to: securityEmail,
       subject: `[${severity === 5 ? 'EMERGÊNCIA' : severity >= 4 ? 'CRÍTICO' : 'ALERTA'}] ${alertType} - Cantólico`,
       html: createSecurityAlertTemplate(alertType, severity, description, details)
@@ -852,43 +848,12 @@ export async function sendWelcomeEmail(
   userName: string,
   userEmail: string
 ): Promise<{ success: boolean; error?: string }> {
-  try {
-    const template: EmailTemplate = {
-      to: userEmail,
-      subject: 'Bem-vindo ao Cantólico - Começar a Explorar',
-      html: createWelcomeEmailTemplate(userName)
-    };
-
-    const result = await sendEmail(template);
-
-    if (result.success) {
-      logEmailSent({
-        email_type: 'welcome',
-        email_to: maskEmail(userEmail),
-        email_status: 'sent',
-      });
-    } else {
-      logEmailFailed({
-        email_type: 'welcome',
-        email_to: maskEmail(userEmail),
-        email_status: 'failed',
-        error: { error_message: result.error || 'Unknown error' },
-      });
-    }
-
-    return result;
-  } catch (error) {
-    logEmailFailed({
-      email_type: 'welcome',
-      email_to: maskEmail(userEmail),
-      email_status: 'failed',
-      error: {
-        error_message: error instanceof Error ? error.message : 'Unknown error',
-        error_type: error instanceof Error ? error.constructor.name : 'Unknown',
-      },
-    });
-    return { success: false, error: 'Erro ao enviar email' };
-  }
+  return sendEmail({
+    type: 'welcome',
+    to: userEmail,
+    subject: 'Bem-vindo ao Cantólico - Começar a Explorar',
+    html: createWelcomeEmailTemplate(userName),
+  });
 }
 
 // Função para verificar se um usuário tem email verificado

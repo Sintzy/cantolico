@@ -7,6 +7,7 @@ import { createSongSchema, partnerSongSelect, toPartnerSong, versionTextColumns 
 import { revalidateSongs } from '@/lib/revalidate-songs';
 import { isUniqueViolation } from '@/lib/postgrest';
 import { auditApiMutation, getApiActorId, uniqueApiSlug } from '@/lib/data/partner-songs';
+import { withRoute } from '@/lib/api/route';
 
 function validationError(error: { issues: Array<{ path: PropertyKey[]; message: string; code: string }> }) {
   return partnerApiError(
@@ -17,7 +18,7 @@ function validationError(error: { issues: Array<{ path: PropertyKey[]; message: 
   );
 }
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const access = await withPartnerApiAuth(request, 'songs:write');
   if (access.error) return access.error;
 
@@ -49,7 +50,7 @@ export async function GET(request: NextRequest) {
   );
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const access = await withPartnerApiAuth(request, 'songs:write');
   if (access.error) return access.error;
 
@@ -169,3 +170,7 @@ export async function POST(request: NextRequest) {
 export function OPTIONS() {
   return new NextResponse(null, { status: 204, headers: { Allow: 'GET, POST, OPTIONS' } });
 }
+
+export const GET = withRoute({ auth: 'public' }, handleGET);
+
+export const POST = withRoute({ auth: 'public' }, handlePOST);
