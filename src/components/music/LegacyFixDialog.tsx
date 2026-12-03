@@ -8,7 +8,6 @@ import { applyLegacyFixes, type LegacyFix } from "@/lib/music";
 import { SongSheet } from "./SongSheet";
 
 const TITLES: Record<LegacyFix["kind"], string> = {
-  "attach-row": "Acordes por cima da letra",
   "separate-passage": "Introdução ou passagem",
   "remove-marker": "Marcador antigo",
 };
@@ -32,16 +31,13 @@ export function LegacyFixDialog({ open, source, fixes, onClose, onApply }: {
 }) {
   const [skipped, setSkipped] = useState<Set<number>>(new Set());
   const rows = useMemo(() => source.replace(/\r\n?/g, "\n").split("\n"), [source]);
-  const [intros, setIntros] = useState<Set<number>>(new Set());
-  const choice = (fix: LegacyFix): LegacyFix => (intros.has(fix.line) && fix.asIntroduction ? { ...fix, after: fix.asIntroduction } : fix);
-  const accepted = fixes.filter(fix => !skipped.has(fix.line)).map(choice);
+  const accepted = fixes.filter(fix => !skipped.has(fix.line));
 
-  const flip = (line: number) => (current: Set<number>) => {
+  const toggle = (line: number) => setSkipped(current => {
     const next = new Set(current);
     if (next.has(line)) next.delete(line); else next.add(line);
     return next;
-  };
-  const toggle = (line: number) => setSkipped(flip(line));
+  });
 
   return (
     <Dialog open={open} onOpenChange={value => { if (!value) onClose(); }}>
@@ -49,7 +45,7 @@ export function LegacyFixDialog({ open, source, fixes, onClose, onApply }: {
         <DialogHeader>
           <DialogTitle>Rever formato antigo</DialogTitle>
           <DialogDescription>
-            Confirma cada alteração. Acordes soltos sem letra por baixo continuam a ser introdução ou passagem.
+            Confirma cada alteração. Linhas de acordes por cima da letra ficam como as escreveste.
           </DialogDescription>
         </DialogHeader>
 
@@ -62,21 +58,12 @@ export function LegacyFixDialog({ open, source, fixes, onClose, onApply }: {
                   <input type="checkbox" checked={on} onChange={() => toggle(fix.line)} className="mt-1 h-4 w-4 accent-rose-700" />
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-semibold text-stone-900">Linha {fix.line} · {TITLES[fix.kind]}</span>
-                    <span className="block text-sm text-stone-500">{intros.has(fix.line) ? "Ficam como introdução, separados da letra por uma linha em branco." : fix.reason}</span>
+                    <span className="block text-sm text-stone-500">{fix.reason}</span>
                   </span>
                 </label>
-                {fix.asIntroduction && on && (
-                  <div role="group" aria-label={`O que são os acordes da linha ${fix.line}`} className="mt-3 inline-flex gap-1 rounded-lg bg-stone-100 p-1">
-                    {([[false, "Acordes da letra"], [true, "É introdução"]] as const).map(([intro, label]) => (
-                      <button key={label} type="button" aria-pressed={intros.has(fix.line) === intro} onClick={() => { if (intros.has(fix.line) !== intro) setIntros(flip(fix.line)); }} className="min-h-9 rounded-md px-3 text-sm font-medium text-stone-600 aria-pressed:bg-white aria-pressed:text-stone-900 aria-pressed:shadow-sm">
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                )}
                 {fix.kind !== "remove-marker" && (
                   <div className={`mt-3 grid gap-3 sm:grid-cols-2 ${on ? "" : "opacity-50"}`}>
-                    {([["Agora", fix.before], ["Depois", choice(fix).after]] as const).map(([label, line]) => (
+                    {([["Agora", fix.before], ["Depois", fix.after]] as const).map(([label, line]) => (
                       <div key={label} className="min-w-0 rounded-lg bg-stone-50 p-3">
                         <p className="mb-2 text-xs font-medium uppercase tracking-wide text-stone-500">{label}</p>
                         <SongSheet source={snippet(rows, fix, line)} className="text-sm" />

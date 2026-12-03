@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  applyLegacyFixes, detectKey, extractChords, formatKeyLabel, isChord, normalizeSongSource, parseSong, proposeGroupedRows, proposeLegacyFixes, savedLyrics,
+  applyLegacyFixes, detectKey, extractChords, formatKeyLabel, isChord, normalizeSongSource, parseSong, proposeLegacyFixes,
   renderSongHtml, toLyricsText, transposeChord, transposeKey, transposeSource,
 } from './index';
 
@@ -128,7 +128,7 @@ test('#mic# is recognised, ignored and removed on normalisation', () => {
 });
 
 test('ambiguous legacy layouts keep their content and are flagged', () => {
-  assert.deepEqual(codes('[C]    [G]\nCanto'), ['spaced-chords-above-lyric']);
+  assert.deepEqual(codes('[C]    [G]\nCanto'), []);
   assert.deepEqual(codes('Intro:\n[C][G]\nCanto'), ['grouped-chords-after-instrumental-label']);
   assert.deepEqual(codes('[C][G] [Am]'), ['mixed-chord-spacing']);
   assert.deepEqual(codes('[C][G]\n\nCanto'), ['grouped-chords-without-lyric']);
@@ -202,14 +202,6 @@ test('lyrics text has no chords or markers', () => {
   assert.equal(toLyricsText('#mic#\nIntro:\n[C] [G]\n\n**Gló[D]ria**\n[C][G]\na Deus [Bis]'), 'Glória\na Deus [Bis]');
 });
 
-test('proposes grouped rows only where a spaced row sits above a lyric', () => {
-  const legacy = '[C]   [G]\nCanto\n\n[Am] [F]\n\nIntro:\n[C] [G]\nletra\n[D] [Bis]\nfim';
-  const proposal = proposeGroupedRows(legacy);
-  assert.equal(proposal.source, '[C][G]\nCanto\n\n[Am] [F]\n\nIntro:\n[C] [G]\nletra\n[D] [Bis]\nfim');
-  assert.deepEqual(proposal.lines, [1]);
-  assert.deepEqual(proposeGroupedRows('[C][G]\nCanto'), { source: '[C][G]\nCanto', lines: [] });
-});
-
 // ---- legacy layouts as stored today (pinned before the one-click fixes) ----
 
 const COMEI = '[C][Am][D][G]\n\n[G][C][Am][D]\n**Comei do Pão, bebei do vinho,**';
@@ -221,9 +213,14 @@ test('pinned: a grouped row followed by a blank is shown as a passage (introduct
   assert.deepEqual(codes(COMEI), ['grouped-chords-without-lyric']);
 });
 
-test('pinned: a spaced row above a lyric is shown as a passage and flagged', () => {
+test('a spaced row above a lyric is a valid layout: not flagged, never joined', () => {
   assert.deepEqual(kinds(SPACED), ['passage', 'lyric']);
-  assert.deepEqual(codes(SPACED), ['spaced-chords-above-lyric']);
+  assert.deepEqual(codes(SPACED), []);
+  assert.deepEqual(proposeLegacyFixes(SPACED), []);
+  for (const source of ['[E] [A] [E]\n**A vossa glória**', 'Canto\n\n[E] [F#m]\nO Céu e a terra', '[Bm][G] [D][A]\nSanto']) {
+    assert.deepEqual(codes(source), []);
+    assert.deepEqual(proposeLegacyFixes(source), []);
+  }
 });
 
 test('pinned: a grouped row after "Intro:" with no blank is attached to the lyric and flagged', () => {
@@ -231,22 +228,18 @@ test('pinned: a grouped row after "Intro:" with no blank is attached to the lyri
   assert.deepEqual(codes(INTRO_NO_BLANK), ['grouped-chords-after-instrumental-label']);
 });
 
-test('legacy fixes keep introductions and only join rows that sit on a lyric', () => {
+test('legacy fixes space out introductions and remove the old marker', () => {
   const fix = (source: string) => applyLegacyFixes(source, proposeLegacyFixes(source));
   // "Comei do pão": the opening row is an introduction; it stays a passage.
   assert.equal(fix(COMEI), '[C] [Am] [D] [G]\n\n[G][C][Am][D]\n**Comei do Pão, bebei do vinho,**');
   assert.deepEqual(kinds(fix(COMEI)), kinds(COMEI));
   assert.deepEqual(codes(fix(COMEI)), []);
-  // A spaced row on a lyric belongs to it.
-  assert.equal(fix(SPACED), '[Am][G][Am][G]\nCanto aleluia ao Senhor');
-  assert.deepEqual(kinds(fix(SPACED)), ['lyric']);
   // Chords right after "Intro:" become the introduction, not the lyric's chords.
   assert.equal(fix(INTRO_NO_BLANK), 'Intro:\n[G] [D] [G] [D]\nSenhor, sois o meu Deus');
   assert.deepEqual(kinds(fix(INTRO_NO_BLANK)), ['section', 'passage', 'lyric']);
   // Labelled spaced introduction above a lyric, and rows with non-chords, are untouched.
   assert.deepEqual(proposeLegacyFixes('Intro:\n[C] [G]\nletra\n[D] [Bis]\nfim'), []);
-  // A row with mixed spacing on a lyric is still that line's chords.
-  assert.equal(fix('[Bm][G] [D][A]\nSanto'), '[Bm][G][D][A]\nSanto');
+  // A row of mixed spacing is spaced out only when no lyric sits under it.
   assert.equal(fix('[Bm][G] [D][A]\n\nSanto'), '[Bm] [G] [D] [A]\n\nSanto');
   // Parenthesised chords are left for a person to decide.
   assert.deepEqual(proposeLegacyFixes('[G][A] ([F#m])\nSenhora'), []);
@@ -255,11 +248,11 @@ test('legacy fixes keep introductions and only join rows that sit on a lyric', (
 });
 
 test('legacy fixes apply only the ones accepted, and only to unchanged lines', () => {
-  const source = `${COMEI}\n\n${SPACED}`;
+  const source = `${COMEI}\n\n${INTRO_NO_BLANK}`;
   const fixes = proposeLegacyFixes(source);
-  assert.deepEqual(fixes.map(f => [f.line, f.kind]), [[1, 'separate-passage'], [6, 'attach-row']]);
+  assert.deepEqual(fixes.map(f => [f.line, f.kind]), [[1, 'separate-passage'], [7, 'separate-passage']]);
   assert.equal(applyLegacyFixes(source, [fixes[1]]).split('\n')[0], '[C][Am][D][G]');
-  assert.equal(applyLegacyFixes(source.replace('[Am] [G] [Am] [G]', '[Am] [G]'), [fixes[1]]).split('\n')[5], '[Am] [G]');
+  assert.equal(applyLegacyFixes(source.replace('[G][D][G][D]', '[G][D]'), [fixes[1]]).split('\n')[6], '[G][D]');
 });
 
 test('a stored key name moves with the song and keeps unknown text', () => {
@@ -267,15 +260,6 @@ test('a stored key name moves with the song and keeps unknown text', () => {
   assert.equal(transposeKey('C', -2), 'Bb');
   assert.equal(transposeKey('', 2), null);
   assert.equal(transposeKey('Dó maior', 2), 'Dó maior');
-});
-
-test('chords that open a stanza can be kept as an introduction instead', () => {
-  const [opening, inside] = proposeLegacyFixes('[C] [G]\nCanto\n[D] [A]\nAleluia');
-  assert.equal(inside.asIntroduction, undefined);
-  const kept = applyLegacyFixes('[C] [G]\nCanto', [{ ...opening, after: opening.asIntroduction! }]);
-  assert.equal(kept, '[C] [G]\n\nCanto');
-  assert.deepEqual(kinds(kept), ['passage', 'blank', 'lyric']);
-  assert.deepEqual(codes(kept), []);
 });
 
 test('the key is judged from all the chords, not just the first', () => {
@@ -319,15 +303,4 @@ test('pinned: a row inserted between bold chorus lines belongs to the line below
   const source = '**Comei do Pão,\n[C][G]\nbebei do vinho**';
   assert.deepEqual(kinds(source), ['lyric', 'lyric']);
   assert.equal((render(source).match(/<strong>/g) ?? []).length >= 2, true);
-});
-
-test('saving in the editor joins spaced chords onto the lyric below', () => {
-  assert.equal(savedLyrics('[G] [C] [D]\nO Senhor é meu pastor'), '[G][C][D]\nO Senhor é meu pastor');
-  // Set apart, labelled or without a lyric, they stay a passage.
-  for (const passage of ['[G] [C]\n\nCanto', 'Intro:\n[G] [C]\nCanto', 'Intro: [G] [C]\nCanto', 'Canto\n\n[G] [C]', '[G] [C] (x2)\nCanto']) {
-    assert.equal(savedLyrics(passage), passage);
-  }
-  const old = '[G] [C]\nCanto';
-  assert.equal(savedLyrics(old, old), old);
-  assert.equal(savedLyrics(savedLyrics(old)), '[G][C]\nCanto');
 });

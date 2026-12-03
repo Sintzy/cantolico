@@ -10,7 +10,7 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createClient } from '@supabase/supabase-js';
-import { escapeHtml, parseSong, proposeGroupedRows, renderSongHtml } from '../src/lib/music/index';
+import { applyLegacyFixes, escapeHtml, parseSong, proposeLegacyFixes, renderSongHtml } from '../src/lib/music/index';
 
 const PAGE_SIZE = 500;
 const LEGACY_MARKER = /#mic#/i;
@@ -52,7 +52,8 @@ async function main() {
       const { warnings } = parseSong(source);
       if (!legacyMarker && warnings.length === 0) continue;
       const song = Array.isArray(version.Song) ? version.Song[0] : version.Song;
-      const proposal = proposeGroupedRows(source);
+      const fixes = proposeLegacyFixes(source);
+      const proposal = { source: applyLegacyFixes(source, fixes), lines: fixes.map((fix) => fix.line) };
       if (proposal.lines.length && song?.currentVersionId === version.id) {
         const left = parseSong(proposal.source).warnings.filter((w) => w.code !== 'legacy-marker').length;
         previews.push(`<section><h2>${escapeHtml(song.title ?? version.songId)}</h2>
