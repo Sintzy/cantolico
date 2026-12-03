@@ -17,6 +17,8 @@ import Fuse from 'fuse.js';
 import Link from 'next/link';
 import { Search, Tags, Music, X, SlidersHorizontal, RefreshCw } from 'lucide-react';
 import StarButton from '@/components/StarButton';
+import { LyricSnippet } from '@/components/SongMatch';
+import { useSongSearch } from '@/hooks/useSongSearch';
 import AddToPlaylistButton from '@/components/AddToPlaylistButton';
 import { trackEvent } from '@/lib/umami';
 import { scrollToTop } from '@/components/scroll';
@@ -37,6 +39,7 @@ const getMomentDisplayName = (momentKey: string): string => {
 
 const allMoments: string[] = Object.values(LiturgicalMoment);
 
+/** "relevance" is the best match first while searching, and the title order otherwise. */
 const normalizeSortOrder = (value: unknown): SortOrder => {
   if (value === 'asc') return 'title-asc';
   if (value === 'desc') return 'title-desc';
@@ -50,7 +53,7 @@ const normalizeSortOrder = (value: unknown): SortOrder => {
     return value;
   }
 
-  return 'title-asc';
+  return 'relevance';
 };
 
 const getSongTimestamp = (song: Song) => {
@@ -92,7 +95,7 @@ type Song = {
   starCount?: number;
 };
 
-type SortOrder = 'title-asc' | 'title-desc' | 'created-desc' | 'created-asc' | 'stars-desc';
+type SortOrder = 'relevance' | 'title-asc' | 'title-desc' | 'created-desc' | 'created-asc' | 'stars-desc';
 
 interface Filters {
   searchTerm: string;
@@ -120,7 +123,7 @@ const toQueryString = (filters: Filters) => {
   if (filters.searchTerm) params.set('q', filters.searchTerm);
   if (filters.selectedMoment) params.set('momento', filters.selectedMoment);
   if (filters.tagFilter) params.set('tag', filters.tagFilter);
-  if (filters.sortOrder !== 'title-asc') params.set('ordem', filters.sortOrder);
+  if (filters.sortOrder !== 'relevance') params.set('ordem', filters.sortOrder);
   if (filters.page > 1) params.set('pagina', String(filters.page));
   return params.toString();
 };
@@ -169,18 +172,22 @@ export default function MusicsPageClient({ songs }: MusicsPageClientProps) {
   );
   const deferredSearch = useDeferredValue(searchTerm.trim());
 
+  // Lyrics are searched on the server; title matches fill in while it answers.
+  const search = useSongSearch(searchTerm, { limit: 500, delayMs: 250 });
+  const snippets = useMemo(() => new Map(search.results.map(result => [result.id, result.snippet])), [search.results]);
+
   const filteredSongs = useMemo(() => {
-    // Fuzzy + accent-insensitive title search, then exact moment and tag filters.
-    const matches = deferredSearch ? fuse.search(deferredSearch).map(result => result.item) : songs;
+    const byId = new Map(songs.map(song => [song.id, song]));
+    const matches = !deferredSearch ? songs
+      : search.status === 'done' ? search.results.flatMap(result => byId.get(result.id) ?? [])
+      : fuse.search(deferredSearch).map(result => result.item);
     const tag = tagFilter.toLowerCase();
-    return sortSongs(
-      matches.filter(song =>
-        (!selectedMoment || song.moments.includes(selectedMoment)) &&
-        (!tag || song.tags.some(value => value.toLowerCase().includes(tag))),
-      ),
-      sortOrder,
+    const filtered = matches.filter(song =>
+      (!selectedMoment || song.moments.includes(selectedMoment)) &&
+      (!tag || song.tags.some(value => value.toLowerCase().includes(tag))),
     );
-  }, [songs, fuse, deferredSearch, selectedMoment, tagFilter, sortOrder]);
+    return deferredSearch && sortOrder === 'relevance' ? filtered : sortSongs(filtered, sortOrder);
+  }, [songs, fuse, deferredSearch, search.status, search.results, selectedMoment, tagFilter, sortOrder]);
 
   const totalPages = Math.ceil(filteredSongs.length / itemsPerPage);
   const currentPage = Math.min(filters.page, Math.max(totalPages, 1));
@@ -243,13 +250,14 @@ export default function MusicsPageClient({ songs }: MusicsPageClientProps) {
             trackEvent('musics_sort_changed', { value: newValue });
             applyFilters({ sortOrder: newValue });
           }}
-          value={sortOrder}
+          value={sortOrder === 'title-asc' && !searchTerm ? 'relevance' : sortOrder}
         >
           <SelectTrigger id={`${idPrefix}-sort`} className="h-9">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="title-asc">Nome (A-Z)</SelectItem>
+            <SelectItem value="relevance">{searchTerm ? 'Relevância' : 'Nome (A-Z)'}</SelectItem>
+            {searchTerm && <SelectItem value="title-asc">Nome (A-Z)</SelectItem>}
             <SelectItem value="title-desc">Nome (Z-A)</SelectItem>
             <SelectItem value="created-desc">Data de envio (mais recentes)</SelectItem>
             <SelectItem value="created-asc">Data de envio (mais antigos)</SelectItem>
@@ -313,10 +321,10 @@ export default function MusicsPageClient({ songs }: MusicsPageClientProps) {
             <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-stone-400" />
             <Input
               type="search"
-              aria-label="Pesquisar cântico"
+              aria-label="Pesquisar por título ou letra"
               value={searchTerm}
               onChange={(e) => applyFilters({ searchTerm: e.target.value })}
-              placeholder="Pesquisar cântico..."
+              placeholder="Título, letra ou autor…"
               className="pl-10 h-10 w-full"
             />
           </div>
@@ -362,10 +370,10 @@ export default function MusicsPageClient({ songs }: MusicsPageClientProps) {
                 <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-stone-400" />
                 <Input
                   type="search"
-                  aria-label="Pesquisar cântico"
+                  aria-label="Pesquisar por título ou letra"
                   value={searchTerm}
                   onChange={(e) => applyFilters({ searchTerm: e.target.value })}
-                  placeholder="Pesquisar cântico..."
+                  placeholder="Título, letra ou autor…"
                   className="pl-10 h-10 w-full"
                 />
               </div>
@@ -387,7 +395,12 @@ export default function MusicsPageClient({ songs }: MusicsPageClientProps) {
             <p className="sr-only" aria-live="polite">
               {filteredSongs.length === 0 ? 'Nenhum cântico encontrado' : `${filteredSongs.length} cânticos encontrados`}
             </p>
-            {paginatedSongs.length === 0 ? (
+            {search.status === 'error' && (
+              <p role="alert" className="mb-3 text-sm text-stone-600">A pesquisa na letra falhou; a mostrar só títulos. <button type="button" onClick={search.retry} className="min-h-9 font-medium underline">Tentar novamente</button></p>
+            )}
+            {paginatedSongs.length === 0 && search.status === 'loading' ? (
+              <p role="status" className="py-16 text-center text-sm text-stone-500">A procurar na letra…</p>
+            ) : paginatedSongs.length === 0 ? (
               <div className="text-center py-16 rounded-xl border border-stone-200 bg-white">
                 <div className="w-12 h-12 bg-stone-100 rounded-full flex items-center justify-center mx-auto mb-4">
                   <Music className="h-6 w-6 text-stone-400" />
@@ -432,6 +445,7 @@ export default function MusicsPageClient({ songs }: MusicsPageClientProps) {
                                 </Link>
                               </h2>
                               <p className="text-xs text-stone-500 mt-1">{getInstrumentLabel(song.mainInstrument)}</p>
+                              {deferredSearch && snippets.get(song.id) && <LyricSnippet snippet={snippets.get(song.id)!} className="mt-1.5 !text-sm" />}
                             </div>
 
                             {/* Actions */}

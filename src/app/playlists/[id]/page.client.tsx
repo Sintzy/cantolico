@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { SongPickerDialog } from '@/components/SongPickerDialog';
 import { useSession } from '@/hooks/useClerkSession';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -15,19 +16,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import {
-  Globe,
-  Lock,
-  EyeOff,
-  MoreVertical,
-  Trash2,
-  Edit,
-  Music,
-  Play,
-  ArrowLeft,
-  ListMusic,
-  Users,
-} from 'lucide-react';
+import { Globe, Lock, EyeOff, MoreVertical, Trash2, Edit, Music, Play, ArrowLeft, ListMusic, Users, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { confirmAction } from '@/components/ui/confirm';
 import PlaylistEditModal from '@/components/PlaylistEditModal';
@@ -74,6 +63,9 @@ export default function PlaylistPageClient({ initialPlaylist }: PlaylistPageClie
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [isEditMode, setIsEditMode] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [addingSongId, setAddingSongId] = useState<string | null>(null);
+  const [justAdded, setJustAdded] = useState<string[]>([]);
 
   // router.refresh() delivers new server data (after saving or discarding edits).
   useEffect(() => {
@@ -140,6 +132,30 @@ export default function PlaylistPageClient({ initialPlaylist }: PlaylistPageClie
     }
   };
 
+  // The window stays open, so several songs can be added in a row.
+  const addSong = async (songId: string) => {
+    setAddingSongId(songId);
+    try {
+      const response = await fetch(`/api/playlists/${playlist.id}/songs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ songId }),
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        toast.error(body?.error || 'Erro ao adicionar o cântico');
+        return;
+      }
+      setJustAdded(current => [...current, songId]);
+      toast.success('Cântico adicionado');
+      router.refresh();
+    } catch {
+      toast.error('Erro ao adicionar o cântico');
+    } finally {
+      setAddingSongId(null);
+    }
+  };
+
   const handleDiscardEdits = () => {
     router.refresh();
     setIsEditMode(false);
@@ -148,6 +164,7 @@ export default function PlaylistPageClient({ initialPlaylist }: PlaylistPageClie
 
   const performance = (playlist.items || []).flatMap(item => (item.song ? [{
     id: item.id,
+    songId: item.songId,
     title: item.song.title,
     source: item.song.version?.sourceText || '',
     note: item.note,
@@ -238,7 +255,13 @@ export default function PlaylistPageClient({ initialPlaylist }: PlaylistPageClie
               )}
 
               {canEdit && (
-                <div className="mt-5 flex gap-2">
+                <div className="mt-5 flex flex-wrap gap-2">
+                  {!isEditMode && (
+                    <Button size="sm" className="bg-stone-900 text-white hover:bg-rose-700" onClick={() => setPickerOpen(true)}>
+                      <Plus className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                      Adicionar cânticos
+                    </Button>
+                  )}
                   <Button
                     size="sm"
                     variant="outline"
@@ -356,14 +379,23 @@ export default function PlaylistPageClient({ initialPlaylist }: PlaylistPageClie
               <ListMusic className="h-8 w-8 mx-auto mb-2 text-stone-200" />
               <p className="text-sm text-stone-500">Nenhuma música nesta playlist</p>
               {canEdit && (
-                <Button asChild className="mt-6 bg-stone-900 hover:bg-rose-700 transition-colors text-white">
-                  <Link href="/musics">Explorar cânticos</Link>
+                <Button className="mt-6 bg-stone-900 hover:bg-rose-700 transition-colors text-white" onClick={() => setPickerOpen(true)}>
+                  Adicionar cânticos
                 </Button>
               )}
             </div>
           )}
         </div>
       )}
+
+      <SongPickerDialog
+        open={pickerOpen}
+        title={`Adicionar a ${playlist.name}`}
+        added={new Set([...(playlist.items || []).map(item => item.songId), ...justAdded])}
+        addingSongId={addingSongId}
+        onClose={() => setPickerOpen(false)}
+        onSelect={addSong}
+      />
 
       <PlaylistEditModal
         isOpen={editModalOpen}

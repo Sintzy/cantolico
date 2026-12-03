@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ClipboardCheck, FolderHeart, LayoutGrid, Library, Plus } from "lucide-react";
-import { CommandPalette } from "./CommandPalette";
+import { ClipboardCheck, FolderHeart, LayoutGrid, Library, Plus, Search } from "lucide-react";
+import { openCommandMenu, useCommandKeyLabel } from "@/components/CommandMenu";
 
 /** While a song editor is on screen the sidebar narrows to icons, leaving room to write. */
 const LABEL = "lg:group-has-[[data-studio-editor]]/studio:sr-only";
@@ -12,6 +12,7 @@ const ICON_ONLY = "lg:group-has-[[data-studio-editor]]/studio:justify-center lg:
 /** The Studio's own navigation, below the site bar: a sidebar, or a row on small screens. */
 export function StudioShell({ isReviewer, children }: { isReviewer: boolean; children: React.ReactNode }) {
   const pathname = usePathname() ?? "";
+  const keyLabel = useCommandKeyLabel();
   const suggestion = pathname.startsWith("/studio/suggestions");
   const links = [
     { href: "/studio/new", label: "Novo cântico", short: "Novo", icon: Plus, active: pathname === "/studio/new" },
@@ -29,7 +30,11 @@ export function StudioShell({ isReviewer, children }: { isReviewer: boolean; chi
             <span className="text-rose-700" aria-hidden="true">✝</span>
             <span className={LABEL}>Studio</span>
           </p>
-          <CommandPalette places={links.map(({ href, label }) => ({ href, label }))} />
+          <button type="button" onClick={openCommandMenu} aria-label={`Procurar ou executar (${keyLabel})`} title={`Procurar ou executar (${keyLabel})`} className="flex min-h-11 items-center justify-center gap-2.5 rounded-lg border border-stone-200 px-3 text-sm text-stone-500 hover:bg-stone-50 hover:text-stone-900 max-lg:hidden lg:mb-2 lg:justify-start lg:group-has-[[data-studio-editor]]/studio:justify-center lg:group-has-[[data-studio-editor]]/studio:px-0">
+            <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className={LABEL}>Procurar</span>
+            <kbd className="ml-auto rounded border border-stone-200 px-1.5 text-[11px] lg:group-has-[[data-studio-editor]]/studio:hidden">{keyLabel}</kbd>
+          </button>
           {links.map(link => (
             <Link
               key={link.href}

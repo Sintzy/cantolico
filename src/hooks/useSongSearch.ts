@@ -2,30 +2,25 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-export interface SongSearchResult {
-  id: string;
-  title: string;
-  slug?: string | null;
-  mainInstrument?: string | null;
-  tags?: string[] | null;
-  moments?: string[] | null;
-}
+import type { SongHit } from "@/lib/song-search";
 
 type Status = "idle" | "loading" | "done" | "error";
 
 interface Options {
   limit?: number;
   delayMs?: number;
+  /** Lifts songs of this liturgical moment. */
+  moment?: string | null;
 }
 
 /**
- * Debounced song search. A newer query aborts the older request, so late answers
- * can never overwrite current ones. Fuse.js is only downloaded once someone searches.
+ * Debounced search of titles, authors, tags and lyrics. A newer query aborts the
+ * older request, so late answers can never overwrite current ones.
  */
-export function useSongSearch<T extends SongSearchResult = SongSearchResult>(query: string, { limit = 20, delayMs = 300 }: Options = {}) {
+export function useSongSearch(query: string, { limit = 20, delayMs = 300, moment }: Options = {}) {
   const term = query.trim();
   const [attempt, setAttempt] = useState(0);
-  const [answer, setAnswer] = useState<{ term: string; results: T[]; failed: boolean } | null>(null);
+  const [answer, setAnswer] = useState<{ term: string; results: SongHit[]; failed: boolean } | null>(null);
 
   useEffect(() => {
     if (!term) {
@@ -36,24 +31,11 @@ export function useSongSearch<T extends SongSearchResult = SongSearchResult>(que
 
     const timer = setTimeout(async () => {
       try {
-        const [response, fuseModule] = await Promise.all([
-          fetch(`/api/musics/search?q=${encodeURIComponent(term)}&limit=${limit}`, { signal: controller.signal }),
-          // Re-ranking is a refinement: the server order is still useful without it.
-          import("fuse.js").catch(() => null),
-        ]);
+        const params = new URLSearchParams({ q: term, limit: String(limit), ...(moment ? { momento: moment } : {}) });
+        const response = await fetch(`/api/musics/search?${params}`, { signal: controller.signal });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json();
-        const pool: T[] = Array.isArray(data?.songs) ? data.songs : [];
-
-        let results = pool;
-        if (fuseModule && pool.length > 1) {
-          const fuse = new fuseModule.default(pool, { keys: ["title"], threshold: 0.45, ignoreLocation: true });
-          const ranked = fuse.search(term).map((match) => match.item);
-          // The server may have matched on something other than the title; keep those after.
-          const seen = new Set(ranked.map((song) => song.id));
-          results = [...ranked, ...pool.filter((song) => !seen.has(song.id))];
-        }
-        if (!controller.signal.aborted) setAnswer({ term, results, failed: false });
+        if (!controller.signal.aborted) setAnswer({ term, results: Array.isArray(data?.songs) ? data.songs : [], failed: false });
       } catch {
         if (!controller.signal.aborted) setAnswer({ term, results: [], failed: true });
       }
@@ -63,7 +45,7 @@ export function useSongSearch<T extends SongSearchResult = SongSearchResult>(que
       clearTimeout(timer);
       controller.abort();
     };
-  }, [term, limit, delayMs, attempt]);
+  }, [term, limit, delayMs, moment, attempt]);
 
   const retry = useCallback(() => {
     setAnswer(null);

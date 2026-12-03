@@ -11,6 +11,9 @@ import { ThemeToggle } from "./ThemeToggle";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useSongSearch } from "@/hooks/useSongSearch";
+import { useRouter } from "next/navigation";
+import { SongMatch } from "./SongMatch";
+import { CommandMenu, openCommandMenu, useCommandKeyLabel } from "./CommandMenu";
 import {
   ChevronDown,
   Church,
@@ -31,10 +34,12 @@ import {
 export default function Navbar() {
   const { data: session } = useSession();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const router = useRouter();
+  const keyLabel = useCommandKeyLabel();
   const [searchQuery, setSearchQuery] = useState("");
   const [scrolled, setScrolled] = useState(false);
   const [isPremium, setIsPremium] = useState(false);
-  const search = useSongSearch(searchQuery, { limit: 40, delayMs: 350 });
+  const search = useSongSearch(searchQuery, { limit: 8, delayMs: 250 });
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 8);
@@ -69,9 +74,16 @@ export default function Navbar() {
   const showAdmin = role === "ADMIN";
   const close = () => { setMobileOpen(false); setSearchQuery(""); };
 
-  const linkCls = "flex items-center gap-2 px-3 py-2 text-sm font-medium text-stone-600 hover:text-stone-900 hover:bg-stone-100 rounded-lg transition-colors";
+  const linkCls = "flex items-center gap-2 px-3 lg:max-xl:gap-1.5 lg:max-xl:px-2 py-2 text-sm font-medium text-stone-600 hover:text-stone-900 hover:bg-stone-100 rounded-lg transition-colors";
   const menuCls = "w-52 overflow-hidden rounded-xl border border-stone-200 bg-white p-0 shadow-lg shadow-stone-200/50";
   const menuItemCls = "flex cursor-pointer items-center gap-2.5 rounded-none px-4 py-3 text-sm text-stone-700 focus:bg-stone-50";
+
+  const allResults = `/musics?q=${encodeURIComponent(searchQuery.trim())}`;
+  const onSearchKey = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== "Enter" || !searchQuery.trim()) return;
+    router.push(allResults);
+    close();
+  };
 
   const searchPanel = (visible: number) => (
     <div aria-live="polite">
@@ -83,11 +95,14 @@ export default function Navbar() {
           <button type="button" onClick={search.retry} className="min-h-9 font-medium underline">Tentar novamente</button>
         </p>
       ) : search.results.length ? (
-        search.results.slice(0, visible).map(r => (
-          <Link key={r.id} href={`/musics/${r.slug || r.id}`} onClick={close} className="block border-b border-stone-100 px-4 py-3 text-sm text-stone-700 hover:bg-stone-50 last:border-0">
-            {r.title}
-          </Link>
-        ))
+        <>
+          {search.results.slice(0, visible).map(r => (
+            <Link key={r.id} href={`/musics/${r.slug || r.id}`} onClick={close} className="block border-b border-stone-100 px-4 py-2.5 hover:bg-stone-50">
+              <SongMatch song={r} />
+            </Link>
+          ))}
+          <Link href={allResults} onClick={close} className="block px-4 py-2.5 text-center text-xs font-medium text-stone-600 hover:bg-stone-50">Ver todos os resultados</Link>
+        </>
       ) : (
         <p className="px-4 py-3 text-sm text-stone-500">Nenhum resultado encontrado.</p>
       )}
@@ -104,7 +119,7 @@ export default function Navbar() {
           <span className="text-base font-semibold text-stone-900 tracking-tight">
             Can<span className="text-rose-700">♱</span>ólico!
           </span>
-          <span className="hidden sm:inline text-[10px] font-semibold tracking-wide text-stone-500 bg-stone-100 rounded px-1 py-0.5 leading-none select-none">v2.2</span>
+          <span className="hidden sm:inline lg:max-xl:hidden text-[10px] font-semibold tracking-wide text-stone-500 bg-stone-100 rounded px-1 py-0.5 leading-none select-none">v2.2</span>
         </Link>
 
         {/* Desktop nav */}
@@ -197,16 +212,26 @@ export default function Navbar() {
 
         {/* Search + auth */}
         <div className="hidden lg:flex items-center gap-2.5 ml-auto">
-          <div className="relative" role="search" onKeyDown={e => { if (e.key === "Escape") setSearchQuery(""); }}>
+          {/* Narrow desktops have no room for a field: the same search opens in the quick actions menu. */}
+          <button type="button" onClick={openCommandMenu} aria-label={`Pesquisar (${keyLabel})`} title={`Pesquisar (${keyLabel})`} className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-stone-200 text-stone-500 hover:bg-stone-50 hover:text-stone-900 xl:hidden">
+            <Search className="h-4 w-4" aria-hidden="true" />
+          </button>
+          <div className="relative max-xl:hidden" role="search" onKeyDown={e => { if (e.key === "Escape") setSearchQuery(""); }}>
             <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-400" aria-hidden="true" />
             <input
               type="search"
               aria-label="Pesquisar cânticos"
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
-              placeholder="Pesquisar cânticos..."
-              className="h-9 w-52 rounded-lg border border-stone-200 bg-stone-50 pl-9 pr-3 text-sm text-stone-800 placeholder:text-stone-500 outline-none focus:border-stone-400 focus:bg-white transition-colors"
+              onKeyDown={onSearchKey}
+              placeholder="Título ou letra…"
+              className="h-9 w-52 rounded-lg border border-stone-200 bg-stone-50 pl-9 pr-14 text-sm text-stone-800 placeholder:text-stone-500 outline-none focus:border-stone-400 focus:bg-white transition-colors"
             />
+            {!searchQuery && (
+              <button type="button" onClick={openCommandMenu} aria-label={`Abrir ações rápidas (${keyLabel})`} title="Ações rápidas" className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded border border-stone-200 bg-white px-1.5 py-0.5 text-[11px] text-stone-500 hover:text-stone-900">
+                {keyLabel}
+              </button>
+            )}
             {searchQuery.trim() && (
               <div className="absolute right-0 top-full z-50 mt-1.5 w-80 rounded-xl border border-stone-200 bg-white shadow-lg shadow-stone-200/50 overflow-hidden">
                 {searchPanel(6)}
@@ -256,7 +281,8 @@ export default function Navbar() {
                       aria-label="Pesquisar cânticos"
                       value={searchQuery}
                       onChange={e => setSearchQuery(e.target.value)}
-                      placeholder="Pesquisar cânticos..."
+                      onKeyDown={onSearchKey}
+                      placeholder="Título ou letra…"
                       className="h-11 w-full rounded-lg border border-stone-200 bg-stone-50 pl-9 pr-3 text-base text-stone-800 outline-none focus:border-stone-400"
                     />
                   </div>
@@ -274,6 +300,7 @@ export default function Navbar() {
           </DialogPrimitive.Root>
         </div>
       </div>
+      <CommandMenu />
     </header>
   );
 }

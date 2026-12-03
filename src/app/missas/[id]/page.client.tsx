@@ -6,8 +6,8 @@ import ExportOptionsModal from '@/components/ExportOptionsModal';
 import { PerformanceButtons } from '@/components/music/PerformanceMode';
 import { useSession } from '@/hooks/useClerkSession';
 import { trackEvent } from '@/lib/umami';
-import { LITURGICAL_MOMENT_LABELS, LITURGICAL_MOMENTS, LiturgicalMoment, MassItem, normalizeHiddenMoments } from '@/types/mass';
-import { AddSongDialog } from './AddSongDialog';
+import { LITURGICAL_MOMENT_LABELS, LITURGICAL_MOMENTS, LiturgicalMoment, MassItem, normalizeHiddenMoments, songMomentFor } from '@/types/mass';
+import { SongPickerDialog } from '@/components/SongPickerDialog';
 import { MassHeader } from './MassHeader';
 import { MomentSection } from './MomentSection';
 import { ToneDialog } from './ToneDialog';
@@ -35,6 +35,7 @@ export default function MassPageClient({ initialMass }: { initialMass: InitialMa
   // In the order the Mass is sung, as listed below.
   const performance = LITURGICAL_MOMENTS.flatMap(moment => (mass.items || []).filter(item => item.moment === moment).map(item => ({
     id: item.id,
+    songId: item.songId,
     title: item.song?.title || 'Música desconhecida',
     source: item.song?.currentVersion?.sourceText || '',
     section: LITURGICAL_MOMENT_LABELS[moment],
@@ -90,9 +91,11 @@ export default function MassPageClient({ initialMass }: { initialMass: InitialMa
         })}
       </div>
 
-      <AddSongDialog
+      <SongPickerDialog
         open={showAddSong}
-        moment={selectedMoment}
+        title={`Adicionar a ${selectedMoment ? LITURGICAL_MOMENT_LABELS[selectedMoment] : 'missa'}`}
+        moment={selectedMoment && songMomentFor(selectedMoment)}
+        added={new Set((mass.items || []).filter(item => item.moment === selectedMoment).map(item => item.songId))}
         addingSongId={page.addingSongId}
         onClose={() => setShowAddSong(false)}
         onSelect={addSong}

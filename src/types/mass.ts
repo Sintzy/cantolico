@@ -17,6 +17,21 @@ export const LITURGICAL_MOMENTS = [
   'OUTRO'
 ] as const;
 
+/** The song library names some moments differently from a Mass. */
+const SONG_MOMENT_NAMES: Record<string, string | null> = {
+  SALMO_RESPONSORIAL: 'SALMO',
+  ACLAMACAO_EVANGELHO: 'ACLAMACAO',
+  OFERENDAS: 'OFERTORIO',
+  SAUDACAO_PAZ: null,
+  CORDEIRO_DEUS: 'CORDEIRO_DE_DEUS',
+  ACAO_GRACAS: 'ACAO_DE_GRACAS',
+  OUTRO: null,
+};
+
+/** The song moment that fits a moment of the Mass, if there is one. */
+export const songMomentFor = (moment: string): string | null =>
+  moment in SONG_MOMENT_NAMES ? SONG_MOMENT_NAMES[moment] : moment;
+
 export type LiturgicalMoment = typeof LITURGICAL_MOMENTS[number];
 
 export const normalizeHiddenMoments = (value: unknown): LiturgicalMoment[] => {
