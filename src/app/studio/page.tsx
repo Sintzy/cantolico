@@ -4,7 +4,7 @@ import { BookOpen, ClipboardCheck, GitPullRequest, Plus } from "lucide-react";
 import { SongFinder } from "@/components/studio/SongFinder";
 import { SuggestionList } from "@/components/studio/SuggestionList";
 import { StudioPage, surface } from "@/components/studio/kit";
-import { requirePageRole } from "@/lib/auth/page-guard";
+import { getPageUser } from "@/lib/auth/page-guard";
 import { hasRole } from "@/lib/auth/roles";
 import { adminSupabase } from "@/lib/supabase-admin";
 
@@ -31,7 +31,9 @@ function Tile({ href, icon: Icon, value, label }: { href: string; icon: typeof P
 }
 
 export default async function StudioHome() {
-  const user = await requirePageRole("USER", "/studio");
+  const user = await getPageUser("/studio");
+  // The layout explains a missing account; this page may still be rendered beside it.
+  if (!user) return null;
   const isReviewer = hasRole(user.role, "REVIEWER");
   const [submissions, suggestions] = await Promise.all([
     isReviewer ? countPending("SongSubmission") : null,

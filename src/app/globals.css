@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "../styles/dark-palette.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -142,95 +143,7 @@ body {
   outline-offset: 2px;
 }
 
-:where(.dark) .bg-white,
-:where(.dark) .bg-white\/80,
-:where(.dark) .bg-white\/95 {
-  background-color: hsl(var(--card));
-}
-
-:where(.dark) .bg-white\/50 {
-  background-color: hsl(var(--background) / 0.72);
-}
-
-:where(.dark) .bg-stone-50,
-:where(.dark) .bg-stone-50\/50,
-:where(.dark) .bg-stone-50\/60,
-:where(.dark) .bg-stone-100,
-:where(.dark) .bg-stone-200,
-:where(.dark) .bg-gray-50,
-:where(.dark) .bg-gray-100,
-:where(.dark) .bg-gray-200,
-:where(.dark) .bg-slate-50,
-:where(.dark) .bg-slate-100,
-:where(.dark) .bg-slate-200 {
-  background-color: hsl(var(--muted));
-}
-
-:where(.dark) .bg-rose-50,
-:where(.dark) .bg-rose-50\/90,
-:where(.dark) .bg-red-50,
-:where(.dark) .bg-amber-50,
-:where(.dark) .bg-blue-50 {
-  background-color: hsl(var(--accent));
-}
-
-:where(.dark) .text-stone-950,
-:where(.dark) .text-stone-900,
-:where(.dark) .text-stone-800,
-:where(.dark) .text-gray-900,
-:where(.dark) .text-gray-800,
-:where(.dark) .text-slate-950,
-:where(.dark) .text-slate-900,
-:where(.dark) .text-slate-800 {
-  color: hsl(var(--foreground));
-}
-
-:where(.dark) .text-stone-700,
-:where(.dark) .text-stone-600,
-:where(.dark) .text-gray-700,
-:where(.dark) .text-gray-600,
-:where(.dark) .text-slate-700,
-:where(.dark) .text-slate-600 {
-  color: hsl(var(--card-foreground) / 0.78);
-}
-
-:where(.dark) .text-stone-500,
-:where(.dark) .text-stone-400,
-:where(.dark) .text-gray-500,
-:where(.dark) .text-gray-400,
-:where(.dark) .text-slate-500,
-:where(.dark) .text-slate-400 {
-  color: hsl(var(--muted-foreground));
-}
-
-:where(.dark) .text-rose-700,
-:where(.dark) .text-rose-600 {
-  color: hsl(352 78% 72%);
-}
-
-:where(.dark) .border-stone-100,
-:where(.dark) .border-stone-200,
-:where(.dark) .border-stone-300,
-:where(.dark) .border-gray-100,
-:where(.dark) .border-gray-200,
-:where(.dark) .border-gray-300,
-:where(.dark) .border-gray-400,
-:where(.dark) .border-slate-100,
-:where(.dark) .border-slate-200,
-:where(.dark) .border-slate-300,
-:where(.dark) .border-slate-400 {
-  border-color: hsl(var(--border));
-}
-
-:where(.dark) .divide-stone-100 > :not(:last-child),
-:where(.dark) .divide-stone-200 > :not(:last-child),
-:where(.dark) .divide-gray-100 > :not(:last-child),
-:where(.dark) .divide-gray-200 > :not(:last-child),
-:where(.dark) .divide-slate-100 > :not(:last-child),
-:where(.dark) .divide-slate-200 > :not(:last-child) {
-  border-color: hsl(var(--border));
-}
-
+/* Colours that follow the theme live in styles/dark-palette.css. */
 :where(.dark) .shadow-stone-200\/50,
 :where(.dark) .shadow-stone-200\/40,
 :where(.dark) .shadow-lg,
@@ -239,34 +152,9 @@ body {
   --tw-shadow-color: hsl(0 0% 0% / 0.3);
 }
 
-:where(.dark) .hover\:bg-stone-50:hover,
-:where(.dark) .hover\:bg-stone-100:hover,
-:where(.dark) .hover\:bg-stone-100\/50:hover,
-:where(.dark) .hover\:bg-gray-50:hover,
-:where(.dark) .hover\:bg-gray-100:hover,
-:where(.dark) .hover\:bg-gray-200:hover,
-:where(.dark) .hover\:bg-slate-50:hover,
-:where(.dark) .hover\:bg-slate-100:hover,
-:where(.dark) .hover\:bg-slate-200:hover,
-:where(.dark) .hover\:bg-red-50:hover {
-  background-color: hsl(var(--muted));
-}
-
 :where(.dark) .hover\:border-gray-400:hover,
 :where(.dark) .hover\:border-slate-400:hover {
   border-color: hsl(var(--ring));
-}
-
-:where(.dark) .hover\:text-stone-900:hover,
-:where(.dark) .hover\:text-stone-800:hover,
-:where(.dark) .hover\:text-stone-700:hover,
-:where(.dark) .hover\:text-gray-900:hover,
-:where(.dark) .hover\:text-gray-800:hover,
-:where(.dark) .hover\:text-gray-700:hover,
-:where(.dark) .hover\:text-slate-900:hover,
-:where(.dark) .hover\:text-slate-800:hover,
-:where(.dark) .hover\:text-slate-700:hover {
-  color: hsl(var(--foreground));
 }
 
 :where(.dark) input,

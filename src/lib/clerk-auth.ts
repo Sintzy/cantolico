@@ -30,13 +30,19 @@ const USER_COLUMNS = 'id, email, name, image, role';
 async function findByVerifiedEmail(clerkUserId: string) {
   const clerkUser = await fetchClerkUser(clerkUserId);
   const email = clerkUser && primaryVerifiedEmail(clerkUser);
-  if (!email) return null;
+  if (!email) {
+    console.warn('[CLERK AUTH] DEV: a sessão não tem um email verificado');
+    return null;
+  }
   const { data } = await createAdminSupabaseClient()
     .from('User')
     .select(USER_COLUMNS)
     .ilike('email', escapeLikePattern(email))
     .limit(2);
-  if (data?.length !== 1) return null;
+  if (data?.length !== 1) {
+    console.warn(`[CLERK AUTH] DEV: ${data?.length ? 'várias contas' : 'nenhuma conta'} na base de dados com o email desta sessão`);
+    return null;
+  }
   console.warn('[CLERK AUTH] DEV: sessão associada à conta com o mesmo email (DEV_MATCH_USERS_BY_EMAIL)');
   return data[0];
 }

@@ -91,7 +91,7 @@ function getCorClass(cor?: string): string {
   
   const corLower = cor.toLowerCase();
   
-  if (corLower.includes('branco')) return 'border-l-white bg-white/5';
+  if (corLower.includes('branco')) return 'border-l-white bg-neutral-100/5';
   if (corLower.includes('vermelho')) return 'border-l-red-500 bg-red-500/5';
   if (corLower.includes('verde')) return 'border-l-green-500 bg-green-500/5';
   if (corLower.includes('roxo') || corLower.includes('violeta')) return 'border-l-purple-500 bg-purple-500/5';
