@@ -1,18 +1,13 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { Label } from '@/components/ui/label';
-import { Badge } from '@/components/ui/badge';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Separator } from '@/components/ui/separator';
-import { X, Save, Trash2, Crown, UserPlus, Send, Loader2, Globe, Lock, Eye, Clock, RefreshCw } from 'lucide-react';
+import { Loader2, RefreshCw, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { confirmAction } from '@/components/ui/confirm';
 import { ErrorState } from '@/components/ErrorState';
+import { EditDialog, InviteForm, PersonRow, VisibilityPicker, fieldLabel, iconButton, type Visibility } from '@/components/EditDialog';
 
 interface PlaylistMember {
   id: string;
@@ -50,7 +45,7 @@ function PlaylistEditModal({ playlist, isOpen, onClose, onUpdate, onDelete }: Pl
   // Form state
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [visibility, setVisibility] = useState<'PUBLIC' | 'PRIVATE' | 'NOT_LISTED'>('PRIVATE');
+  const [visibility, setVisibility] = useState<Visibility>('PRIVATE');
   const [inviteEmail, setInviteEmail] = useState('');
   const [members, setMembers] = useState<PlaylistMember[]>([]);
   const [membersLoading, setMembersLoading] = useState(false);
@@ -291,369 +286,85 @@ function PlaylistEditModal({ playlist, isOpen, onClose, onUpdate, onDelete }: Pl
     }
   };
 
-  // Separar membros ativos e pendentes
-  const activeMembers = members.filter(m => 
-    m.status === 'ACCEPTED' || m.status === 'accepted'
+  const isAccepted = (member: PlaylistMember) => member.status.toUpperCase() === 'ACCEPTED';
+  const isOwnerRole = (member: PlaylistMember) => member.role.toUpperCase() === 'OWNER';
+  const memberName = (member: PlaylistMember) => member.user?.name || member.name || member.email || member.userEmail || 'Utilizador';
+  // People who accepted first.
+  const ordered = [...members].sort((a, b) => Number(isAccepted(b)) - Number(isAccepted(a)));
+
+  const details = (
+    <>
+      <div>
+        <label htmlFor="name" className={fieldLabel}>Nome</label>
+        <Input id="name" value={name} onChange={(e) => setName(e.target.value)} className="h-11" placeholder="Nome da playlist" />
+      </div>
+      <div>
+        <label htmlFor="description" className={fieldLabel}>Descrição</label>
+        <Textarea id="description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Opcional" rows={3} />
+      </div>
+      <VisibilityPicker
+        value={visibility}
+        onChange={setVisibility}
+        hints={{ PRIVATE: 'Só tu e os colaboradores.', NOT_LISTED: 'Quem tiver o link também pode ver.', PUBLIC: 'Aparece nas playlists públicas.' }}
+      />
+    </>
   );
-  
-  const pendingMembers = members.filter(m => 
-    m.status === 'PENDING' || m.status === 'pending'
+
+  const team = (
+    <>
+      <InviteForm value={inviteEmail} onChange={setInviteEmail} onSubmit={handleInvite} busy={inviting} hint="Quem aceitar pode adicionar e remover cânticos." />
+      {membersLoading ? (
+        <p role="status" className="flex items-center justify-center gap-2 py-8 text-sm text-stone-500"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> A carregar…</p>
+      ) : membersFailed ? (
+        <ErrorState title="Não foi possível carregar os colaboradores" className="py-6" onRetry={() => void fetchMembers()} />
+      ) : ordered.length === 0 ? (
+        <p className="py-8 text-center text-sm text-stone-500">Ainda não há colaboradores.</p>
+      ) : (
+        <ul className="divide-y divide-stone-100">
+          {ordered.map((member) => {
+            const accepted = isAccepted(member);
+            return (
+              <PersonRow
+                key={member.id}
+                name={memberName(member)}
+                image={member.user?.image}
+                pending={!accepted}
+                detail={!accepted ? 'Convite por aceitar' : isOwnerRole(member) ? 'Proprietário' : 'Editor'}
+              >
+                {!accepted && (
+                  <button type="button" aria-label="Reenviar convite" title="Reenviar convite" onClick={() => handleResendInvite(member.id, member.userEmail || member.email || '')} disabled={resending === member.id} className={iconButton}>
+                    {resending === member.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+                  </button>
+                )}
+                {(!accepted || !isOwnerRole(member)) && (
+                  <button type="button" aria-label={accepted ? 'Remover colaborador' : 'Cancelar convite'} title={accepted ? 'Remover colaborador' : 'Cancelar convite'} onClick={() => handleRemoveMember(member.id, member.status)} className={iconButton}>
+                    {accepted ? <Trash2 className="h-4 w-4" /> : <X className="h-4 w-4" />}
+                  </button>
+                )}
+              </PersonRow>
+            );
+          })}
+        </ul>
+      )}
+    </>
   );
-
-
-
-
 
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent 
-          className="p-0 overflow-hidden w-full max-w-none sm:mx-4 sm:rounded-lg sm:max-w-3xl md:max-w-5xl lg:max-w-[1100px] xl:max-w-[1300px] max-h-[95vh] sm:max-h-[95vh]"
-        >
-        {/* Background with blur effect */}
-        <div className="absolute inset-0 bg-background/95 backdrop-blur-sm" />
-        
-        <div className="relative flex flex-col h-full">
-          {/* Header */}
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-4 sm:p-6 border-b bg-muted/20">
-            <div className="flex-1 min-w-0">
-              <DialogTitle className="text-xl sm:text-2xl font-semibold tracking-tight truncate">
-                {playlist.name}
-              </DialogTitle>
-              <p className="text-xs sm:text-sm text-muted-foreground mt-1">
-                Configurações da playlist
-              </p>
-            </div>
-            <Badge variant="secondary" className="px-2 py-1 sm:px-3 sm:py-1.5 font-medium text-xs sm:text-sm self-start sm:self-center">
-              <Crown className="h-3 w-3 mr-1 sm:mr-1.5" />
-              <span className="hidden sm:inline">Proprietário</span>
-              <span className="sm:hidden">Owner</span>
-            </Badge>
-          </div>
-
-          {/* Content */}
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-8 items-start">
-              
-              {/* Left Column - Playlist Settings */}
-              <div className="lg:col-span-4 space-y-4 order-1 lg:order-1">
-                <Card className="border-0 shadow-none bg-muted/20">
-                  <CardHeader className="pb-4">
-                    <CardTitle className="text-lg font-medium">Configurações</CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-4">
-                    <div>
-                      <Label htmlFor="name" className="text-base font-medium">Nome da Playlist</Label>
-                      <Input
-                        id="name"
-                        value={name}
-                        onChange={(e) => setName(e.target.value)}
-                        className="mt-2"
-                        placeholder="Digite o nome da playlist"
-                      />
-                    </div>
-
-                    <div>
-                      <Label htmlFor="description" className="text-base font-medium">Descrição</Label>
-                      <Textarea
-                        id="description"
-                        value={description}
-                        onChange={(e) => setDescription(e.target.value)}
-                        className="mt-2"
-                        placeholder="Descrição opcional da playlist"
-                        rows={3}
-                      />
-                    </div>
-
-                    <div>
-                      <Label className="text-sm font-medium text-muted-foreground">Visibilidade</Label>
-                      <div className="grid grid-cols-1 gap-2 mt-3">
-                        <Button
-                          type="button"
-                          variant={visibility === 'PRIVATE' ? 'default' : 'outline'}
-                          className="justify-start h-auto p-4 min-h-[60px] sm:min-h-[48px]"
-                          onClick={() => setVisibility('PRIVATE')}
-                        >
-                          <div className="flex items-center gap-3">
-                            <Lock className="h-4 w-4 sm:h-5 sm:w-5 flex-shrink-0" />
-                            <div className="text-left">
-                              <div className="font-medium text-sm sm:text-base">Privada</div>
-                              <div className="text-xs opacity-75">Apenas você e editores</div>
-                            </div>
-                          </div>
-                        </Button>
-
-                        <Button
-                          type="button"
-                          variant={visibility === 'NOT_LISTED' ? 'default' : 'outline'}
-                          className="justify-start h-auto p-4 min-h-[60px] sm:min-h-[48px]"
-                          onClick={() => setVisibility('NOT_LISTED')}
-                        >
-                          <div className="flex items-center gap-3">
-                            <Eye className="h-4 w-4 sm:h-5 sm:w-5 flex-shrink-0" />
-                            <div className="text-left">
-                              <div className="font-medium text-sm sm:text-base">Não listada</div>
-                              <div className="text-xs opacity-75">Apenas com link direto</div>
-                            </div>
-                          </div>
-                        </Button>
-
-                        <Button
-                          type="button"
-                          variant={visibility === 'PUBLIC' ? 'default' : 'outline'}
-                          className="justify-start h-auto p-4 min-h-[60px] sm:min-h-[48px]"
-                          onClick={() => setVisibility('PUBLIC')}
-                        >
-                          <div className="flex items-center gap-3">
-                            <Globe className="h-4 w-4 sm:h-5 sm:w-5 flex-shrink-0" />
-                            <div className="text-left">
-                              <div className="font-medium text-sm sm:text-base">Pública</div>
-                              <div className="text-xs opacity-75">Visível para todos</div>
-                            </div>
-                          </div>
-                        </Button>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-
-
-              </div>
-
-              {/* Right Column - Members Management */}
-              <div className="lg:col-span-8 space-y-4 order-2 lg:order-2">
-                <Card className="border-0 shadow-none bg-muted/20">
-                  <CardHeader className="pb-4">
-                    <CardTitle className="flex items-center justify-between text-lg font-medium">
-                      <span>Colaboradores</span>
-                      <div className="flex gap-2">
-                        <Badge variant="secondary" className="text-xs">
-                          {activeMembers.length} ativo{activeMembers.length !== 1 ? 's' : ''}
-                        </Badge>
-                        {pendingMembers.length > 0 && (
-                          <Badge variant="outline" className="text-xs">
-                            {pendingMembers.length} pendente{pendingMembers.length !== 1 ? 's' : ''}
-                          </Badge>
-                        )}
-                      </div>
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-6">
-                    
-                    {/* Invite new member */}
-                    <div>
-                      <Label className="text-sm">Convidar Novo Colaborador</Label>
-                      <div className="flex flex-col sm:flex-row gap-3 mt-2">
-                        <Input
-                          aria-label="Email do colaborador"
-                          placeholder="Email do utilizador..."
-                          value={inviteEmail}
-                          onChange={(e) => setInviteEmail(e.target.value)}
-                          type="email"
-                          className="flex-1"
-                        />
-                        <Button 
-                          onClick={handleInvite} 
-                          disabled={!inviteEmail || inviting}
-                          size="sm"
-                          className="w-full sm:w-auto"
-                        >
-                          {inviting ? (
-                            <Loader2 className="h-4 w-4 animate-spin" />
-                          ) : (
-                            <>
-                              <Send className="h-4 w-4 mr-2" />
-                              <span className="sm:hidden">Enviar Convite</span>
-                              <span className="hidden sm:inline">Convidar</span>
-                            </>
-                          )}
-                        </Button>
-                      </div>
-                      <p className="text-xs text-muted-foreground mt-2">
-                        O editor poderá adicionar e remover músicas da playlist.
-                      </p>
-                    </div>
-
-                    <Separator />
-
-                    {/* Loading Spinner */}
-                    {membersLoading && (
-                      <div className="flex items-center justify-center py-12">
-                        <div className="flex items-center gap-3">
-                          <div className="animate-spin rounded-full h-6 w-6 sm:h-8 sm:w-8 border-2 border-muted-foreground/20 border-t-muted-foreground"></div>
-                          <span className="sr-only">A carregar...</span><span aria-hidden data-nosnippet className="text-muted-foreground">A carregar...</span>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Active Members */}
-                    {!membersLoading && activeMembers.length > 0 && (
-                      <div>
-                        <Label className="text-sm font-medium text-muted-foreground mb-3">
-                          Colaboradores Ativos ({activeMembers.length})
-                        </Label>
-                        <div className="space-y-2">
-                          {activeMembers.map((member) => (
-                            <div key={member.id} className="flex flex-col sm:flex-row sm:items-center gap-3 py-3 px-3 rounded-lg border bg-card">
-                              <div className="flex items-center gap-3 flex-1 min-w-0">
-                                <div className="relative flex-shrink-0">
-                                  <img 
-                                    src={member.user?.image || '/default-profile.png'} 
-                                    alt={member.user?.name || member.name || 'User'} 
-                                    className="w-8 h-8 sm:w-10 sm:h-10 rounded-full object-cover"
-                                    onError={(e) => {
-                                      const target = e.target as HTMLImageElement;
-                                      target.src = '/default-profile.png';
-                                    }}
-                                  />
-                                  {(member.role === 'owner' || member.role === 'OWNER') && (
-                                    <Crown className="absolute -top-1 -right-1 h-3 w-3 text-amber-500" />
-                                  )}
-                                </div>
-                                <div className="flex-1 min-w-0">
-                                  <div className="font-medium text-sm truncate">
-                                    {member.name || member.email || member.userEmail}
-                                  </div>
-                                  <div className="text-xs text-muted-foreground">
-                                    {member.role === 'owner' || member.role === 'OWNER' ? 'Proprietário' : 'Editor'}
-                                  </div>
-                                </div>
-                              </div>
-                              <div className="flex items-center gap-2 self-start sm:self-center">
-                                <Badge variant="secondary" className="text-xs px-2 py-0.5">
-                                  Ativo
-                                </Badge>
-                                {(member.role === 'editor' || member.role === 'EDITOR') && (
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    aria-label="Remover colaborador"
-                                    onClick={() => handleRemoveMember(member.id, member.status)}
-                                    className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
-                                  >
-                                    <Trash2 className="h-3 w-3" />
-                                  </Button>
-                                )}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Pending Invites */}
-                    {!membersLoading && pendingMembers.length > 0 && (
-                      <div>
-                        <Label className="text-sm font-medium text-muted-foreground mb-3">
-                          Convites Pendentes ({pendingMembers.length})
-                        </Label>
-                        <div className="space-y-2">
-                          {pendingMembers.map((member) => (
-                            <div key={member.id} className="flex flex-col sm:flex-row sm:items-center gap-3 py-3 px-3 rounded-lg border bg-card">
-                              <div className="flex items-center gap-3 flex-1 min-w-0">
-                                <div className="relative flex-shrink-0">
-                                  <img 
-                                    src={member.user?.image || '/default-profile.png'} 
-                                    alt={member.user?.name || member.name || 'User'} 
-                                    className="w-8 h-8 sm:w-10 sm:h-10 rounded-full object-cover opacity-60"
-                                    onError={(e) => {
-                                      const target = e.target as HTMLImageElement;
-                                      target.src = '/default-profile.png';
-                                    }}
-                                  />
-                                  <Clock className="absolute -bottom-1 -right-1 h-3 w-3 text-muted-foreground bg-background rounded-full p-0.5" />
-                                </div>
-                                <div className="flex-1 min-w-0">
-                                  <div className="font-medium text-sm truncate">
-                                    {member.name || member.email || member.userEmail}
-                                  </div>
-                                  <div className="text-xs text-muted-foreground">
-                                    Convite enviado • Editor
-                                  </div>
-                                </div>
-                              </div>
-                              <div className="flex items-center gap-1 sm:gap-2 self-start sm:self-center">
-                                <Badge variant="outline" className="text-xs px-2 py-0.5 sm:px-3">
-                                  Aguardando
-                                </Badge>
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  aria-label="Reenviar convite"
-                                  onClick={() => handleResendInvite(member.id, member.userEmail || member.email || '')}
-                                  disabled={resending === member.id}
-                                  className="h-7 w-7 p-0 text-muted-foreground hover:text-primary"
-                                >
-                                  {resending === member.id ? (
-                                    <Loader2 className="h-3 w-3 animate-spin" />
-                                  ) : (
-                                    <RefreshCw className="h-3 w-3" />
-                                  )}
-                                </Button>
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  aria-label="Cancelar convite"
-                                  onClick={() => handleRemoveMember(member.id, member.status)}
-                                  className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
-                                >
-                                  <X className="h-3 w-3" />
-                                </Button>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {!membersLoading && membersFailed && (
-                      <ErrorState title="Não foi possível carregar os colaboradores" className="py-6" onRetry={() => void fetchMembers()} />
-                    )}
-
-                    {/* Empty state */}
-                    {!membersLoading && !membersFailed && activeMembers.length === 0 && pendingMembers.length === 0 && (
-                      <div className="text-center py-8 text-muted-foreground">
-                        <UserPlus className="h-12 w-12 mx-auto mb-4 opacity-50" />
-                        <p>Nenhum colaborador ainda.</p>
-                        <p className="text-sm">Convide alguém para colaborar na playlist!</p>
-                      </div>
-                    )}
-                  </CardContent>
-                </Card>
-              </div>
-            </div>
-          </div>
-
-          {/* Footer */}
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 p-4 sm:p-6 border-t bg-muted/30">
-            <div className="flex gap-2">
-              <Button 
-                variant="destructive" 
-                onClick={handleDelete}
-                disabled={loading}
-                size="sm"
-                className="flex-1 sm:flex-none"
-              >
-                <Trash2 className="h-4 w-4 mr-1" />
-                Apagar Playlist
-              </Button>
-            </div>
-            <div className="flex gap-2">
-              <Button variant="outline" onClick={onClose} className="flex-1 sm:flex-none">
-                Cancelar
-              </Button>
-              <Button onClick={handleSave} disabled={saving || !name} className="flex-1 sm:flex-none">
-                {saving ? (
-                  <Loader2 className="h-4 w-4 animate-spin mr-1" />
-                ) : (
-                  <Save className="h-4 w-4 mr-1" />
-                )}
-                Guardar
-              </Button>
-            </div>
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
+    <EditDialog
+      open={isOpen}
+      onClose={onClose}
+      eyebrow="Editar playlist"
+      title={playlist.name}
+      tabs={[
+        { id: 'details', label: 'Detalhes', content: details },
+        { id: 'team', label: members.length ? `Colaboradores (${members.length})` : 'Colaboradores', content: team },
+      ]}
+      onSave={handleSave}
+      saving={saving || loading}
+      canSave={Boolean(name.trim())}
+      onDelete={handleDelete}
+      deleteLabel="Apagar playlist"
+    />
   );
 }
 
