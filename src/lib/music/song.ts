@@ -642,3 +642,12 @@ export function proposeGroupedRows(source: string): { source: string; lines: num
   const fixes = proposeLegacyFixes(source).filter(fix => fix.kind === 'attach-row');
   return fixes.length ? { source: applyLegacyFixes(source, fixes), lines: fixes.map(fix => fix.line) } : { source, lines: [] };
 }
+
+/**
+ * The lyrics the editor saves (owner's rule): a spaced chord row sitting on a
+ * lyric line is joined, so it belongs to that line. A blank line or an "Intro:"
+ * label keeps it a passage. Lyrics left as `stored` are not touched.
+ */
+export function savedLyrics(source: string, stored?: string): string {
+  return source === stored ? source : proposeGroupedRows(source).source;
+}

@@ -1,5 +1,6 @@
 /** The fields every song form shares, and how they are sent. */
 import { Instrument, SongType } from '@/lib/constants';
+import { savedLyrics } from '@/lib/music';
 
 export interface SongFormValue {
   title: string;
@@ -35,7 +36,7 @@ export function appendSongFields(data: FormData, song: SongFormValue) {
   data.append('instrument', song.instrument);
   data.append('type', song.type);
   data.append('capo', String(song.capo));
-  data.append('markdown', song.markdown);
+  data.append('markdown', savedLyrics(song.markdown));
   data.append('tags', song.tags.join(','));
   data.append('moments', JSON.stringify(song.moments));
   data.append('youtubeLink', song.youtubeLink.trim());

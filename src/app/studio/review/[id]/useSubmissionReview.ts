@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { emptySongForm, type SongFormValue } from "@/components/music/song-form";
 import { SongType } from "@/lib/constants";
+import { savedLyrics } from "@/lib/music";
 
 export interface Submission {
   id: string;
@@ -66,7 +67,7 @@ export function useSubmissionReview(submissionId: string) {
     data.append("title", song.title);
     data.append("author", song.author);
     // A score has no text.
-    if (song.type === SongType.ACORDES) data.append("markdown", song.markdown);
+    if (song.type === SongType.ACORDES) data.append("markdown", savedLyrics(song.markdown));
     data.append("spotifyLink", song.spotifyLink);
     data.append("youtubeLink", song.youtubeLink);
     data.append("instrument", song.instrument);

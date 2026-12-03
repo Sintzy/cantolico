@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { DraftBanner } from "@/components/music/DraftBanner";
 import { QualityCard } from "@/components/music/QualityCard";
+import { savedLyrics } from "@/lib/music";
 import { SongComposer } from "@/components/music/SongComposer";
 import { Card, SongDetails } from "@/components/music/SongDetails";
 import { SongStudio, StudioButton, StudioLoading } from "@/components/music/SongStudio";
@@ -133,7 +134,7 @@ export default function NewSongPage() {
       onAuthorChange={author => update({ author })}
       missing={missing}
       note={publishes ? "Publica sem passar por revisão" : "O rascunho fica guardado neste dispositivo"}
-      sidebar={<><QualityCard song={{ ...song, keyOriginal: "", mediaUrl: "" }} /><SongDetails value={song} onChange={update} /></>}
+      sidebar={<><QualityCard song={{ ...song, markdown: savedLyrics(song.markdown), keyOriginal: "", mediaUrl: "" }} /><SongDetails value={song} onChange={update} /></>}
       actions={
         <StudioButton onClick={submit} busy={sending} disabled={missing.length > 0 || sent}>
           {publishes ? "Publicar" : "Enviar para revisão"}

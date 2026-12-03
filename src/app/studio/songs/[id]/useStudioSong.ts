@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
 import { requestJson, useJson } from "@/components/studio/useJson";
+import { savedLyrics } from "@/lib/music";
 import { changedFields, type SongState } from "@/lib/studio/song-state";
 
 interface Loaded {
@@ -40,11 +41,12 @@ export function useStudioSong(songId: string) {
   const submit = async () => {
     if (!data || !song) return;
     setSaving(true);
+    const state = { ...song, markdown: savedLyrics(song.markdown, data.state.markdown) };
     try {
       if (data.canPublish) {
         const saved = await requestJson<Loaded>(`/api/studio/songs/${songId}`, {
           method: "PUT",
-          body: { ...song, expectedHash: data.hash, changeNote: note },
+          body: { ...state, expectedHash: data.hash, changeNote: note },
         });
         setData(saved);
         setSong(saved.state);
@@ -53,7 +55,7 @@ export function useStudioSong(songId: string) {
       } else {
         const created = await requestJson<{ id: string }>("/api/studio/suggestions", {
           method: "POST",
-          body: { songId, state: song, note },
+          body: { songId, state, note },
         });
         setSent(true);
         toast.success("Sugestão enviada. Obrigado!");
@@ -69,6 +71,7 @@ export function useStudioSong(songId: string) {
   return {
     song, note, setNote, saving, dirty, canPublish, error, submit,
     slug: data?.slug ?? null,
+    stored: data?.state.markdown,
     hasAudio: data?.hasAudio ?? false,
     blocked: !canPublish && unavailable ? "As sugestões ainda não estão disponíveis." : null,
     update: (patch: Partial<SongState>) => setSong(current => current && { ...current, ...patch }),

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  applyLegacyFixes, detectKey, extractChords, formatKeyLabel, isChord, normalizeSongSource, parseSong, proposeGroupedRows, proposeLegacyFixes,
+  applyLegacyFixes, detectKey, extractChords, formatKeyLabel, isChord, normalizeSongSource, parseSong, proposeGroupedRows, proposeLegacyFixes, savedLyrics,
   renderSongHtml, toLyricsText, transposeChord, transposeKey, transposeSource,
 } from './index';
 
@@ -319,4 +319,15 @@ test('pinned: a row inserted between bold chorus lines belongs to the line below
   const source = '**Comei do Pão,\n[C][G]\nbebei do vinho**';
   assert.deepEqual(kinds(source), ['lyric', 'lyric']);
   assert.equal((render(source).match(/<strong>/g) ?? []).length >= 2, true);
+});
+
+test('saving in the editor joins spaced chords onto the lyric below', () => {
+  assert.equal(savedLyrics('[G] [C] [D]\nO Senhor é meu pastor'), '[G][C][D]\nO Senhor é meu pastor');
+  // Set apart, labelled or without a lyric, they stay a passage.
+  for (const passage of ['[G] [C]\n\nCanto', 'Intro:\n[G] [C]\nCanto', 'Intro: [G] [C]\nCanto', 'Canto\n\n[G] [C]', '[G] [C] (x2)\nCanto']) {
+    assert.equal(savedLyrics(passage), passage);
+  }
+  const old = '[G] [C]\nCanto';
+  assert.equal(savedLyrics(old, old), old);
+  assert.equal(savedLyrics(savedLyrics(old)), '[G][C]\nCanto');
 });
