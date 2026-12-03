@@ -1,8 +1,10 @@
 "use client";
 
+import { useState } from "react";
 import { InstrumentLabels, SongTypeLabels, getLiturgicalMomentLabel, type Instrument, type SongType } from "@/lib/constants";
 import { diffLines } from "@/lib/studio/diff";
 import { changedFields, FIELD_LABELS, type SongField, type SongState } from "@/lib/studio/song-state";
+import { SongCompare } from "./SongCompare";
 
 function describe(field: SongField, value: SongState[SongField]): string {
   if (Array.isArray(value)) {
@@ -24,6 +26,7 @@ const SPOKEN = { same: "", added: "Linha adicionada: ", removed: "Linha removida
 
 /** What differs between two versions of a song. */
 export function StateDiff({ before, after, conflicts = [] }: { before: SongState; after: SongState; conflicts?: SongField[] }) {
+  const [view, setView] = useState<"sheet" | "text">("sheet");
   const fields = changedFields(before, after);
   if (!fields.length) return <p className="text-sm text-stone-500">Sem diferenças.</p>;
 
@@ -38,14 +41,23 @@ export function StateDiff({ before, after, conflicts = [] }: { before: SongState
             )}
           </h3>
           {field === "markdown" ? (
-            <div className="overflow-x-auto py-2 font-mono text-sm leading-6">
-              {diffLines(before.markdown, after.markdown).map((line, index) => (
-                <div key={index} className={`flex gap-3 whitespace-pre px-4 ${STYLE[line.kind]}`}>
-                  <span className="w-3 shrink-0 select-none" aria-hidden="true">{SIGN[line.kind]}</span>
-                  <span><span className="sr-only">{SPOKEN[line.kind]}</span>{line.text || " "}</span>
+            <>
+              <div role="group" aria-label="Como comparar" className="m-2 inline-flex gap-1 rounded-lg bg-stone-100 p-1">
+                {([["sheet", "Como se vê"], ["text", "Texto"]] as const).map(([value, label]) => (
+                  <button key={value} type="button" aria-pressed={view === value} onClick={() => setView(value)} className="min-h-9 rounded-md px-3 text-sm font-medium text-stone-600 aria-pressed:bg-white aria-pressed:text-stone-900 aria-pressed:shadow-sm">{label}</button>
+                ))}
+              </div>
+              {view === "sheet" ? <SongCompare before={before.markdown} after={after.markdown} /> : (
+                <div className="overflow-x-auto py-2 font-mono text-sm leading-6">
+                  {diffLines(before.markdown, after.markdown).map((line, index) => (
+                    <div key={index} className={`flex gap-3 whitespace-pre px-4 ${STYLE[line.kind]}`}>
+                      <span className="w-3 shrink-0 select-none" aria-hidden="true">{SIGN[line.kind]}</span>
+                      <span><span className="sr-only">{SPOKEN[line.kind]}</span>{line.text || " "}</span>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
+              )}
+            </>
           ) : (
             <dl className="grid gap-2 p-4 text-sm sm:grid-cols-2">
               <div><dt className="text-xs text-stone-500">Antes</dt><dd className={`break-words rounded px-2 py-1 ${STYLE.removed}`}>{describe(field, before[field])}</dd></div>

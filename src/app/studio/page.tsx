@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { ArrowRight, ClipboardCheck, GitPullRequest, Library, Plus } from "lucide-react";
 
+import { CommunityCard } from "@/components/studio/CommunityCard";
 import { DraftCard } from "@/components/studio/DraftCard";
 import { SuggestionList } from "@/components/studio/SuggestionList";
 import { QualityMeter, SongIcon, StudioPage, surface } from "@/components/studio/kit";
 import { Notice } from "@/components/studio/Notice";
 import { getPageUser } from "@/lib/auth/page-guard";
 import { hasRole } from "@/lib/auth/roles";
+import { getCommunity } from "@/lib/studio/contributors";
 import { NEED_LABELS, NEED_ORDER } from "@/lib/studio/health";
 import { loadLibrary, type LibrarySong } from "@/lib/studio/library";
 import { adminSupabase } from "@/lib/supabase-admin";
@@ -46,11 +48,15 @@ export default async function StudioHome() {
   // The layout explains a missing account; this page may still be rendered beside it.
   if (!user) return null;
   const isReviewer = hasRole(user.role, "REVIEWER");
-  const [submissions, suggestions, library] = await Promise.all([
+  const [submissions, suggestions, library, community] = await Promise.all([
     isReviewer ? countPending("SongSubmission") : null,
     countPending("SongSuggestion", isReviewer ? undefined : user.supabaseUserId),
     loadLibrary(adminSupabase).catch(error => {
       console.error("[STUDIO_HOME] Library failed", { message: error?.message });
+      return null;
+    }),
+    getCommunity(adminSupabase, user.supabaseUserId).catch(error => {
+      console.error("[STUDIO_HOME] Community failed", { message: error?.message });
       return null;
     }),
   ]);
@@ -119,6 +125,8 @@ export default async function StudioHome() {
           empty={isReviewer ? "Não há sugestões por tratar." : "Escolhe um cântico acima e propõe a primeira melhoria."}
         />
       </section>
+
+      {community && <CommunityCard community={community} />}
     </StudioPage>
   );
 }

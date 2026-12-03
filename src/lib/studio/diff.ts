@@ -52,3 +52,40 @@ export function diffLines(before: string, after: string): DiffLine[] {
   result.push(...a.slice(a.length - end).map(line('same')));
   return result;
 }
+
+export interface StanzaPair {
+  /** null: this stanza does not exist on that side. */
+  before: string | null;
+  after: string | null;
+  changed: boolean;
+}
+
+/** Blank lines separate stanzas; a stanza is shown whole so it renders as published. */
+const stanzas = (source: string) =>
+  source.replace(/\r\n?/g, '\n').split(/\n(?:[ \t]*\n)+/).map(part => part.replace(/^\n+|\n+$/g, '')).filter(Boolean);
+
+/** Two versions of a song's text lined up stanza by stanza. */
+export function alignStanzas(before: string, after: string): StanzaPair[] {
+  const encode = (source: string) => stanzas(source).map(part => part.replaceAll('\n', '\u0001')).join('\n');
+  const decode = (text: string) => text.replaceAll('\u0001', '\n');
+  const pairs: StanzaPair[] = [];
+  let removed: string[] = [];
+  let added: string[] = [];
+  const flush = () => {
+    for (let index = 0; index < Math.max(removed.length, added.length); index += 1) {
+      pairs.push({ before: removed[index] ?? null, after: added[index] ?? null, changed: true });
+    }
+    removed = [];
+    added = [];
+  };
+  for (const line of diffLines(encode(before), encode(after))) {
+    if (line.kind === 'removed') removed.push(decode(line.text));
+    else if (line.kind === 'added') added.push(decode(line.text));
+    else {
+      flush();
+      pairs.push({ before: decode(line.text), after: decode(line.text), changed: false });
+    }
+  }
+  flush();
+  return pairs;
+}

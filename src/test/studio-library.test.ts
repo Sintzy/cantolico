@@ -4,7 +4,7 @@ import { afterEach, beforeEach, test } from 'node:test';
 
 const library = await import('@/app/api/studio/library/route');
 const mine = await import('@/app/api/studio/mine/route');
-const { getContributors } = await import('@/lib/studio/contributors');
+const { getCommunity, getContributors } = await import('@/lib/studio/contributors');
 
 const complete = {
   id: 's1', slug: 'gloria', title: 'Glória', type: 'ACORDES', author: 'Autor', mainInstrument: 'ORGAO',
@@ -65,4 +65,12 @@ test('contributors: only the creator before the history table exists', async () 
   db.missing.add('SongRevision');
   const people = await getContributors(db as never, 's1', 1);
   assert.deepEqual(people.map(person => person.name), ['user']);
+});
+
+test('community: recent helpers by activity, the original snapshot not counted', async () => {
+  const community = await getCommunity(db as never, 5);
+  assert.deepEqual(community!.people.map(person => [person.name, person.contributions]), [['editor', 2], ['reviewer', 1]]);
+  assert.deepEqual(community!.mine, { contributions: 2, songs: 1 });
+  db.missing.add('SongRevision');
+  assert.equal(await getCommunity(db as never, 5), null);
 });

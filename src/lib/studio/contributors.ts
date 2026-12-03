@@ -36,3 +36,42 @@ export async function getContributors(db: SupabaseClient, songId: string, creato
     // The person who published it first, then the most active.
     .sort((a, b) => Number(b.creator) - Number(a.creator) || b.contributions - a.contributions || a.name.localeCompare(b.name, 'pt'));
 }
+
+export interface Community {
+  /** Who has been helping lately, most active first. */
+  people: Array<{ id: number; name: string; image: string | null; contributions: number }>;
+  /** The viewer's own published improvements, among the same recent changes. */
+  mine: { contributions: number; songs: number };
+}
+
+const RECENT = 500;
+
+/** Recent work across the songbook, to thank the people doing it. Null before history exists. */
+export async function getCommunity(db: SupabaseClient, viewerId: number, limit = 8): Promise<Community | null> {
+  const { data, error } = await db.from('SongRevision')
+    .select('songId, editorId, origin, createdAt')
+    .order('createdAt', { ascending: false })
+    .limit(RECENT);
+  if (isMissingRelation(error)) return null;
+  if (error) throw new Error(`Community lookup failed: ${error.message}`);
+
+  const counts = new Map<number, number>();
+  const mine = new Set<string>();
+  for (const revision of data ?? []) {
+    if (revision.origin === 'original' || revision.origin === 'external' || typeof revision.editorId !== 'number') continue;
+    counts.set(revision.editorId, (counts.get(revision.editorId) ?? 0) + 1);
+    if (revision.editorId === viewerId) mine.add(revision.songId);
+  }
+  const top = [...counts].sort((a, b) => b[1] - a[1]).slice(0, limit);
+  let people: Community['people'] = [];
+  if (top.length) {
+    const found = await db.from('User').select('id, name, image').in('id', top.map(([id]) => id));
+    if (found.error) throw new Error(`Community lookup failed: ${found.error.message}`);
+    const byId = new Map((found.data ?? []).map(person => [person.id, person]));
+    people = top.flatMap(([id, contributions]) => {
+      const person = byId.get(id);
+      return person?.name?.trim() ? [{ id, name: person.name.trim(), image: person.image ?? null, contributions }] : [];
+    });
+  }
+  return { people, mine: { contributions: counts.get(viewerId) ?? 0, songs: mine.size } };
+}
