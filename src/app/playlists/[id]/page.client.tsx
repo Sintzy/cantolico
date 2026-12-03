@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import StarButton from '@/components/StarButton';
 import PlaylistEditItems from '@/components/PlaylistEditItems';
+import { PerformanceButtons } from '@/components/music/PerformanceMode';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -41,6 +42,7 @@ interface PlaylistItem {
     title: string;
     slug: string;
     tags?: string[];
+    version?: { sourceText: string | null; youtubeLink: string | null; spotifyLink: string | null } | null;
   } | null;
 }
 
@@ -131,6 +133,8 @@ export default function PlaylistPageClient({ initialPlaylist }: PlaylistPageClie
       if (!response.ok) throw new Error('Falha ao guardar alterações');
       setIsEditMode(false);
       toast.success('Alterações guardadas');
+      // Songs added while editing arrive with their lyrics.
+      router.refresh();
     } catch {
       toast.error('Erro ao guardar alterações');
     }
@@ -141,6 +145,15 @@ export default function PlaylistPageClient({ initialPlaylist }: PlaylistPageClie
     setIsEditMode(false);
     toast.info('Edições descartadas');
   };
+
+  const performance = (playlist.items || []).flatMap(item => (item.song ? [{
+    id: item.id,
+    title: item.song.title,
+    source: item.song.version?.sourceText || '',
+    note: item.note,
+    youtubeLink: item.song.version?.youtubeLink,
+    spotifyLink: item.song.version?.spotifyLink,
+  }] : []));
 
   return (
     <div className="min-h-screen bg-white">
@@ -217,6 +230,12 @@ export default function PlaylistPageClient({ initialPlaylist }: PlaylistPageClie
                   </Badge>
                 )}
               </div>
+
+              {!isEditMode && performance.length > 0 && (
+                <div className="mt-5 flex flex-wrap gap-2">
+                  <PerformanceButtons title={playlist.name} songs={performance} />
+                </div>
+              )}
 
               {canEdit && (
                 <div className="mt-5 flex gap-2">

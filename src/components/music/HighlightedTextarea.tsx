@@ -42,7 +42,7 @@ export const HighlightedTextarea = forwardRef<HTMLTextAreaElement, Props>(functi
         autoCapitalize="sentences"
         autoCorrect="off"
         {...props}
-        className={`${LAYER} resize-none overflow-hidden bg-transparent text-transparent caret-stone-900 !outline-none placeholder:text-stone-400`}
+        className={`${LAYER} resize-none overflow-hidden bg-transparent text-transparent caret-stone-900 dark:caret-stone-100 !outline-none placeholder:text-stone-400`}
       />
     </div>
   );

@@ -61,7 +61,9 @@ export const GET = withRoute({ auth: 'public' }, async (request: NextRequest, co
             capo,
             SongVersion!Song_currentVersionId_fkey (
               sourceText,
-              keyOriginal
+              keyOriginal,
+              youtubeLink,
+              spotifyLink
             )
           )
         ),

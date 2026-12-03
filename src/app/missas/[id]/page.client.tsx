@@ -3,9 +3,10 @@
 import { useEffect, useState } from 'react';
 import EditMassModal from '@/components/EditMassModal';
 import ExportOptionsModal from '@/components/ExportOptionsModal';
+import { PerformanceButtons } from '@/components/music/PerformanceMode';
 import { useSession } from '@/hooks/useClerkSession';
 import { trackEvent } from '@/lib/umami';
-import { LITURGICAL_MOMENTS, LiturgicalMoment, MassItem, normalizeHiddenMoments } from '@/types/mass';
+import { LITURGICAL_MOMENT_LABELS, LITURGICAL_MOMENTS, LiturgicalMoment, MassItem, normalizeHiddenMoments } from '@/types/mass';
 import { AddSongDialog } from './AddSongDialog';
 import { MassHeader } from './MassHeader';
 import { MomentSection } from './MomentSection';
@@ -31,6 +32,18 @@ export default function MassPageClient({ initialMass }: { initialMass: InitialMa
     trackEvent('mass_page_view', { massId: initialMass.id });
   }, [initialMass.id]);
 
+  // In the order the Mass is sung, as listed below.
+  const performance = LITURGICAL_MOMENTS.flatMap(moment => (mass.items || []).filter(item => item.moment === moment).map(item => ({
+    id: item.id,
+    title: item.song?.title || 'Música desconhecida',
+    source: item.song?.currentVersion?.sourceText || '',
+    section: LITURGICAL_MOMENT_LABELS[moment],
+    note: item.note,
+    transpose: item.transpose || 0,
+    youtubeLink: item.song?.currentVersion?.youtubeLink,
+    spotifyLink: item.song?.currentVersion?.spotifyLink,
+  })));
+
   const openAddSong = (moment: LiturgicalMoment) => {
     setSelectedMoment(moment);
     setShowAddSong(true);
@@ -48,6 +61,7 @@ export default function MassPageClient({ initialMass }: { initialMass: InitialMa
     <div className="min-h-screen bg-white">
       <MassHeader
         mass={mass}
+        perform={<PerformanceButtons title={mass.name} songs={performance} onSaveTranspose={canEdit ? page.saveTone : undefined} />}
         canEdit={canEdit}
         canDelete={isOwner || isAdmin}
         deleting={page.isDeleting}

@@ -115,7 +115,7 @@ export default function SuggestionPage() {
           </>
         }
       >
-        {corrected.type === SongType.ACORDES && <SongComposer value={corrected.markdown} song={corrected} onChange={markdown => update({ markdown })} />}
+        {corrected.type === SongType.ACORDES && <SongComposer value={corrected.markdown} onChange={markdown => update({ markdown })} />}
       </SongStudio>
     );
   }

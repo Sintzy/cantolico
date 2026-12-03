@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Eye, PencilLine } from "lucide-react";
 
 import {
@@ -11,24 +11,19 @@ import { EditorToolbar, ToolButton } from "./EditorToolbar";
 import { HighlightedTextarea } from "./HighlightedTextarea";
 import { LegacyFixDialog } from "./LegacyFixDialog";
 import { PreviewPane } from "./PreviewPane";
-import { RehearsalMode } from "./RehearsalMode";
 import { applyExternalEdit, lineIndexAt, offsetOfLine, replaceRange } from "./textarea-edits";
 
 interface SongComposerProps {
   value: string;
   onChange: (value: string) => void;
   id?: string;
-  /** The song around the lyrics, for rehearsal mode. */
-  song?: { title: string; youtubeLink: string; spotifyLink: string; mediaUrl?: string };
 }
 
 /**
  * The song editor used everywhere songs are written: lyrics with [bracketed]
  * chords on the left, the published result on the right.
  */
-export function SongComposer({ value, onChange, id = "song-source", song }: SongComposerProps) {
-  const [rehearsing, setRehearsing] = useState(false);
-  const stopRehearsing = useCallback(() => setRehearsing(false), []);
+export function SongComposer({ value, onChange, id = "song-source" }: SongComposerProps) {
   const field = useRef<HTMLTextAreaElement>(null);
   const [cursor, setCursor] = useState(0);
   const [view, setView] = useState<"write" | "preview">("write");
@@ -145,7 +140,6 @@ export function SongComposer({ value, onChange, id = "song-source", song }: Song
           onWrap={wrap}
           onSnippet={snippet}
           onTranspose={transpose}
-          onRehearse={() => setRehearsing(true)}
           onGroupRows={() => setReviewing(true)}
           onHistory={command => { field.current?.focus(); document.execCommand(command); }}
           onToggleFocus={() => setFocused(current => !current)}
@@ -197,18 +191,6 @@ export function SongComposer({ value, onChange, id = "song-source", song }: Song
           </ul>
         </details>
       )}
-
-      <RehearsalMode
-        key={rehearsing ? "rehearsing" : "idle"}
-        open={rehearsing}
-        onClose={stopRehearsing}
-        title={song?.title ?? ""}
-        source={value}
-        youtubeLink={song?.youtubeLink}
-        spotifyLink={song?.spotifyLink}
-        mediaUrl={song?.mediaUrl}
-        onApplyKey={semitones => { transpose(semitones); setRehearsing(false); }}
-      />
 
       <LegacyFixDialog
         key={reviewing ? "open" : "closed"}

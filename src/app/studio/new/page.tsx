@@ -141,7 +141,7 @@ export default function NewSongPage() {
       }
     >
       {draft.pending && <DraftBanner title={draft.pending.title} onRestore={draft.restore} onDiscard={draft.discard} />}
-      {!isScore && <SongComposer value={song.markdown} song={song} onChange={markdown => update({ markdown })} />}
+      {!isScore && <SongComposer value={song.markdown} onChange={markdown => update({ markdown })} />}
       <Card title={isScore ? "Partitura (PDF) e áudio" : "Anexos (opcional)"}>
         <p className="text-sm text-stone-500">Dá uma descrição a cada ficheiro: só os ficheiros com descrição são enviados.</p>
         <FileManager mode="create" onChange={setFiles} />

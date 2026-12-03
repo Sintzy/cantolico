@@ -50,7 +50,8 @@ export default async function PlaylistPage({ params }: PlaylistPageProps) {
         id,
         title,
         slug,
-        tags
+        tags,
+        SongVersion!Song_currentVersionId_fkey (sourceText, youtubeLink, spotifyLink)
       `)
       .in('id', songIds);
 
@@ -72,6 +73,7 @@ export default async function PlaylistPage({ params }: PlaylistPageProps) {
         title: song.title,
         slug: song.slug,
         tags: Array.isArray(song.tags) ? song.tags : [],
+        version: (Array.isArray(song.SongVersion) ? song.SongVersion[0] : song.SongVersion) ?? null,
       } : null,
     };
   });

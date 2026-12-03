@@ -57,6 +57,8 @@ function MassSummary({ mass }: { mass: Mass }) {
 
 interface MassHeaderProps {
   mass: Mass;
+  /** Rehearsal and celebration entry points. */
+  perform: React.ReactNode;
   canEdit: boolean;
   canDelete: boolean;
   deleting: boolean;
@@ -66,7 +68,7 @@ interface MassHeaderProps {
   onDelete: () => void;
 }
 
-export function MassHeader({ mass, canEdit, canDelete, deleting, onExport, onEdit, onDuplicate, onDelete }: MassHeaderProps) {
+export function MassHeader({ mass, perform, canEdit, canDelete, deleting, onExport, onEdit, onDuplicate, onDelete }: MassHeaderProps) {
   return (
     <PageHeader
       eyebrow="Planificação Litúrgica"
@@ -75,6 +77,7 @@ export function MassHeader({ mass, canEdit, canDelete, deleting, onExport, onEdi
       description={<MassSummary mass={mass} />}
       actions={
         <>
+          {perform}
           <Button type="button" variant="outline" className="h-11 gap-1.5 border-stone-200 text-stone-700" onClick={onExport}>
             <Download className="h-4 w-4" aria-hidden="true" /> Exportar
           </Button>

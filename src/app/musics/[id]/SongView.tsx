@@ -22,7 +22,7 @@ import { SongContributors, SongTools } from './SongTools';
 import { ControlsCard, DiagramsCard, MAX_TRANSPOSE_SEMITONES, SongInfo, type SongControls } from './SongSidebar';
 import { SectionTitle } from './titles';
 import { useMassContext, type MassLink } from './useMassContext';
-import { useStageSettings } from './useStageSettings';
+import { useStageSettings } from '@/components/music/useStageSettings';
 
 const ScrollToTopButton = dynamic(() => import('@/components/ScrollToTopButton'), { ssr: false });
 

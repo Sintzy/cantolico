@@ -132,6 +132,8 @@ export interface MassItem {
     currentVersion?: {
       sourceText?: string | null;
       keyOriginal?: string | null;
+      youtubeLink?: string | null;
+      spotifyLink?: string | null;
     } | null;
   } | null;
 }

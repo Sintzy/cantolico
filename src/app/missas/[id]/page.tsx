@@ -84,7 +84,9 @@ async function getMass(id: string, userId?: number, userEmail?: string, userRole
           capo,
           SongVersion!Song_currentVersionId_fkey (
             sourceText,
-            keyOriginal
+            keyOriginal,
+            youtubeLink,
+            spotifyLink
           )
         )
       ),

@@ -11,7 +11,7 @@ import { getInstrumentLabel } from '@/lib/constants';
 import type { PublicSong } from '@/lib/data/songs';
 import { formatKeyLabel } from '@/lib/music';
 import { trackEvent } from '@/lib/umami';
-import type { useStageSettings } from './useStageSettings';
+import type { useStageSettings } from '@/components/music/useStageSettings';
 import { SidebarTitle } from './titles';
 
 const ChordDiagrams = dynamic(() => import('@/components/ChordDiagrams'), { ssr: false });

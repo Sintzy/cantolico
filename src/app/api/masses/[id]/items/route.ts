@@ -95,7 +95,9 @@ export const POST = withRoute({ auth: 'user' }, async (request: NextRequest, con
           capo,
           SongVersion!Song_currentVersionId_fkey (
             sourceText,
-            keyOriginal
+            keyOriginal,
+            youtubeLink,
+            spotifyLink
           )
         )
       `)
@@ -184,7 +186,9 @@ export const GET = async (request: NextRequest, context: RouteParams) => {
           capo,
           SongVersion!Song_currentVersionId_fkey (
             sourceText,
-            keyOriginal
+            keyOriginal,
+            youtubeLink,
+            spotifyLink
           )
         )
       `)

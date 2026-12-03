@@ -92,7 +92,7 @@ export default function StudioSongPage() {
       }
     >
       {!canPublish && studio.blocked && <Notice tone="warning">{studio.blocked}</Notice>}
-      {song.type === SongType.ACORDES && <SongComposer value={song.markdown} song={song} onChange={markdown => update({ markdown })} />}
+      {song.type === SongType.ACORDES && <SongComposer value={song.markdown} onChange={markdown => update({ markdown })} />}
       {canPublish && (
         <Card title={song.type === SongType.PARTITURA ? "Partituras (PDF)" : "Ficheiros (PDF e MP3)"}>
           <p className="text-sm text-stone-500">Os ficheiros são guardados de imediato e não fazem parte do histórico de versões.</p>
