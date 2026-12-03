@@ -306,3 +306,17 @@ test('minor keys transpose and read as minor', () => {
   assert.equal(transposeKey('Dó', 2), 'Dó');
   assert.equal(formatKeyLabel('Em'), 'Em (Mi menor)');
 });
+
+// ---- pinned before click-to-place chords ------------------------------------
+
+test('pinned: an inline chord at the start of a bold line stays inline and bold', () => {
+  const [line] = parseSong('**[G]Comei do Pão**').lines;
+  assert.equal(line.kind, 'lyric');
+  assert.match(render('**[G]Comei do Pão**'), /<strong>Comei do Pão<\/strong>/);
+});
+
+test('pinned: a row inserted between bold chorus lines belongs to the line below', () => {
+  const source = '**Comei do Pão,\n[C][G]\nbebei do vinho**';
+  assert.deepEqual(kinds(source), ['lyric', 'lyric']);
+  assert.equal((render(source).match(/<strong>/g) ?? []).length >= 2, true);
+});

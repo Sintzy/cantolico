@@ -6,12 +6,13 @@ import { AlertTriangle, Eye, PencilLine } from "lucide-react";
 import {
   detectKey, explainLine, extractChords, formatKeyLabel, parseSong, proposeLegacyFixes, suggestChords, transposeSource,
 } from "@/lib/music";
+import { ChordPlacer } from "./ChordPlacer";
 import { EditorToolbar, ToolButton } from "./EditorToolbar";
 import { HighlightedTextarea } from "./HighlightedTextarea";
 import { LegacyFixDialog } from "./LegacyFixDialog";
 import { PreviewPane } from "./PreviewPane";
 import { RehearsalMode } from "./RehearsalMode";
-import { lineIndexAt, offsetOfLine, replaceRange } from "./textarea-edits";
+import { applyExternalEdit, lineIndexAt, offsetOfLine, replaceRange } from "./textarea-edits";
 
 interface SongComposerProps {
   value: string;
@@ -32,6 +33,7 @@ export function SongComposer({ value, onChange, id = "song-source", song }: Song
   const [cursor, setCursor] = useState(0);
   const [view, setView] = useState<"write" | "preview">("write");
   const [focused, setFocused] = useState(false);
+  const [placing, setPlacing] = useState(false);
 
   const chords = useMemo(() => suggestChords(value), [value]);
   const warnings = useMemo(() => parseSong(value).warnings, [value]);
@@ -79,6 +81,10 @@ export function SongComposer({ value, onChange, id = "song-source", song }: Song
   };
 
   const transpose = (semitones: number) => replaceAll(transposeSource(value, semitones));
+
+  const place = (next: string) => {
+    if (field.current && next !== value) applyExternalEdit(field.current, next, onChange);
+  };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     const element = event.currentTarget;
@@ -133,6 +139,8 @@ export function SongComposer({ value, onChange, id = "song-source", song }: Song
           chords={chords}
           legacyLines={fixes.length}
           focused={focused}
+          placing={placing}
+          onTogglePlacing={() => { setPlacing(current => !current); setView(placing ? "write" : "preview"); }}
           onInsertChord={insertChord}
           onWrap={wrap}
           onSnippet={snippet}
@@ -146,7 +154,7 @@ export function SongComposer({ value, onChange, id = "song-source", song }: Song
 
       <div className="flex gap-1 border-b border-stone-200 p-1.5 xl:hidden">
         {tab("write", "Escrever", PencilLine)}
-        {tab("preview", "Pré-visualizar", Eye)}
+        {tab("preview", placing ? "Colocar acordes" : "Pré-visualizar", Eye)}
       </div>
 
       <div className="grid flex-1 xl:grid-cols-2 xl:divide-x xl:divide-stone-200">
@@ -164,7 +172,7 @@ export function SongComposer({ value, onChange, id = "song-source", song }: Song
           />
         </div>
         <div className={`${view === "preview" ? "block" : "hidden"} min-w-0 xl:block`}>
-          <PreviewPane source={value} />
+          {placing ? <ChordPlacer source={value} onChange={place} /> : <PreviewPane source={value} />}
         </div>
       </div>
 

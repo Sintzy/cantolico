@@ -1,6 +1,6 @@
 "use client";
 
-import { Bold, ChevronDown, Headphones, Italic, Maximize2, Minimize2, Minus, Plus, Redo2, Undo2, Wand2 } from "lucide-react";
+import { Bold, ChevronDown, Headphones, Italic, Maximize2, Minimize2, Minus, MousePointerClick, Plus, Redo2, Undo2, Wand2 } from "lucide-react";
 
 import { ChordGuideButton } from "@/components/ChordGuidePopup";
 import {
@@ -33,6 +33,8 @@ interface EditorToolbarProps {
   chords: { used: string[]; inKey: string[] };
   legacyLines: number;
   focused: boolean;
+  placing: boolean;
+  onTogglePlacing: () => void;
   onInsertChord: (chord: string) => void;
   onWrap: (marker: string) => void;
   onSnippet: (text: string) => void;
@@ -74,6 +76,9 @@ export function EditorToolbar(props: EditorToolbarProps) {
         <ToolButton label="Descer a música meio tom" onClick={() => props.onTranspose(-1)}><Minus className="h-4 w-4" /></ToolButton>
         <ToolButton label="Subir a música meio tom" onClick={() => props.onTranspose(1)}><Plus className="h-4 w-4" /></ToolButton>
         <div className="ml-auto flex items-center gap-1">
+          <ToolButton label="Colocar acordes a carregar nas sílabas" data-command="Colocar acordes com o rato" aria-pressed={props.placing} onClick={props.onTogglePlacing}>
+            <MousePointerClick className="h-4 w-4" /> Colocar
+          </ToolButton>
           <ToolButton label="Modo ensaio: ouvir e experimentar tons" data-command="Abrir o modo ensaio" onClick={props.onRehearse}>
             <Headphones className="h-4 w-4" /> Ensaiar
           </ToolButton>

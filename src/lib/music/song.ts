@@ -147,6 +147,22 @@ function rowSpacing(line: string): 'grouped' | 'spaced' | 'mixed' {
   return spaced === gaps.length ? 'spaced' : 'mixed';
 }
 
+/** How the parser reads one source line on its own. Used by editing tools. */
+export type LineShape =
+  | { kind: 'blank' | 'section' | 'lyric' }
+  /** A chord row; only a bare `grouped` row can belong to the lyric below. */
+  | { kind: 'row'; spacing: 'grouped' | 'spaced' | 'mixed' };
+
+export function lineShape(raw: string): LineShape {
+  const trimmed = raw.replace(LEGACY_MARKER, '').trim();
+  if (!trimmed) return { kind: 'blank' };
+  const plain = stripMarkers(trimmed).trim();
+  if (SECTION.test(plain)) return { kind: 'section' };
+  const prefix = SECTION_PREFIX.exec(plain);
+  if (prefix && isChordRow(tokenize(plain.slice(prefix[0].length)))) return { kind: 'row', spacing: 'spaced' };
+  return isChordRow(tokenize(trimmed)) ? { kind: 'row', spacing: rowSpacing(stripMarkers(trimmed)) } : { kind: 'lyric' };
+}
+
 // ---------------------------------------------------------------------------
 // Text formatting
 // ---------------------------------------------------------------------------

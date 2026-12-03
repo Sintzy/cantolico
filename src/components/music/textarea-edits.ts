@@ -23,3 +23,21 @@ export const lineIndexAt = (value: string, offset: number) => value.slice(0, off
 
 export const offsetOfLine = (value: string, index: number) =>
   value.split('\n').slice(0, index).reduce((sum, line) => sum + line.length + 1, 0);
+
+/**
+ * Applies an edit made outside the textarea (such as placing a chord) as one
+ * undoable change, leaving the page and the keyboard focus where they were.
+ */
+export function applyExternalEdit(field: HTMLTextAreaElement, next: string, onChange: (value: string) => void) {
+  const current = field.value;
+  let start = 0;
+  while (start < current.length && current[start] === next[start]) start++;
+  let tail = 0;
+  while (tail < current.length - start && tail < next.length - start && current[current.length - 1 - tail] === next[next.length - 1 - tail]) tail++;
+  const focused = document.activeElement as HTMLElement | null;
+  const { scrollX, scrollY } = window;
+  const restore = () => { focused?.focus({ preventScroll: true }); window.scrollTo(scrollX, scrollY); };
+  replaceRange(field, start, current.length - tail, next.slice(start, next.length - tail), onChange);
+  restore();
+  requestAnimationFrame(restore);
+}
