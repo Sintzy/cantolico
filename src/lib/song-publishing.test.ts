@@ -87,6 +87,21 @@ test('a partial failure removes what was created and reopens the submission', as
   assert.equal(tables.SongSubmission[0].status, 'PENDING');
 });
 
+test('imported submissions keep their older ids and can be published', async () => {
+  const { db, tables, objects } = fakeDb();
+  const imported = 'cmer1jykk000lmals8bh1c86k';
+  tables.SongSubmission[0].id = imported;
+  objects.clear();
+  await publishSubmission(db, { submissionId: imported, reviewerId: 1 });
+  assert.equal(tables.Song[0].id, songIdForSubmission(imported));
+  assert.equal(tables.SongSubmission[0].status, 'APPROVED');
+});
+
+test('an id that could leave its storage folder is refused', async () => {
+  const { db } = fakeDb();
+  await assert.rejects(publishSubmission(db, { submissionId: '../songs', reviewerId: 1 }), PublishError);
+});
+
 test('invalid edits are refused before the submission is claimed', async () => {
   const { db, tables } = fakeDb();
   await assert.rejects(publishSubmission(db, { submissionId, reviewerId: 1, overrides: { title: ' ' } }), PublishError);

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { adminSupabase as supabase } from "@/lib/supabase-admin";
 import { logApiRequestError, logUnauthorizedAccess, logForbiddenAccess, toErrorContext, logUserAction } from '@/lib/logging-helpers';
 import { sendEmail, createRejectionEmailTemplate } from '@/lib/email';
-import { isUuid } from '@/lib/postgrest';
+import { isSafeId } from '@/lib/postgrest';
 import type { ClerkSession } from '@/lib/api-middleware';
 import { withRoute } from '@/lib/api/route';
 import { denyAll } from '@/lib/admin-auth';
@@ -18,7 +18,7 @@ async function POSTHandler(
     
 
     const { id } = await params;
-    if (!isUuid(id)) {
+    if (!isSafeId(id)) {
       return NextResponse.json({ error: 'Submissão não encontrada' }, { status: 404 });
     }
     const body = await req.json().catch(() => null);

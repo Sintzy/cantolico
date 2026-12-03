@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { adminSupabase as supabase } from "@/lib/supabase-admin";
-import { isUuid } from "@/lib/postgrest";
+import { isSafeId } from "@/lib/postgrest";
 import { denyAll, requireReviewer } from '@/lib/admin-auth';
 
 const DENIAL = denyAll({ status: 403, error: 'Acesso negado' });
@@ -14,7 +14,7 @@ export async function GET(
     if (denied) return denied;
 
     const { id } = await params;
-    if (!isUuid(id)) {
+    if (!isSafeId(id)) {
       return NextResponse.json({ error: 'Submissão não encontrada' }, { status: 404 });
     }
 
