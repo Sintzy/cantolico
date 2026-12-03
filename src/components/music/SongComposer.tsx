@@ -175,7 +175,7 @@ export function SongComposer({ value, stored, onChange, id = "song-source" }: So
       </div>
 
       <div id={`${id}-status`} className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-stone-200 bg-stone-50 px-4 py-2.5 text-xs text-stone-600">
-        <span><strong className="font-semibold text-stone-900">Linha {line + 1}:</strong> {explainLine(saved, line)}</span>
+        {!placing && <span><strong className="font-semibold text-stone-900">Linha {line + 1}:</strong> {explainLine(saved, line)}</span>}
         <span className="ml-auto tabular-nums">Tom: {formatKeyLabel(key)} · {chordCount} acordes diferentes</span>
       </div>
 

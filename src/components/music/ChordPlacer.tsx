@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ArrowRight, ArrowUpToLine, Move, Trash2, X } from "lucide-react";
 
 import {
@@ -16,7 +16,7 @@ type Selection =
   | null;
 
 const chip = "rounded-md border border-transparent px-1 font-mono text-sm font-semibold text-blue-700 hover:border-rose-300 hover:bg-rose-50 aria-pressed:border-rose-700 aria-pressed:bg-rose-50 dark:text-blue-300";
-const action = "inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 text-sm font-medium text-stone-700 hover:bg-stone-50";
+const action = "inline-flex h-10 min-w-10 items-center justify-center gap-1.5 rounded-lg px-2 text-sm font-medium text-stone-600 hover:bg-stone-100 hover:text-stone-900";
 
 /**
  * Chords placed by pointing: pick a syllable (or a line, for chords above it),
@@ -36,15 +36,6 @@ export function ChordPlacer({ source, onChange }: { source: string; onChange: (n
   useEffect(() => setSelection(null), [source]);
 
   const moving = selection?.kind === "chord" && selection.moving ? selection.ref : null;
-
-  // The picker sticks to the bottom of the screen: never let it cover what was picked.
-  const lyrics = useRef<HTMLDivElement>(null);
-  const bar = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const picked = lyrics.current?.querySelector('[aria-pressed="true"]')?.getBoundingClientRect();
-    const covered = picked && bar.current ? picked.bottom + 8 - bar.current.getBoundingClientRect().top : 0;
-    if (covered > 0) window.scrollBy({ top: covered });
-  }, [selection]);
 
   const pickSpot = (line: number, offset: number, text: string) => {
     if (moving) onChange(moveChord(source, moving, mode === "above" ? { line, above: true } : { line, offset }));
@@ -127,64 +118,70 @@ export function ChordPlacer({ source, onChange }: { source: string; onChange: (n
     );
   };
 
-  const prompt = !selection
-    ? mode === "inline" ? "Carrega numa sílaba para pôr um acorde, ou num acorde para o mudar." : "Carrega numa linha para lhe juntar acordes por cima."
-    : selection.kind === "spot" ? `Acorde em “${selection.text || "fim da linha"}”:`
-      : selection.kind === "line" ? `Acorde por cima da linha ${selection.line + 1}:`
-        : selection.moving ? `Carrega no novo sítio do ${selection.ref.name}.` : `${selection.ref.name} · mudar para:`;
+  const picked = !selection || moving ? null : selection.kind === "chord" ? selection.ref.line : selection.line;
+  const title = !selection ? ""
+    : selection.kind === "spot" ? `Acorde em “${selection.text || "fim da linha"}”`
+      : selection.kind === "line" ? `Acorde por cima da linha ${selection.line + 1}`
+        : `Mudar ${selection.ref.name}`;
+
+  /** Opens right under what was picked, so the eyes never leave the line. */
+  const picker = selection && (
+    <div role="group" aria-label={title} onKeyDown={event => { if (event.key === "Escape") setSelection(null); }} className="my-2 max-w-xl space-y-2 rounded-xl border border-stone-200 bg-stone-50 p-2">
+      <div className="flex items-center gap-1">
+        <p role="status" className="min-w-0 flex-1 truncate px-1 text-sm font-medium text-stone-700">{title}</p>
+        {selection.kind === "chord" && (
+          <>
+            <button type="button" className={action} onClick={() => setSelection({ ...selection, moving: true })} aria-label="Mover" title="Mover"><Move className="h-4 w-4" aria-hidden="true" /></button>
+            {selection.row ? (
+              <>
+                <button type="button" className={action} onClick={() => onChange(swapChord(source, selection.ref, -1))} aria-label="Trocar com o anterior" title="Trocar com o anterior"><ArrowLeft className="h-4 w-4" aria-hidden="true" /></button>
+                <button type="button" className={action} onClick={() => onChange(swapChord(source, selection.ref, 1))} aria-label="Trocar com o seguinte" title="Trocar com o seguinte"><ArrowRight className="h-4 w-4" aria-hidden="true" /></button>
+              </>
+            ) : (
+              <button type="button" className={action} onClick={() => onChange(moveChord(source, selection.ref, { line: selection.ref.line, above: true }))} aria-label="Pôr por cima" title="Pôr por cima"><ArrowUpToLine className="h-4 w-4" aria-hidden="true" /></button>
+            )}
+            <button type="button" className={`${action} !text-rose-700`} onClick={() => onChange(removeChord(source, selection.ref))} aria-label="Apagar" title="Apagar"><Trash2 className="h-4 w-4" aria-hidden="true" /></button>
+          </>
+        )}
+        <button type="button" onClick={() => setSelection(null)} aria-label="Cancelar" className={action}><X className="h-4 w-4" aria-hidden="true" /></button>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {palette.map(chord => (
+          <button key={chord} type="button" onClick={() => choose(chord)} className="h-10 min-w-11 rounded-lg border border-stone-200 bg-white px-2.5 font-mono text-sm font-semibold text-blue-700 hover:border-rose-300 hover:bg-rose-50 dark:text-blue-300">
+            {chord}
+          </button>
+        ))}
+        <form onSubmit={event => { event.preventDefault(); choose(custom); }}>
+          <input value={custom} onChange={event => setCustom(event.target.value)} aria-label="Outro acorde" aria-invalid={custom !== "" && !parseChord(custom)} placeholder="Outro…" maxLength={20} className="h-10 w-24 rounded-lg border border-stone-200 bg-white px-3 font-mono text-sm text-stone-900 aria-[invalid=true]:text-rose-700" />
+        </form>
+      </div>
+    </div>
+  );
 
   return (
     <div className="flex min-w-0 flex-col">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 bg-white px-3 py-1.5">
-        <span className="text-xs font-medium uppercase tracking-widest text-stone-500">Colocar acordes</span>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-stone-100 px-3 py-1.5">
         <div role="group" aria-label="Onde ficam os acordes" className="inline-flex gap-1 rounded-lg bg-stone-100 p-1">
-          {([["inline", "No meio da letra"], ["above", "Por cima da linha"]] as const).map(([value, label]) => (
-            <button key={value} type="button" aria-pressed={mode === value} onClick={() => { setMode(value); if (!moving) setSelection(null); }} className="min-h-9 rounded-md px-3 text-sm font-medium text-stone-600 aria-pressed:bg-white aria-pressed:text-stone-900 aria-pressed:shadow-sm">
+          {([["inline", "Na letra"], ["above", "Por cima"]] as const).map(([value, label]) => (
+            <button key={value} type="button" aria-pressed={mode === value} onClick={() => { setMode(value); if (!moving) setSelection(null); }} className="min-h-8 rounded-md px-3 text-sm font-medium text-stone-600 aria-pressed:bg-white aria-pressed:text-stone-900 aria-pressed:shadow-sm">
               {label}
             </button>
           ))}
         </div>
+        {moving ? (
+          <p role="status" className="flex items-center gap-1 text-sm font-medium text-rose-700">
+            Carrega no novo sítio do {moving.name}.
+            <button type="button" onClick={() => setSelection(null)} className="min-h-9 rounded-md px-2 text-stone-600 underline">Cancelar</button>
+          </p>
+        ) : (
+          <p className="text-xs text-stone-500">{mode === "inline" ? "Carrega numa sílaba ou num acorde." : "Carrega numa linha ou num acorde."}</p>
+        )}
       </div>
 
-      <div ref={lyrics} className="min-h-[22rem] flex-1 p-4 leading-relaxed sm:p-6">
-        {source.trim() ? lines.map(renderLine) : <p className="py-16 text-center text-sm text-stone-500">Escreve primeiro a letra; depois coloca aqui os acordes.</p>}
-      </div>
-
-      <div ref={bar} className="sticky bottom-16 z-20 space-y-2 border-t border-stone-200 bg-white p-3" onKeyDown={event => { if (event.key === "Escape") setSelection(null); }}>
-        <div className="flex items-center justify-between gap-2">
-          <p role="status" className="text-sm text-stone-600">{prompt}</p>
-          {selection && (
-            <button type="button" onClick={() => setSelection(null)} aria-label="Cancelar" className="flex h-9 w-9 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100">
-              <X className="h-4 w-4" aria-hidden="true" />
-            </button>
-          )}
-        </div>
-        {selection && !moving && (
-          <div className="flex items-center gap-1.5 overflow-x-auto [&>*]:shrink-0 sm:flex-wrap">
-            {palette.map(chord => (
-              <button key={chord} type="button" onClick={() => choose(chord)} className="h-10 rounded-lg border border-stone-200 bg-white px-3 font-mono text-sm font-semibold text-blue-700 hover:border-rose-300 hover:bg-rose-50 dark:text-blue-300">
-                {chord}
-              </button>
-            ))}
-            <form onSubmit={event => { event.preventDefault(); choose(custom); }}>
-              <input value={custom} onChange={event => setCustom(event.target.value)} aria-label="Outro acorde" aria-invalid={custom !== "" && !parseChord(custom)} placeholder="Outro…" maxLength={20} className="h-10 w-24 rounded-lg border border-stone-200 bg-white px-3 font-mono text-sm text-stone-900 aria-[invalid=true]:text-rose-700" />
-            </form>
-          </div>
-        )}
-        {selection?.kind === "chord" && !selection.moving && (
-          <div className="flex flex-wrap gap-1.5">
-            <button type="button" className={action} onClick={() => setSelection({ ...selection, moving: true })}><Move className="h-4 w-4" aria-hidden="true" /> Mover</button>
-            {selection.row ? (
-              <>
-                <button type="button" className={action} onClick={() => onChange(swapChord(source, selection.ref, -1))} aria-label="Trocar com o anterior"><ArrowLeft className="h-4 w-4" aria-hidden="true" /></button>
-                <button type="button" className={action} onClick={() => onChange(swapChord(source, selection.ref, 1))} aria-label="Trocar com o seguinte"><ArrowRight className="h-4 w-4" aria-hidden="true" /></button>
-              </>
-            ) : (
-              <button type="button" className={action} onClick={() => onChange(moveChord(source, selection.ref, { line: selection.ref.line, above: true }))}><ArrowUpToLine className="h-4 w-4" aria-hidden="true" /> Pôr por cima</button>
-            )}
-            <button type="button" className={`${action} !text-rose-700`} onClick={() => onChange(removeChord(source, selection.ref))}><Trash2 className="h-4 w-4" aria-hidden="true" /> Apagar</button>
-          </div>
-        )}
+      <div className="min-h-[22rem] flex-1 p-4 leading-relaxed sm:p-6">
+        {source.trim()
+          ? lines.map(line => <Fragment key={line.line}>{renderLine(line)}{picked === line.line && picker}</Fragment>)
+          : <p className="py-16 text-center text-sm text-stone-500">Escreve primeiro a letra; depois coloca aqui os acordes.</p>}
       </div>
     </div>
   );
