@@ -3,14 +3,15 @@
 --   mass moment and replacing liturgical suggestions.
 -- Compatibility: purely additive. The application falls back to non-transactional
 --   statements while a function is missing. Assumes text ids for Playlist,
---   PlaylistItem, Mass, MassItem and Song (checked below; the file aborts if not).
+--   PlaylistItem and Song and uuid ids for Mass and MassItem, as in production
+--   (checked below; the file aborts if not).
 -- Locking: creates functions only. At run time each function locks only the
 --   affected playlist, mass or rows.
 -- Rollback:
 --   DROP FUNCTION public.reorder_playlist_items(text, jsonb);
 --   DROP FUNCTION public.remove_playlist_item(text, text);
---   DROP FUNCTION public.duplicate_mass(text, text, integer, text, text);
---   DROP FUNCTION public.unhide_mass_moment(text, text);
+--   DROP FUNCTION public.duplicate_mass(uuid, uuid, integer, text, text);
+--   DROP FUNCTION public.unhide_mass_moment(uuid, text);
 --   DROP FUNCTION public.delete_song(text, boolean);
 --   DROP FUNCTION public.replace_liturgical_suggestions(uuid[], jsonb);
 -- Verify:
@@ -25,11 +26,12 @@ DECLARE bad text;
 BEGIN
   SELECT string_agg(table_name || '.' || column_name || ':' || data_type, ', ') INTO bad
   FROM information_schema.columns
+  JOIN (VALUES
+      ('Playlist','id','text'), ('PlaylistItem','id','text'), ('PlaylistItem','playlistId','text'),
+      ('Song','id','text'), ('Mass','id','uuid'), ('MassItem','id','uuid'), ('MassItem','massId','uuid')
+    ) AS expected(table_name, column_name, kind) USING (table_name, column_name)
   WHERE table_schema = 'public'
-    AND (table_name, column_name) IN (
-      ('Playlist','id'), ('PlaylistItem','id'), ('PlaylistItem','playlistId'),
-      ('Mass','id'), ('MassItem','id'), ('MassItem','massId'), ('Song','id'))
-    AND data_type NOT IN ('text', 'character varying');
+    AND replace(data_type, 'character varying', 'text') <> kind;
   IF bad IS NOT NULL THEN
     RAISE EXCEPTION 'Unexpected id column types, adapt the functions first: %', bad;
   END IF;
@@ -65,7 +67,7 @@ END $$;
 
 -- jsonb_populate_record copies every column without assuming its type.
 CREATE OR REPLACE FUNCTION public.duplicate_mass(
-  p_source_id text, p_new_id text, p_user_id integer, p_name text, p_date text
+  p_source_id uuid, p_new_id uuid, p_user_id integer, p_name text, p_date text
 ) RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path = public AS $$
 BEGIN
   INSERT INTO "Mass"
@@ -77,12 +79,12 @@ BEGIN
 
   INSERT INTO "MassItem"
   SELECT (jsonb_populate_record(item, jsonb_build_object(
-    'id', gen_random_uuid()::text, 'massId', p_new_id, 'addedById', p_user_id,
+    'id', gen_random_uuid(), 'massId', p_new_id, 'addedById', p_user_id,
     'createdAt', now(), 'updatedAt', now()))).*
   FROM "MassItem" item WHERE item."massId" = p_source_id;
 END $$;
 
-CREATE OR REPLACE FUNCTION public.unhide_mass_moment(p_mass_id text, p_moment text)
+CREATE OR REPLACE FUNCTION public.unhide_mass_moment(p_mass_id uuid, p_moment text)
 RETURNS void LANGUAGE sql SECURITY INVOKER SET search_path = public AS $$
   UPDATE "Mass" SET "hiddenMoments" = array_remove("hiddenMoments", p_moment)
    WHERE "id" = p_mass_id AND p_moment = ANY("hiddenMoments");
@@ -128,7 +130,7 @@ DECLARE signature text;
 BEGIN
   FOREACH signature IN ARRAY ARRAY[
     'public.reorder_playlist_items(text, jsonb)', 'public.remove_playlist_item(text, text)',
-    'public.duplicate_mass(text, text, integer, text, text)', 'public.unhide_mass_moment(text, text)',
+    'public.duplicate_mass(uuid, uuid, integer, text, text)', 'public.unhide_mass_moment(uuid, text)',
     'public.delete_song(text, boolean)', 'public.replace_liturgical_suggestions(uuid[], jsonb)']
   LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', signature);

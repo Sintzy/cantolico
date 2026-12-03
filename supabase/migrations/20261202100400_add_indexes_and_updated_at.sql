@@ -24,7 +24,14 @@ CREATE INDEX IF NOT EXISTS "Song_title_trgm_idx" ON public."Song" USING gin ("ti
 CREATE INDEX IF NOT EXISTS "Song_createdAt_idx" ON public."Song" ("createdAt" DESC);
 CREATE INDEX IF NOT EXISTS "SongVersion_songId_idx" ON public."SongVersion" ("songId");
 CREATE INDEX IF NOT EXISTS "SongFile_songVersionId_idx" ON public."SongFile" ("songVersionId");
-CREATE INDEX IF NOT EXISTS "SongFile_deletedAt_idx" ON public."SongFile" ("deletedAt") WHERE "deletedAt" IS NOT NULL;
+-- The file cleanup columns do not exist in production; index them only if they ever do.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'SongFile' AND column_name = 'deletedAt') THEN
+    CREATE INDEX IF NOT EXISTS "SongFile_deletedAt_idx" ON public."SongFile" ("deletedAt") WHERE "deletedAt" IS NOT NULL;
+  END IF;
+END $$;
 CREATE INDEX IF NOT EXISTS "Star_songId_idx" ON public."Star" ("songId");
 CREATE INDEX IF NOT EXISTS "Playlist_userId_updatedAt_idx" ON public."Playlist" ("userId", "updatedAt" DESC);
 CREATE INDEX IF NOT EXISTS "PlaylistItem_playlistId_order_idx" ON public."PlaylistItem" ("playlistId", "order");
