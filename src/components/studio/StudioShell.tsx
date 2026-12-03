@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ClipboardCheck, GitPullRequest, LayoutGrid, Plus } from "lucide-react";
+import { ClipboardCheck, FolderHeart, LayoutGrid, Library, Plus } from "lucide-react";
 
 /** While a song editor is on screen the sidebar narrows to icons, leaving room to write. */
 const LABEL = "lg:group-has-[[data-studio-editor]]/studio:sr-only";
@@ -11,11 +11,13 @@ const ICON_ONLY = "lg:group-has-[[data-studio-editor]]/studio:justify-center lg:
 /** The Studio's own navigation, below the site bar: a sidebar, or a row on small screens. */
 export function StudioShell({ isReviewer, children }: { isReviewer: boolean; children: React.ReactNode }) {
   const pathname = usePathname() ?? "";
+  const suggestion = pathname.startsWith("/studio/suggestions");
   const links = [
-    { href: "/studio", label: "Início", icon: LayoutGrid, active: pathname === "/studio" || pathname.startsWith("/studio/songs") },
-    { href: "/studio/new", label: "Novo cântico", icon: Plus, active: pathname === "/studio/new" },
-    { href: "/studio/suggestions", label: "Sugestões", icon: GitPullRequest, active: pathname.startsWith("/studio/suggestions") },
-    ...(isReviewer ? [{ href: "/studio/review", label: "Revisão", icon: ClipboardCheck, active: pathname.startsWith("/studio/review") }] : []),
+    { href: "/studio/new", label: "Novo cântico", short: "Novo", icon: Plus, active: pathname === "/studio/new" },
+    { href: "/studio", label: "Mesa", icon: LayoutGrid, active: pathname === "/studio" },
+    { href: "/studio/library", label: "Biblioteca", icon: Library, active: pathname.startsWith("/studio/library") || pathname.startsWith("/studio/songs") },
+    { href: "/studio/mine", label: "Os meus", icon: FolderHeart, active: pathname.startsWith("/studio/mine") || (suggestion && !isReviewer) },
+    ...(isReviewer ? [{ href: "/studio/review", label: "Revisão", icon: ClipboardCheck, active: pathname.startsWith("/studio/review") || suggestion }] : []),
   ];
 
   return (
@@ -35,7 +37,9 @@ export function StudioShell({ isReviewer, children }: { isReviewer: boolean; chi
               aria-current={link.active ? "page" : undefined}
               className={`flex min-h-12 flex-1 flex-col items-center justify-center gap-1 rounded-lg px-1 text-center text-xs font-medium lg:min-h-11 lg:flex-none lg:flex-row lg:justify-start lg:gap-2.5 lg:px-3 lg:text-sm text-stone-600 transition-colors hover:bg-stone-100 hover:text-stone-900 aria-[current=page]:bg-stone-100 aria-[current=page]:text-stone-900 ${ICON_ONLY}`}
             >
-              <link.icon className="h-4 w-4 shrink-0" aria-hidden="true" /> <span className={LABEL}>{link.label}</span>
+              <link.icon className="h-4 w-4 shrink-0" aria-hidden="true" /> <span className={LABEL}>
+                {"short" in link ? <><span className="lg:hidden">{link.short}</span><span className="max-lg:hidden">{link.label}</span></> : link.label}
+              </span>
             </Link>
           ))}
         </nav>

@@ -2,9 +2,8 @@
 
 import dynamic from 'next/dynamic';
 import { useState } from 'react';
-import { ChevronDown, FileText, Guitar, Music, Sun, SunDim } from 'lucide-react';
+import { ChevronDown, Guitar, Music, Sun, SunDim } from 'lucide-react';
 
-import { PremiumUserMark } from '@/components/PremiumUserMark';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -25,12 +24,11 @@ export interface SongControls {
   currentKey: string | null;
   showChords: boolean;
   setShowChords: (visible: boolean) => void;
-  openPdf: () => void;
   stage: ReturnType<typeof useStageSettings>;
 }
 
 export function ControlsCard({ controls }: { controls: SongControls }) {
-  const { transposition, transpose, currentKey, showChords, setShowChords, openPdf, stage } = controls;
+  const { transposition, transpose, currentKey, showChords, setShowChords, stage } = controls;
   return (
     <div className="bg-white rounded-xl border border-stone-200 p-5 flex flex-col gap-3">
       <SidebarTitle>Transpor Tom</SidebarTitle>
@@ -60,24 +58,15 @@ export function ControlsCard({ controls }: { controls: SongControls }) {
           {stage.keepAwake ? 'Ecrã sempre ligado' : 'Manter ecrã ligado'}
         </Button>
       )}
-      <Button className="w-full" variant="outline" onClick={openPdf}>
-        <FileText className="h-4 w-4 mr-2" aria-hidden="true" /> Gerar PDF
-      </Button>
     </div>
   );
 }
 
 export function SongInfo({ song }: { song: PublicSong }) {
-  const author = song.currentVersion?.createdBy;
   return (
     <>
       <div className="bg-white rounded-xl border border-stone-200 p-5 space-y-3 text-sm text-stone-500">
         <SidebarTitle>Informações</SidebarTitle>
-        <div className="flex items-center gap-2">
-          <FileText className="h-4 w-4" aria-hidden="true" />
-          <span className="font-medium">Enviado por:</span>
-          <PremiumUserMark name={author?.name || 'Desconhecido'} isPremium={author?.isPremium} />
-        </div>
         <div className="flex items-center gap-2">
           <Music className="h-4 w-4" aria-hidden="true" />
           <span className="font-medium">Instrumento:</span> {getInstrumentLabel(song.mainInstrument)}
@@ -87,12 +76,6 @@ export function SongInfo({ song }: { song: PublicSong }) {
             <Guitar className="h-4 w-4" aria-hidden="true" />
             <span className="font-medium">Capo:</span>
             <Badge className="bg-amber-100 text-amber-800 font-semibold">{song.capo}ª casa</Badge>
-          </div>
-        )}
-        {song.author && (
-          <div className="flex items-center gap-2">
-            <FileText className="h-4 w-4" aria-hidden="true" />
-            <span className="font-medium">Autor:</span> {song.author}
           </div>
         )}
       </div>

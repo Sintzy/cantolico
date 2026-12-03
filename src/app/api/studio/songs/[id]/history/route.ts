@@ -8,7 +8,7 @@ import { listRevisions, loadSong, StudioError } from '@/lib/studio/history';
 import { readBody, studioError } from '@/lib/studio/http';
 import { saveSong } from '@/lib/studio/save-song';
 import { stateHash } from '@/lib/studio/song-state';
-import { userNames } from '@/lib/studio/suggestions';
+import { userProfiles } from '@/lib/studio/suggestions';
 import { adminSupabase } from '@/lib/supabase-admin';
 
 type Context = { params: Promise<{ id: string }> };
@@ -20,20 +20,21 @@ async function findSong(params: Context['params']) {
   return song;
 }
 
-/** Every version of a song, for anyone signed in. People appear by name only. */
+/** Every version of a song, for anyone signed in. People appear by name and picture only. */
 export const GET = withRoute({ auth: 'user' }, async (_request, { params }: Context, session) => {
   try {
     const song = await findSong(params);
     const { available, revisions } = await listRevisions(adminSupabase, song.id);
-    const names = await userNames(adminSupabase, revisions.flatMap(revision => [revision.editorId, revision.approverId]));
+    const people = await userProfiles(adminSupabase, revisions.flatMap(revision => [revision.editorId, revision.approverId]));
     return NextResponse.json({
       available,
       song: { id: song.id, slug: song.slug, title: song.state.title, hash: stateHash(song.state) },
       canRestore: hasRole(session.user.role, 'REVIEWER'),
       revisions: revisions.map(({ editorId, approverId, suggestionId: _suggestion, songId: _song, ...revision }) => ({
         ...revision,
-        editorName: names.get(editorId!) ?? null,
-        approverName: names.get(approverId!) ?? null,
+        editorName: people.get(editorId!)?.name ?? null,
+        editorImage: people.get(editorId!)?.image ?? null,
+        approverName: people.get(approverId!)?.name ?? null,
       })),
     });
   } catch (error) {

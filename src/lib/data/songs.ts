@@ -11,7 +11,7 @@ import { parseMomentsFromPostgreSQL, parseTagsFromPostgreSQL } from '@/lib/utils
 const SONG_SELECT = `
   id, title, slug, moments, type, mainInstrument, capo, tags, author, createdAt, currentVersionId,
   SongVersion!Song_currentVersionId_fkey (
-    id, sourcePdfKey, sourceText, mediaUrl, youtubeLink, spotifyLink,
+    id, sourcePdfKey, sourceText, mediaUrl, youtubeLink, spotifyLink, createdById,
     createdBy:User!SongVersion_createdById_fkey (name, role, plan, planStatus, premiumUntil)
   )
 `;
@@ -34,6 +34,7 @@ export interface PublicSong {
     mediaUrl: string | null;
     youtubeLink: string | null;
     spotifyLink: string | null;
+    createdById: number | null;
     createdBy: { name: string | null; isPremium: boolean } | null;
   } | null;
 }

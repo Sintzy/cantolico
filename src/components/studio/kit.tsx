@@ -61,3 +61,15 @@ export function Tabs<T extends string>({ label, value, options, onChange }: {
     </div>
   );
 }
+
+/** How complete a song is, as a short bar. */
+export function QualityMeter({ score }: { score: number }) {
+  return (
+    <span className="inline-flex items-center gap-2" title={`${score}% completo`}>
+      <span className="h-1.5 w-16 overflow-hidden rounded-full bg-stone-200" aria-hidden="true">
+        <span className={`block h-full rounded-full ${score === 100 ? "bg-emerald-500" : "bg-rose-500"}`} style={{ width: `${score}%` }} />
+      </span>
+      <span className="text-xs tabular-nums text-stone-500"><span className="sr-only">Completo a </span>{score}%</span>
+    </span>
+  );
+}

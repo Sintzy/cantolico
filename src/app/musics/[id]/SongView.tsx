@@ -4,20 +4,21 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ChevronLeft, ChevronRight, Church, Download, FileText, History, Pencil, X } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Church, X } from 'lucide-react';
 
 import AddToPlaylistButton from '@/components/AddToPlaylistButton';
 import { SongSheet } from '@/components/music/SongSheet';
 import SongExportModal from '@/components/SongExportModal';
 import StarButton from '@/components/StarButton';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { ContributorStack, type ContributorView } from '@/components/Contributors';
 import { useSession } from '@/hooks/useClerkSession';
 import { getLiturgicalMomentLabel } from '@/lib/constants';
 import type { PublicSong, PublicSongFile } from '@/lib/data/songs';
 import { detectKey, transposeSource } from '@/lib/music';
 import { trackEvent } from '@/lib/umami';
 import { SongFiles, SongLinks } from './SongMedia';
+import { SongContributors, SongTools } from './SongTools';
 import { ControlsCard, DiagramsCard, MAX_TRANSPOSE_SEMITONES, SongInfo, type SongControls } from './SongSidebar';
 import { SectionTitle } from './titles';
 import { useMassContext, type MassLink } from './useMassContext';
@@ -32,9 +33,10 @@ interface SongViewProps {
   song: PublicSong;
   files: PublicSongFile[];
   filesUnavailable: boolean;
+  contributors: ContributorView[];
 }
 
-export default function SongView({ song, files, filesUnavailable }: SongViewProps) {
+export default function SongView({ song, files, filesUnavailable, contributors }: SongViewProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const massId = searchParams.get('massId');
@@ -80,57 +82,18 @@ export default function SongView({ song, files, filesUnavailable }: SongViewProp
       trackEvent('song_chords_visibility_changed', { visible });
       setShowChords(visible);
     },
-    openPdf: () => {
-      trackEvent('song_pdf_opened', {});
-      setExportOpen(true);
-    },
     stage,
   };
 
-  const original = files.find(file => file.fileType === 'PDF');
   const role = session?.user?.role;
   const canPublish = role === 'ADMIN' || role === 'REVIEWER';
   const massHref = (link: MassLink) => `/musics/${link.slug}?massId=${massId}`;
-
-  const actions = (compact: boolean) => {
-    const label = (text: string) => <span className={compact ? 'sr-only' : ''}>{text}</span>;
-    const props = compact
-      ? { variant: 'ghost' as const, className: 'min-h-11 min-w-11 text-stone-700' }
-      : { variant: 'outline' as const, size: 'sm' as const, className: 'gap-1.5' };
-    return (
-      <>
-        <StarButton songId={song.id} />
-        <AddToPlaylistButton songId={song.id} />
-        {!isScore && (
-          <Button {...props} onClick={controls.openPdf}>
-            <FileText className="h-4 w-4" aria-hidden="true" /> {label('PDF')}
-          </Button>
-        )}
-        {original && (
-          <Button asChild {...props}>
-            <a href={original.signedUrl} target="_blank" rel="noopener noreferrer">
-              <Download className="h-4 w-4" aria-hidden="true" /> {label('Original')}
-            </a>
-          </Button>
-        )}
-        {session?.user && (
-          <>
-            <Button asChild {...props}>
-              <Link href={`/studio/songs/${song.id}`} prefetch={false}>
-                <Pencil className="h-4 w-4" aria-hidden="true" /> {label(canPublish ? 'Editar' : 'Sugerir alteração')}
-              </Link>
-            </Button>
-            <Button asChild {...props}>
-              <Link href={`/studio/songs/${song.id}/history`} prefetch={false}>
-                <History className="h-4 w-4" aria-hidden="true" /> {label('Histórico')}
-              </Link>
-            </Button>
-          </>
-        )}
-      </>
-    );
+  const openExport = () => {
+    trackEvent('song_pdf_opened', {});
+    setExportOpen(true);
   };
 
+  const tools = <SongTools songId={song.id} canPublish={canPublish} onExport={!isScore && source ? openExport : undefined} />;
   return (
     <div className="relative w-full min-h-screen bg-white">
       <header className="border-b border-stone-100 bg-white pt-20 pb-8">
@@ -143,20 +106,31 @@ export default function SongView({ song, files, filesUnavailable }: SongViewProp
             >
               <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Voltar
             </button>
-            <div className="hidden sm:flex items-center gap-2">{actions(false)}</div>
+            <div className="hidden sm:flex items-center gap-2">
+              <StarButton songId={song.id} />
+              <AddToPlaylistButton songId={song.id} />
+            </div>
           </div>
           <div className="flex items-center gap-3 mb-3">
             <span className="text-rose-700 text-sm" aria-hidden="true">✝</span>
             <span className="h-px w-6 bg-stone-300" />
             <span className="text-xs font-medium tracking-[0.18em] text-stone-500 uppercase">Cântico</span>
           </div>
-          <h1 className="font-display text-3xl sm:text-4xl md:text-5xl text-stone-900 leading-tight mb-4">{song.title}</h1>
-          <div className="flex flex-wrap gap-1.5">
+          <h1 className="font-display text-3xl sm:text-4xl md:text-5xl text-stone-900 leading-tight">{song.title}</h1>
+          {song.author && <p className="mt-2 text-stone-500">{song.author}</p>}
+          <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-3">
+            {song.moments.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
             {song.moments.map(moment => (
               <Badge key={moment} className="bg-stone-100 text-stone-600 font-medium px-2.5 py-0.5 text-xs">
                 {getLiturgicalMomentLabel(moment)}
               </Badge>
             ))}
+              </div>
+            )}
+            <a href="#contribuidores" className="rounded-full" aria-label="Ver contribuidores">
+              <ContributorStack people={contributors} />
+            </a>
           </div>
         </div>
       </header>
@@ -195,7 +169,8 @@ export default function SongView({ song, files, filesUnavailable }: SongViewProp
       )}
 
       <div className="fixed bottom-0 left-0 right-0 z-30 flex items-center justify-around border-t border-stone-200 bg-white px-2 py-1 shadow-lg safe-area-pb sm:hidden">
-        {actions(true)}
+        <StarButton songId={song.id} />
+        <AddToPlaylistButton songId={song.id} />
       </div>
 
       <div className="max-w-7xl mx-auto px-3 sm:px-6 md:px-8 py-6 pb-28 sm:pb-8">
@@ -203,6 +178,7 @@ export default function SongView({ song, files, filesUnavailable }: SongViewProp
           <aside className="space-y-5 lg:w-80 lg:shrink-0 order-1 lg:order-none">
             {!isScore && source && <ControlsCard controls={controls} />}
             <div className="hidden lg:block space-y-5">
+              {tools}
               <SongInfo song={song} />
               {!isScore && source && <DiagramsCard source={transposed} />}
             </div>
@@ -232,7 +208,9 @@ export default function SongView({ song, files, filesUnavailable }: SongViewProp
             <div className="lg:hidden space-y-5">
               {!isScore && source && <DiagramsCard source={transposed} />}
               <SongInfo song={song} />
+              {tools}
             </div>
+            <SongContributors people={contributors} />
           </div>
         </div>
         <ScrollToTopButton />

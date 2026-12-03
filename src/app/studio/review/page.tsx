@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { StudioButton } from "@/components/music/SongStudio";
 import { EmptyState, SongIcon, StudioPage, surface, Tabs } from "@/components/studio/kit";
 import { formatDate, Notice } from "@/components/studio/Notice";
+import { SuggestionList } from "@/components/studio/SuggestionList";
 import { requestJson, useJson } from "@/components/studio/useJson";
 import { Badge } from "@/components/ui/badge";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
@@ -49,7 +50,54 @@ function useCount(status: Tab) {
   return useJson<Page>(`${API}?limit=1${status === "all" ? "" : `&status=${status}`}`);
 }
 
-export default function ReviewQueuePage() {
+const SUGGESTION_TABS = [
+  { value: "?status=PENDING", label: "Pendentes", empty: "Não há sugestões por tratar." },
+  { value: "?status=ACCEPTED", label: "Aceites", empty: "Ainda não foi aceite nenhuma sugestão." },
+  { value: "?status=REJECTED", label: "Rejeitadas", empty: "Não há sugestões rejeitadas." },
+] as const;
+
+function SuggestionQueue() {
+  const [query, setQuery] = useState<(typeof SUGGESTION_TABS)[number]["value"]>("?status=PENDING");
+  const current = SUGGESTION_TABS.find(tab => tab.value === query)!;
+  return (
+    <>
+      <Tabs label="Estado" value={query} onChange={setQuery} options={SUGGESTION_TABS.map(({ value, label }) => ({ value, label }))} />
+      <SuggestionList key={query} query={query} empty={current.empty} />
+    </>
+  );
+}
+
+type Queue = "canticos" | "sugestoes";
+
+/** One review queue for the team: new songs and suggested changes. */
+export default function ReviewPage() {
+  const [queue, setQueue] = useState<Queue>("canticos");
+  const pending = useCount("PENDING");
+  const suggestions = useJson<{ available: boolean; suggestions: unknown[] }>("/api/studio/suggestions?status=PENDING");
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("tab") === "sugestoes") setQueue("sugestoes");
+  }, []);
+  const choose = (value: Queue) => {
+    setQueue(value);
+    window.history.replaceState(null, "", value === "sugestoes" ? "?tab=sugestoes" : window.location.pathname);
+  };
+
+  return (
+    <StudioPage title="Revisão" description="Cânticos novos e alterações sugeridas pela comunidade.">
+      <div role="tablist" aria-label="Fila de revisão" className="flex gap-6 border-b border-stone-200">
+        {([["canticos", "Cânticos novos", pending.data?.total], ["sugestoes", "Sugestões", suggestions.data?.suggestions.length]] as const).map(([value, label, count]) => (
+          <button key={value} type="button" role="tab" aria-selected={queue === value} onClick={() => choose(value)} className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-stone-500 hover:text-stone-900 aria-selected:text-stone-900 aria-selected:shadow-[inset_0_-2px_0_var(--color-rose-700)]">
+            {label}
+            {count !== undefined && <span className="rounded-full bg-stone-100 px-2 text-xs tabular-nums text-stone-600">{count}</span>}
+          </button>
+        ))}
+      </div>
+      {queue === "canticos" ? <SubmissionQueue /> : <SuggestionQueue />}
+    </StudioPage>
+  );
+}
+
+function SubmissionQueue() {
   const [tab, setTab] = useState<Tab>("PENDING");
   const [text, setText] = useState("");
   const [search, setSearch] = useState("");
@@ -89,7 +137,7 @@ export default function ReviewQueuePage() {
   const rows = list.data?.submissions;
 
   return (
-    <StudioPage title="Revisão" description="Cânticos enviados pela comunidade, à espera de entrar na biblioteca.">
+    <>
       <Tabs label="Estado" value={tab} onChange={choose(setTab)} options={TABS.map(option => ({ ...option, count: counts[option.value].data?.total }))} />
 
       <div className="flex flex-col gap-3 sm:flex-row">
@@ -171,6 +219,6 @@ export default function ReviewQueuePage() {
         reasonLabel="Motivo da rejeição"
         reasonPlaceholder="Explica o motivo da rejeição…"
       />
-    </StudioPage>
+    </>
   );
 }

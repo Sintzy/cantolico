@@ -99,6 +99,15 @@ export async function songSummaries(db: SupabaseClient, ids: string[]) {
 }
 
 /** Display names only: addresses never leave the server. */
+/** Names and pictures, for showing who did what. Nothing else about the person is read. */
+export async function userProfiles(db: SupabaseClient, ids: Array<number | null>) {
+  const unique = [...new Set(ids.filter((id): id is number => id !== null && id !== undefined))];
+  if (!unique.length) return new Map<number, { name: string; image: string | null }>();
+  const { data, error } = await db.from('User').select('id, name, image').in('id', unique);
+  check(error, 'User profiles');
+  return new Map((data ?? []).map((user: any) => [user.id as number, { name: (user.name as string) || 'Utilizador', image: (user.image as string) ?? null }]));
+}
+
 export async function userNames(db: SupabaseClient, ids: Array<number | null>) {
   const unique = [...new Set(ids.filter((id): id is number => id !== null && id !== undefined))];
   if (!unique.length) return new Map<number, string>();

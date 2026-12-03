@@ -76,7 +76,7 @@ export default function SuggestionPage() {
     return (
       <SongStudio
         eyebrow="Corrigir sugestão"
-        back={{ href: "/studio/suggestions", label: "Sugestões" }}
+        back={{ href: "/studio/suggestions", label: data.canReview ? "Revisão" : "Os meus" }}
         title={corrected.title}
         author={corrected.author}
         onTitleChange={title => update({ title })}
@@ -101,7 +101,7 @@ export default function SuggestionPage() {
   return (
     <StudioPage
       title={data.song.state.title}
-      back={{ href: "/studio/suggestions", label: "Sugestões" }}
+      back={{ href: "/studio/suggestions", label: data.canReview ? "Revisão" : "Os meus" }}
       actions={data.song.slug && (
         <Link href={`/musics/${data.song.slug}`} prefetch={false} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-stone-200 bg-white px-4 text-sm font-medium text-stone-700 hover:bg-stone-50">
           <ExternalLink className="h-4 w-4" aria-hidden="true" /> Ver cântico
