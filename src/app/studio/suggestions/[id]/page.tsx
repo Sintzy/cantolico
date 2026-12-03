@@ -6,7 +6,6 @@ import { useParams } from "next/navigation";
 import { CheckCircle2, ExternalLink, Pencil, XCircle } from "lucide-react";
 import { toast } from "sonner";
 
-import { shiftKeyName } from "@/lib/music";
 import { SongComposer } from "@/components/music/SongComposer";
 import { SongDetails } from "@/components/music/SongDetails";
 import { SongStudio, StudioButton, StudioLoading } from "@/components/music/SongStudio";
@@ -94,7 +93,7 @@ export default function SuggestionPage() {
           </>
         }
       >
-        {corrected.type === SongType.ACORDES && <SongComposer value={corrected.markdown} song={corrected} onChange={markdown => update({ markdown })} onTransposed={semitones => update({ keyOriginal: shiftKeyName(corrected.keyOriginal, semitones) })} />}
+        {corrected.type === SongType.ACORDES && <SongComposer value={corrected.markdown} song={corrected} onChange={markdown => update({ markdown })} />}
       </SongStudio>
     );
   }

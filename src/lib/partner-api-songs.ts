@@ -1,3 +1,4 @@
+import { detectKey } from '@/lib/music';
 import { z } from 'zod';
 import { LITURGICAL_MOMENTS } from '@/types/mass';
 import { absoluteUrl } from '@/lib/seo';
@@ -81,7 +82,8 @@ export function toPartnerSong(song: any) {
           source_type: version.sourceType,
           source_text: version.sourceText,
           lyrics: version.lyricsPlain,
-          key_original: version.keyOriginal,
+          // Judged from the chords; a stored value only for songs without any.
+          key_original: detectKey(version.sourceText ?? '') ?? version.keyOriginal,
           media_url: version.mediaUrl,
           spotify_url: version.spotifyLink,
           youtube_url: version.youtubeLink,

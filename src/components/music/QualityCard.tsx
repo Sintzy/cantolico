@@ -2,7 +2,6 @@
 
 import { Check, Circle } from "lucide-react";
 
-import { extractChords, keyOfChord, parseChord } from "@/lib/music";
 import { songHealth, type CheckId } from "@/lib/studio/health";
 import type { SongState } from "@/lib/studio/song-state";
 
@@ -11,7 +10,6 @@ const TARGETS: Record<CheckId, string> = {
   format: "song-warnings",
   chords: "song-source",
   moments: "song-moments",
-  key: "song-key",
   listen: "song-youtube",
   author: "song-author",
   tags: "song-tag",
@@ -26,21 +24,9 @@ function jumpTo(id: string) {
   (field as HTMLElement | null)?.focus({ preventScroll: true });
 }
 
-/**
- * What the song still lacks, with a way to fix each point. `onSetKey` lets the
- * key be taken from the first chord in one click.
- */
-export function QualityCard({ song, hasAudio = false, onSetKey, skip = [] }: {
-  song: SongState;
-  hasAudio?: boolean;
-  onSetKey?: (key: string) => void;
-  /** Checks this screen cannot fix. */
-  skip?: CheckId[];
-}) {
-  const checks = songHealth(song, { hasAudio }).checks.filter(check => !skip.includes(check.id));
-  const score = Math.round((checks.filter(check => check.done).length / checks.length) * 100);
-  const first = song.type === "ACORDES" ? parseChord(extractChords(song.markdown)[0] ?? "") : null;
-  const detected = first ? `${keyOfChord(first).root}${keyOfChord(first).minor ? "m" : ""}` : null;
+/** What the song still lacks, with a way to fix each point. */
+export function QualityCard({ song, hasAudio = false }: { song: SongState; hasAudio?: boolean }) {
+  const { checks, score } = songHealth(song, { hasAudio });
   const done = checks.filter(check => check.done).length;
 
   return (
@@ -62,20 +48,13 @@ export function QualityCard({ song, hasAudio = false, onSetKey, skip = [] }: {
                 <Check className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" /> {check.label}
               </span>
             ) : (
-              <div className="flex items-center gap-1">
-                <button type="button" onClick={() => jumpTo(TARGETS[check.id])} className="flex min-h-10 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 text-left text-sm hover:bg-stone-50">
-                  <Circle className="h-4 w-4 shrink-0 text-stone-300" aria-hidden="true" />
-                  <span className="min-w-0">
-                    <span className="block font-medium text-stone-900">{check.label}</span>
-                    {check.hint && <span className="block text-xs text-stone-500">{check.hint}</span>}
-                  </span>
-                </button>
-                {check.id === "key" && detected && onSetKey && (
-                  <button type="button" onClick={() => onSetKey(detected)} className="shrink-0 rounded-lg border border-stone-200 px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50">
-                    Usar {detected}
-                  </button>
-                )}
-              </div>
+              <button type="button" onClick={() => jumpTo(TARGETS[check.id])} className="flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2 text-left text-sm hover:bg-stone-50">
+                <Circle className="h-4 w-4 shrink-0 text-stone-300" aria-hidden="true" />
+                <span className="min-w-0">
+                  <span className="block font-medium text-stone-900">{check.label}</span>
+                  {check.hint && <span className="block text-xs text-stone-500">{check.hint}</span>}
+                </span>
+              </button>
             )}
           </li>
         ))}

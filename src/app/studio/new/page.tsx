@@ -133,7 +133,7 @@ export default function NewSongPage() {
       onAuthorChange={author => update({ author })}
       missing={missing}
       note={publishes ? "Publica sem passar por revisão" : "O rascunho fica guardado neste dispositivo"}
-      sidebar={<><QualityCard song={{ ...song, keyOriginal: "", mediaUrl: "" }} skip={["key"]} /><SongDetails value={song} onChange={update} /></>}
+      sidebar={<><QualityCard song={{ ...song, keyOriginal: "", mediaUrl: "" }} /><SongDetails value={song} onChange={update} /></>}
       actions={
         <StudioButton onClick={submit} busy={sending} disabled={missing.length > 0 || sent}>
           {publishes ? "Publicar" : "Enviar para revisão"}

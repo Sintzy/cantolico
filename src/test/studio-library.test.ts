@@ -42,7 +42,7 @@ test('library: every song with what it still lacks', async () => {
   const byId = Object.fromEntries(data.songs.map((song: { id: string }) => [song.id, song]));
   assert.equal(byId.s1.score, 100);
   assert.deepEqual(byId.s1.missing, []);
-  for (const need of ['chords', 'moments', 'key', 'listen', 'author', 'tags']) assert.ok(byId.s2.missing.includes(need), need);
+  for (const need of ['chords', 'moments', 'listen', 'author', 'tags']) assert.ok(byId.s2.missing.includes(need), need);
   assert.equal(db.writes.length, 0);
 });
 

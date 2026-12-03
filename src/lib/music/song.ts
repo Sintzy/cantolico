@@ -15,8 +15,8 @@ import {
   preferenceForKey,
   type AccidentalPreference,
   type Chord,
-  type SongKey,
 } from './chords';
+import { estimateKey } from './key';
 
 export interface TextSpan {
   text: string;
@@ -471,14 +471,10 @@ export function extractChords(source: string): string[] {
   return [...new Set(Array.from(chordsOf(parseSong(source)), chord => chord.raw.trim()))];
 }
 
-function songKey(source: string): SongKey | null {
-  const first = chordsOf(parseSong(source)).next().value;
-  return first ? keyOfChord(first) : null;
-}
-
-/** The song's key note, taken from its first chord. */
+/** The song's key, such as "G" or "Em", judged from all of its chords. */
 export function detectKey(source: string): string | null {
-  return songKey(source)?.root ?? null;
+  const key = estimateKey(Array.from(chordsOf(parseSong(source))));
+  return key ? `${key.root}${key.minor ? 'm' : ''}` : null;
 }
 
 function songSpelling(source: string, semitones: number): AccidentalPreference | undefined {

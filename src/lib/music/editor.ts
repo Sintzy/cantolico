@@ -1,6 +1,6 @@
 /** Helpers for the song editor: syntax colouring, line explanations and chord suggestions. */
-import { keyOfChord, parseChord, preferenceForKey, transposeChord } from './chords';
-import { extractChords } from './song';
+import { parseChord, preferenceForKey, transposeChord } from './chords';
+import { detectKey, extractChords } from './song';
 
 export type PieceKind = 'text' | 'chord' | 'annotation' | 'section' | 'marker';
 
@@ -59,12 +59,12 @@ const MAJOR_SCALE = ['C', 'Dm', 'Em', 'F', 'G', 'Am', 'Bdim'];
 const MINOR_SCALE = ['Am', 'Bdim', 'C', 'Dm', 'Em', 'F', 'G'];
 const PITCH: Record<string, number> = { C: 0, 'C#': 1, Db: 1, D: 2, 'D#': 3, Eb: 3, E: 4, F: 5, 'F#': 6, Gb: 6, G: 7, 'G#': 8, Ab: 8, A: 9, 'A#': 10, Bb: 10, B: 11 };
 
-/** Chords already in the song, and the diatonic chords of its key (from the first chord). */
+/** Chords already in the song, and the diatonic chords of its key. */
 export function suggestChords(source: string): { used: string[]; inKey: string[] } {
   const used = extractChords(source);
-  const first = used.length ? parseChord(used[0]) : null;
-  if (!first) return { used, inKey: ['C', 'F', 'G', 'Am', 'Dm', 'Em'] };
-  const key = keyOfChord(first);
+  const name = detectKey(source);
+  if (!name) return { used, inKey: ['C', 'F', 'G', 'Am', 'Dm', 'Em'] };
+  const key = { root: name.replace(/m$/, ''), minor: name.endsWith('m') };
   const scale = key.minor ? MINOR_SCALE : MAJOR_SCALE;
   const shift = ((PITCH[key.root] ?? 0) - (key.minor ? 9 : 0) + 12) % 12;
   const written = key.root.includes('b') ? 'flat' : key.root.includes('#') ? 'sharp' : null;

@@ -19,15 +19,13 @@ interface SongComposerProps {
   id?: string;
   /** The song around the lyrics, for rehearsal mode. */
   song?: { title: string; youtubeLink: string; spotifyLink: string; mediaUrl?: string };
-  /** Called when the whole song is moved to another key. */
-  onTransposed?: (semitones: number) => void;
 }
 
 /**
  * The song editor used everywhere songs are written: lyrics with [bracketed]
  * chords on the left, the published result on the right.
  */
-export function SongComposer({ value, onChange, id = "song-source", song, onTransposed }: SongComposerProps) {
+export function SongComposer({ value, onChange, id = "song-source", song }: SongComposerProps) {
   const [rehearsing, setRehearsing] = useState(false);
   const stopRehearsing = useCallback(() => setRehearsing(false), []);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -80,10 +78,7 @@ export function SongComposer({ value, onChange, id = "song-source", song, onTran
     if (element && next !== value) replaceRange(element, 0, value.length, next, onChange, [0, 0]);
   };
 
-  const transpose = (semitones: number) => {
-    replaceAll(transposeSource(value, semitones));
-    onTransposed?.(semitones);
-  };
+  const transpose = (semitones: number) => replaceAll(transposeSource(value, semitones));
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     const element = event.currentTarget;

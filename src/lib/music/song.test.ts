@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  applyLegacyFixes, detectKey, extractChords, formatKeyLabel, isChord, normalizeSongSource, parseSong, proposeGroupedRows, proposeLegacyFixes, shiftKeyName,
+  applyLegacyFixes, detectKey, extractChords, formatKeyLabel, isChord, normalizeSongSource, parseSong, proposeGroupedRows, proposeLegacyFixes,
   renderSongHtml, toLyricsText, transposeChord, transposeKey, transposeSource,
 } from './index';
 
@@ -263,10 +263,10 @@ test('legacy fixes apply only the ones accepted, and only to unchanged lines', (
 });
 
 test('a stored key name moves with the song and keeps unknown text', () => {
-  assert.equal(shiftKeyName('Am', 2), 'Bm');
-  assert.equal(shiftKeyName('C', -2), 'Bb');
-  assert.equal(shiftKeyName('', 2), '');
-  assert.equal(shiftKeyName('Dó maior', 2), 'Dó maior');
+  assert.equal(transposeKey('Am', 2), 'Bm');
+  assert.equal(transposeKey('C', -2), 'Bb');
+  assert.equal(transposeKey('', 2), null);
+  assert.equal(transposeKey('Dó maior', 2), 'Dó maior');
 });
 
 test('chords that open a stanza can be kept as an introduction instead', () => {
@@ -276,4 +276,27 @@ test('chords that open a stanza can be kept as an introduction instead', () => {
   assert.equal(kept, '[C] [G]\n\nCanto');
   assert.deepEqual(kinds(kept), ['passage', 'blank', 'lyric']);
   assert.deepEqual(codes(kept), []);
+});
+
+test('the key is judged from all the chords, not just the first', () => {
+  const key = (chords: string) => detectKey(chords.split(' ').map(chord => `[${chord}]`).join(' '));
+  assert.equal(key('G C D G'), 'G');
+  // Opens on the subdominant and on the dominant, still in G and C.
+  assert.equal(key('C D G Em C D G'), 'G');
+  assert.equal(key('G C Am F G C'), 'C');
+  // "Comei do pão": introduction on C, but it lives and ends in G.
+  assert.equal(key('C Am D G G C Am D B7 Em D G D B7 Em Bm C Am D D7 G'), 'G');
+  // Minor songs, with the major dominant.
+  assert.equal(key('Am Dm E7 Am'), 'Am');
+  assert.equal(key('Em C D B7 Em'), 'Em');
+  assert.equal(key('Bm G D A Bm'), 'Bm');
+  // Spelling follows the author.
+  assert.equal(key('Bb Eb F7 Bb'), 'Bb');
+  assert.equal(key('A# D# F A#'), 'A#');
+});
+
+test('minor keys transpose and read as minor', () => {
+  assert.equal(transposeKey('Am', 2), 'Bm');
+  assert.equal(transposeKey('Dó', 2), 'Dó');
+  assert.equal(formatKeyLabel('Em'), 'Em (Mi menor)');
 });

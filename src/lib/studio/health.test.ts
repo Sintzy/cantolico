@@ -17,7 +17,7 @@ test('a complete chord song passes every check', () => {
 
 test('what is missing is named, with the editor area that fixes it', () => {
   const health = songHealth(state({ type: 'ACORDES' as SongState['type'], markdown: 'O Senhor\n#mic#' }));
-  assert.deepEqual(health.missing, ['format', 'chords', 'moments', 'key', 'listen', 'author', 'tags']);
+  assert.deepEqual(health.missing, ['format', 'chords', 'moments', 'listen', 'author', 'tags']);
   assert.equal(health.checks[0].hint, '1 ponto a rever');
   assert.equal(health.checks.find(check => check.id === 'listen')?.area, 'links');
   assert.equal(health.score, 0);

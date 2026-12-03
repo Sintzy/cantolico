@@ -67,6 +67,10 @@ export function accidentalOf(chord: Pick<Chord, 'root' | 'bass'>): AccidentalPre
   return null;
 }
 
+export const pitchOf = (note: string): number => NOTE_PITCH[note];
+/** The usual name of a pitch (0 = C) when nothing indicates sharps or flats. */
+export const noteName = (pitch: number): string => DEFAULT_NAMES[mod12(pitch)];
+
 export interface SongKey {
   root: string;
   minor: boolean;
@@ -110,22 +114,21 @@ export function transposeChord(name: string, semitones: number, preference?: Acc
   return chord ? formatChord(chord, semitones, preference) : name;
 }
 
-export function transposeKey(note: string | null, semitones: number, minor = false): string | null {
-  if (!note) return null;
-  if (!(note in NOTE_PITCH) || isNoOp(semitones)) return note;
-  const written = accidentalOf({ root: note });
-  return shiftNote(note, semitones, preferenceForKey({ root: note, minor }, semitones, written));
-}
+const KEY_NAME = /^([A-G][#b]?)(m?)$/;
 
-/** A stored key name such as "Am" moved by semitones; anything unrecognised is kept. */
-export function shiftKeyName(name: string, semitones: number): string {
-  const match = /^([A-G][#b]?)(m?)$/.exec(name.trim());
-  if (!match) return name;
-  return `${transposeKey(match[1], semitones, Boolean(match[2]))}${match[2]}`;
+/** Moves a key name such as "D" or "F#m". Anything unrecognised is returned unchanged. */
+export function transposeKey(name: string | null, semitones: number): string | null {
+  if (!name) return null;
+  const match = KEY_NAME.exec(name.trim());
+  if (!match || !(match[1] in NOTE_PITCH) || isNoOp(semitones)) return name;
+  const [, root, minor] = match;
+  const preference = preferenceForKey({ root, minor: Boolean(minor) }, semitones, accidentalOf({ root }));
+  return `${shiftNote(root, semitones, preference)}${minor}`;
 }
 
 export function formatKeyLabel(note: string | null): string {
   if (!note) return 'Sem tom';
-  const portuguese = NOTE_LABELS_PT[note];
-  return portuguese ? `${note} (${portuguese})` : note;
+  const match = KEY_NAME.exec(note);
+  const portuguese = match && NOTE_LABELS_PT[match[1]];
+  return portuguese ? `${note} (${portuguese}${match[2] ? ' menor' : ''})` : note;
 }
