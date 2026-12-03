@@ -13,9 +13,21 @@ import { adminSupabase } from '@/lib/supabase-admin';
 
 type Context = { params: Promise<{ id: string }> };
 
-const view = (song: StudioSong, canPublish: boolean) => ({
-  id: song.id, slug: song.slug, state: song.state, hash: stateHash(song.state), canPublish,
+const view = (song: StudioSong, canPublish: boolean, hasAudio = false) => ({
+  id: song.id, slug: song.slug, state: song.state, hash: stateHash(song.state), canPublish, hasAudio,
 });
+
+/** Whether the current version has an uploaded recording, for the quality checklist. */
+async function hasAudio(song: StudioSong) {
+  if (!song.currentVersionId) return false;
+  const { count, error } = await adminSupabase
+    .from('SongFile')
+    .select('id', { count: 'exact', head: true })
+    .eq('songVersionId', song.currentVersionId)
+    .eq('fileType', 'AUDIO');
+  if (error) throw new Error(`Song files lookup failed: ${error.message}`);
+  return (count ?? 0) > 0;
+}
 
 /** The song as the Studio edits it. Anyone signed in may open it to suggest changes. */
 export const GET = withRoute({ auth: 'user' }, async (_request, { params }: Context, session) => {
@@ -23,7 +35,7 @@ export const GET = withRoute({ auth: 'user' }, async (_request, { params }: Cont
     const { id } = await params;
     const song = isSafeId(id) ? await loadSong(adminSupabase, id) : null;
     if (!song) throw new StudioError('Música não encontrada', 404);
-    return NextResponse.json(view(song, hasRole(session.user.role, 'REVIEWER')));
+    return NextResponse.json(view(song, hasRole(session.user.role, 'REVIEWER'), await hasAudio(song)));
   } catch (error) {
     return studioError(error, 'STUDIO_SONG_GET');
   }

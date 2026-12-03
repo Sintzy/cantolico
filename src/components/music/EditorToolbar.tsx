@@ -1,6 +1,6 @@
 "use client";
 
-import { Bold, ChevronDown, Italic, Maximize2, Minimize2, Minus, Plus, Redo2, Undo2, Wand2 } from "lucide-react";
+import { Bold, ChevronDown, Headphones, Italic, Maximize2, Minimize2, Minus, Plus, Redo2, Undo2, Wand2 } from "lucide-react";
 
 import { ChordGuideButton } from "@/components/ChordGuidePopup";
 import {
@@ -37,6 +37,7 @@ interface EditorToolbarProps {
   onWrap: (marker: string) => void;
   onSnippet: (text: string) => void;
   onTranspose: (semitones: number) => void;
+  onRehearse: () => void;
   onGroupRows: () => void;
   onHistory: (command: "undo" | "redo") => void;
   onToggleFocus: () => void;
@@ -73,6 +74,9 @@ export function EditorToolbar(props: EditorToolbarProps) {
         <ToolButton label="Descer a música meio tom" onClick={() => props.onTranspose(-1)}><Minus className="h-4 w-4" /></ToolButton>
         <ToolButton label="Subir a música meio tom" onClick={() => props.onTranspose(1)}><Plus className="h-4 w-4" /></ToolButton>
         <div className="ml-auto flex items-center gap-1">
+          <ToolButton label="Modo ensaio: ouvir e experimentar tons" data-command="Abrir o modo ensaio" onClick={props.onRehearse}>
+            <Headphones className="h-4 w-4" /> Ensaiar
+          </ToolButton>
           <ChordGuideButton />
           <ToolButton label={props.focused ? "Sair do modo de escrita" : "Modo de escrita (ecrã inteiro)"} aria-pressed={props.focused} onClick={props.onToggleFocus}>
             {props.focused ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
@@ -97,9 +101,9 @@ export function EditorToolbar(props: EditorToolbarProps) {
 
       {props.legacyLines > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-          <span>{props.legacyLines} linha(s) com acordes separados por espaços logo acima da letra.</span>
-          <button type="button" onClick={props.onGroupRows} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 font-medium hover:bg-amber-100">
-            <Wand2 className="h-4 w-4" aria-hidden="true" /> Juntar à letra de baixo
+          <span>{props.legacyLines === 1 ? "1 linha" : `${props.legacyLines} linhas`} no formato antigo de acordes.</span>
+          <button type="button" onClick={props.onGroupRows} data-command="Rever o formato antigo dos acordes" className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 font-medium hover:bg-amber-100">
+            <Wand2 className="h-4 w-4" aria-hidden="true" /> Rever e corrigir
           </button>
         </div>
       )}

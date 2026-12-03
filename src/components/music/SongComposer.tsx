@@ -1,27 +1,35 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Eye, PencilLine } from "lucide-react";
 
 import {
-  detectKey, explainLine, extractChords, formatKeyLabel, parseSong, proposeGroupedRows, suggestChords, transposeSource,
+  detectKey, explainLine, extractChords, formatKeyLabel, parseSong, proposeLegacyFixes, suggestChords, transposeSource,
 } from "@/lib/music";
 import { EditorToolbar, ToolButton } from "./EditorToolbar";
 import { HighlightedTextarea } from "./HighlightedTextarea";
+import { LegacyFixDialog } from "./LegacyFixDialog";
 import { PreviewPane } from "./PreviewPane";
+import { RehearsalMode } from "./RehearsalMode";
 import { lineIndexAt, offsetOfLine, replaceRange } from "./textarea-edits";
 
 interface SongComposerProps {
   value: string;
   onChange: (value: string) => void;
   id?: string;
+  /** The song around the lyrics, for rehearsal mode. */
+  song?: { title: string; youtubeLink: string; spotifyLink: string; mediaUrl?: string };
+  /** Called when the whole song is moved to another key. */
+  onTransposed?: (semitones: number) => void;
 }
 
 /**
  * The song editor used everywhere songs are written: lyrics with [bracketed]
  * chords on the left, the published result on the right.
  */
-export function SongComposer({ value, onChange, id = "song-source" }: SongComposerProps) {
+export function SongComposer({ value, onChange, id = "song-source", song, onTransposed }: SongComposerProps) {
+  const [rehearsing, setRehearsing] = useState(false);
+  const stopRehearsing = useCallback(() => setRehearsing(false), []);
   const field = useRef<HTMLTextAreaElement>(null);
   const [cursor, setCursor] = useState(0);
   const [view, setView] = useState<"write" | "preview">("write");
@@ -29,7 +37,8 @@ export function SongComposer({ value, onChange, id = "song-source" }: SongCompos
 
   const chords = useMemo(() => suggestChords(value), [value]);
   const warnings = useMemo(() => parseSong(value).warnings, [value]);
-  const legacyLines = useMemo(() => proposeGroupedRows(value).lines.length, [value]);
+  const fixes = useMemo(() => proposeLegacyFixes(value), [value]);
+  const [reviewing, setReviewing] = useState(false);
   const key = useMemo(() => detectKey(value), [value]);
   const chordCount = useMemo(() => extractChords(value).length, [value]);
   const line = lineIndexAt(value, Math.min(cursor, value.length));
@@ -69,6 +78,11 @@ export function SongComposer({ value, onChange, id = "song-source" }: SongCompos
   const replaceAll = (next: string) => {
     const element = field.current;
     if (element && next !== value) replaceRange(element, 0, value.length, next, onChange, [0, 0]);
+  };
+
+  const transpose = (semitones: number) => {
+    replaceAll(transposeSource(value, semitones));
+    onTransposed?.(semitones);
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -122,13 +136,14 @@ export function SongComposer({ value, onChange, id = "song-source" }: SongCompos
       <div className={focused ? "sticky top-0 z-10" : undefined}>
         <EditorToolbar
           chords={chords}
-          legacyLines={legacyLines}
+          legacyLines={fixes.length}
           focused={focused}
           onInsertChord={insertChord}
           onWrap={wrap}
           onSnippet={snippet}
-          onTranspose={semitones => replaceAll(transposeSource(value, semitones))}
-          onGroupRows={() => replaceAll(proposeGroupedRows(value).source)}
+          onTranspose={transpose}
+          onRehearse={() => setRehearsing(true)}
+          onGroupRows={() => setReviewing(true)}
           onHistory={command => { field.current?.focus(); document.execCommand(command); }}
           onToggleFocus={() => setFocused(current => !current)}
         />
@@ -164,7 +179,7 @@ export function SongComposer({ value, onChange, id = "song-source" }: SongCompos
       </div>
 
       {warnings.length > 0 && (
-        <details className="border-t border-amber-200 bg-amber-50 text-sm text-amber-900">
+        <details id="song-warnings" className="scroll-mt-24 border-t border-amber-200 bg-amber-50 text-sm text-amber-900">
           <summary className="flex min-h-11 cursor-pointer items-center gap-2 px-4 font-medium">
             <AlertTriangle className="h-4 w-4" aria-hidden="true" /> {warnings.length} ponto(s) a rever
           </summary>
@@ -179,6 +194,27 @@ export function SongComposer({ value, onChange, id = "song-source" }: SongCompos
           </ul>
         </details>
       )}
+
+      <RehearsalMode
+        key={rehearsing ? "rehearsing" : "idle"}
+        open={rehearsing}
+        onClose={stopRehearsing}
+        title={song?.title ?? ""}
+        source={value}
+        youtubeLink={song?.youtubeLink}
+        spotifyLink={song?.spotifyLink}
+        mediaUrl={song?.mediaUrl}
+        onApplyKey={semitones => { transpose(semitones); setRehearsing(false); }}
+      />
+
+      <LegacyFixDialog
+        key={reviewing ? "open" : "closed"}
+        open={reviewing && fixes.length > 0}
+        source={value}
+        fixes={fixes}
+        onClose={() => setReviewing(false)}
+        onApply={next => { replaceAll(next); setReviewing(false); }}
+      />
     </section>
   );
 }

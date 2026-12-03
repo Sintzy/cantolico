@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ClipboardCheck, FolderHeart, LayoutGrid, Library, Plus } from "lucide-react";
+import { CommandPalette } from "./CommandPalette";
 
 /** While a song editor is on screen the sidebar narrows to icons, leaving room to write. */
 const LABEL = "lg:group-has-[[data-studio-editor]]/studio:sr-only";
@@ -28,6 +29,7 @@ export function StudioShell({ isReviewer, children }: { isReviewer: boolean; chi
             <span className="text-rose-700" aria-hidden="true">✝</span>
             <span className={LABEL}>Studio</span>
           </p>
+          <CommandPalette places={links.map(({ href, label }) => ({ href, label }))} />
           {links.map(link => (
             <Link
               key={link.href}

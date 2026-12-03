@@ -57,7 +57,7 @@ export default function ReviewSubmissionPage() {
         </>
       }
     >
-      {song.type === SongType.ACORDES && <SongComposer value={song.markdown} onChange={markdown => update({ markdown })} />}
+      {song.type === SongType.ACORDES && <SongComposer value={song.markdown} song={song} onChange={markdown => update({ markdown })} />}
       <Card title="Ficheiros enviados">
         <MediaManager submissionId={submissionId} onDescriptionChange={describeFile} />
       </Card>

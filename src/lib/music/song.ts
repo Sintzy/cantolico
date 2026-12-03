@@ -543,27 +543,90 @@ export function isInstrumentalSection(lines: SongLine[], index: number): boolean
 
 const PURE_CHORD_ROW = /^\s*(?:\[[^[\]]*\]\s*)+$/;
 
+export type LegacyFixKind = 'attach-row' | 'separate-passage' | 'remove-marker';
+
+/** One proposed change to an old layout, for a person to accept or skip. */
+export interface LegacyFix {
+  /** 1-based line in the source. */
+  line: number;
+  kind: LegacyFixKind;
+  before: string;
+  /** The new line; null removes it. */
+  after: string | null;
+  reason: string;
+  /**
+   * For a row that opens a stanza: the same chords kept as an introduction,
+   * set apart from the lyric. Only the person knows which of the two it is.
+   */
+  asIntroduction?: string;
+}
+
+const REASONS: Record<LegacyFixKind, string> = {
+  'attach-row': 'Acordes da linha de baixo: passam a aparecer por cima dela.',
+  'separate-passage': 'Acordes sem letra por baixo (introdução ou passagem): ficam separados e continuam a aparecer sozinhos.',
+  'remove-marker': 'Marcador antigo #mic#, que já não faz nada.',
+};
+
+/** The brackets of a row made only of chords, or null if it holds anything else. */
+function chordBrackets(row: string): string[] | null {
+  if (!PURE_CHORD_ROW.test(row)) return null;
+  const brackets = row.match(/\[[^[\]]*\]/g)!;
+  return brackets.every(bracket => parseChord(bracket.slice(1, -1))) ? brackets : null;
+}
+
 /**
- * Proposes, for human review, a rewrite of old "chords above the lyrics" songs:
- * a space-separated row directly above a lyric line is written back to back, so
- * it belongs to that line (which is how the old site displayed it). Rows after
- * an instrumental label, or containing anything but chords, are left alone.
- * Nothing calls this automatically; stored songs are never changed by it.
+ * Proposes, for human review, fixes for old layouts. Introductions are kept:
+ *  - a spaced row directly above a lyric line is joined, so it belongs to that line
+ *    (never after an instrumental label such as "Intro:");
+ *  - a grouped row with no lyric below, or right after an instrumental label, is
+ *    spaced out so it stays an independent passage;
+ *  - the obsolete #mic# marker is removed.
+ * Rows with anything but chords are left alone. Nothing applies these automatically.
  */
-export function proposeGroupedRows(source: string): { source: string; lines: number[] } {
+export function proposeLegacyFixes(source: string): LegacyFix[] {
   const rows = source.replace(/\r\n?/g, '\n').split('\n');
-  const flagged = parseSong(source).warnings.filter(warning => warning.code === 'spaced-chords-above-lyric');
-  const changed: number[] = [];
+  const fixes = new Map<number, LegacyFix>();
+  const propose = (line: number, kind: LegacyFixKind, after: string | null) => {
+    if (!fixes.has(line) && after !== rows[line - 1]) fixes.set(line, { line, kind, before: rows[line - 1], after, reason: REASONS[kind] });
+  };
 
-  for (const { line } of flagged) {
+  const warnings = parseSong(source).warnings;
+  // A row that sits on a lyric is that line's chords, even if its spacing is mixed.
+  const onLyric = new Set(warnings.filter(warning => warning.code === 'spaced-chords-above-lyric').map(warning => warning.line));
+  for (const { code, line } of warnings) {
     const row = rows[line - 1];
-    const above = stripMarkers((rows[line - 2] ?? '').trim()).trim();
-    if (!PURE_CHORD_ROW.test(row) || INSTRUMENTAL_LABEL.test(above)) continue;
-    const brackets = row.match(/\[[^[\]]*\]/g)!;
-    if (!brackets.every(bracket => parseChord(bracket.slice(1, -1)))) continue;
-    rows[line - 1] = brackets.join('');
-    changed.push(line);
+    if (code === 'legacy-marker') {
+      propose(line, 'remove-marker', /^\s*#mic#\s*$/i.test(row) ? null : row.replace(LEGACY_MARKER, ''));
+      continue;
+    }
+    const brackets = chordBrackets(row);
+    if (!brackets) continue;
+    if (code === 'spaced-chords-above-lyric') {
+      const above = stripMarkers((rows[line - 2] ?? '').trim()).trim();
+      if (INSTRUMENTAL_LABEL.test(above)) continue;
+      propose(line, 'attach-row', brackets.join(''));
+      const fix = fixes.get(line);
+      if (fix && !(rows[line - 2] ?? '').trim()) fix.asIntroduction = `${brackets.join(' ')}\n`;
+    } else if (code === 'grouped-chords-without-lyric' || code === 'grouped-chords-after-instrumental-label' || (code === 'mixed-chord-spacing' && !onLyric.has(line))) {
+      propose(line, 'separate-passage', brackets.join(' '));
+    }
   }
+  return [...fixes.values()].sort((a, b) => a.line - b.line);
+}
 
-  return changed.length ? { source: rows.join('\n'), lines: changed } : { source, lines: [] };
+/** Applies the accepted fixes; lines no fix names are untouched. */
+export function applyLegacyFixes(source: string, fixes: LegacyFix[]): string {
+  const rows = source.replace(/\r\n?/g, '\n').split('\n');
+  const byLine = new Map(fixes.map(fix => [fix.line, fix]));
+  return rows.flatMap((row, index) => {
+    const fix = byLine.get(index + 1);
+    if (!fix || fix.before !== row) return [row];
+    return fix.after === null ? [] : [fix.after];
+  }).join('\n');
+}
+
+/** The "join rows above lyrics" subset, kept for the read-only legacy report. */
+export function proposeGroupedRows(source: string): { source: string; lines: number[] } {
+  const fixes = proposeLegacyFixes(source).filter(fix => fix.kind === 'attach-row');
+  return fixes.length ? { source: applyLegacyFixes(source, fixes), lines: fixes.map(fix => fix.line) } : { source, lines: [] };
 }

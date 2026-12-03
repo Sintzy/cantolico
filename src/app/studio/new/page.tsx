@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
 import { DraftBanner } from "@/components/music/DraftBanner";
+import { QualityCard } from "@/components/music/QualityCard";
 import { SongComposer } from "@/components/music/SongComposer";
 import { Card, SongDetails } from "@/components/music/SongDetails";
 import { SongStudio, StudioButton, StudioLoading } from "@/components/music/SongStudio";
@@ -132,7 +133,7 @@ export default function NewSongPage() {
       onAuthorChange={author => update({ author })}
       missing={missing}
       note={publishes ? "Publica sem passar por revisão" : "O rascunho fica guardado neste dispositivo"}
-      sidebar={<SongDetails value={song} onChange={update} />}
+      sidebar={<><QualityCard song={{ ...song, keyOriginal: "", mediaUrl: "" }} skip={["key"]} /><SongDetails value={song} onChange={update} /></>}
       actions={
         <StudioButton onClick={submit} busy={sending} disabled={missing.length > 0 || sent}>
           {publishes ? "Publicar" : "Enviar para revisão"}
@@ -140,7 +141,7 @@ export default function NewSongPage() {
       }
     >
       {draft.pending && <DraftBanner title={draft.pending.title} onRestore={draft.restore} onDiscard={draft.discard} />}
-      {!isScore && <SongComposer value={song.markdown} onChange={markdown => update({ markdown })} />}
+      {!isScore && <SongComposer value={song.markdown} song={song} onChange={markdown => update({ markdown })} />}
       <Card title={isScore ? "Partitura (PDF) e áudio" : "Anexos (opcional)"}>
         <p className="text-sm text-stone-500">Dá uma descrição a cada ficheiro: só os ficheiros com descrição são enviados.</p>
         <FileManager mode="create" onChange={setFiles} />

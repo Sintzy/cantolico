@@ -125,3 +125,9 @@ test('before the migration, editing works and suggestions say they are unavailab
   assert.equal((await call('user', suggestions.GET, SUGGESTIONS)).data.available, false);
   await refused(503, 'user', suggestions.POST, SUGGESTIONS, propose({ title: 'X' }));
 });
+
+test('the editor learns whether the current version has an uploaded recording', async () => {
+  assert.equal((await open()).hasAudio, false);
+  await db.from('SongFile').insert({ id: 'f1', songVersionId: 'v1', fileType: 'AUDIO' });
+  assert.equal((await open()).hasAudio, true);
+});

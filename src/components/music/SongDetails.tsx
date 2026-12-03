@@ -11,9 +11,9 @@ import {
 } from "@/lib/constants";
 import { parseTagInput, type SongFormValue } from "./song-form";
 
-export function Card({ title, children }: { title: string; children: React.ReactNode }) {
+export function Card({ title, id, children }: { title: string; id?: string; children: React.ReactNode }) {
   return (
-    <div className="space-y-3 rounded-xl border border-stone-200 bg-white p-5">
+    <div id={id} className="scroll-mt-24 space-y-3 rounded-xl border border-stone-200 bg-white p-5">
       <h2 className="text-xs font-semibold uppercase tracking-widest text-stone-500">
         <span className="border-b border-stone-200 pb-1">{title}</span>
       </h2>
@@ -95,7 +95,7 @@ export function SongDetails({ value, onChange, lockType, children }: SongDetails
         )}
       </Card>
 
-      <Card title={`Momentos litúrgicos (${value.moments.length})`}>
+      <Card id="song-moments" title={`Momentos litúrgicos (${value.moments.length})`}>
         <div className="flex flex-wrap gap-1.5">
           {Object.values(LiturgicalMoment).map(moment => {
             const selected = value.moments.includes(moment);
@@ -110,6 +110,7 @@ export function SongDetails({ value, onChange, lockType, children }: SongDetails
 
       <Card title="Tags">
         <Input
+          id="song-tag"
           aria-label="Nova tag"
           value={tagInput}
           placeholder="Escreve e carrega em Enter"

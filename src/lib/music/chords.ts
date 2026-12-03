@@ -117,6 +117,13 @@ export function transposeKey(note: string | null, semitones: number, minor = fal
   return shiftNote(note, semitones, preferenceForKey({ root: note, minor }, semitones, written));
 }
 
+/** A stored key name such as "Am" moved by semitones; anything unrecognised is kept. */
+export function shiftKeyName(name: string, semitones: number): string {
+  const match = /^([A-G][#b]?)(m?)$/.exec(name.trim());
+  if (!match) return name;
+  return `${transposeKey(match[1], semitones, Boolean(match[2]))}${match[2]}`;
+}
+
 export function formatKeyLabel(note: string | null): string {
   if (!note) return 'Sem tom';
   const portuguese = NOTE_LABELS_PT[note];

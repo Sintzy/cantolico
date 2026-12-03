@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ExternalLink, History, RotateCcw, Save, Send } from "lucide-react";
 
+import { QualityCard } from "@/components/music/QualityCard";
+import { shiftKeyName } from "@/lib/music";
 import { SongComposer } from "@/components/music/SongComposer";
 import { Card, SongDetails } from "@/components/music/SongDetails";
 import { SongStudio, StudioButton, StudioLoading } from "@/components/music/SongStudio";
@@ -59,6 +61,7 @@ export default function StudioSongPage() {
       note={canPublish ? (dirty ? "Alterações por guardar (Ctrl+S)" : "Tudo guardado") : "Nada muda até alguém da equipa aceitar"}
       sidebar={
         <>
+          <QualityCard song={song} hasAudio={studio.hasAudio} onSetKey={keyOriginal => update({ keyOriginal })} />
           <Card title={canPublish ? "Nota da alteração" : "Explica a sugestão"}>
             <Label htmlFor="change-note" className="sr-only">Nota</Label>
             <Textarea id="change-note" rows={3} maxLength={1000} value={studio.note} onChange={event => studio.setNote(event.target.value)} placeholder={canPublish ? "O que mudaste? (opcional)" : "Ex.: o acorde da 2.ª estrofe está errado"} />
@@ -94,7 +97,7 @@ export default function StudioSongPage() {
       }
     >
       {!canPublish && studio.blocked && <Notice tone="warning">{studio.blocked}</Notice>}
-      {song.type === SongType.ACORDES && <SongComposer value={song.markdown} onChange={markdown => update({ markdown })} />}
+      {song.type === SongType.ACORDES && <SongComposer value={song.markdown} song={song} onChange={markdown => update({ markdown })} onTransposed={semitones => update({ keyOriginal: shiftKeyName(song.keyOriginal, semitones) })} />}
       {canPublish && (
         <Card title={song.type === SongType.PARTITURA ? "Partituras (PDF)" : "Ficheiros (PDF e MP3)"}>
           <p className="text-sm text-stone-500">Os ficheiros são guardados de imediato e não fazem parte do histórico de versões.</p>

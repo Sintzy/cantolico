@@ -12,6 +12,7 @@ interface Loaded {
   state: SongState;
   hash: string;
   canPublish: boolean;
+  hasAudio?: boolean;
 }
 
 /** Loads a published song and either publishes the edits or sends them as a suggestion. */
@@ -68,6 +69,7 @@ export function useStudioSong(songId: string) {
   return {
     song, note, setNote, saving, dirty, canPublish, error, submit,
     slug: data?.slug ?? null,
+    hasAudio: data?.hasAudio ?? false,
     blocked: !canPublish && unavailable ? "As sugestões ainda não estão disponíveis." : null,
     update: (patch: Partial<SongState>) => setSong(current => current && { ...current, ...patch }),
     revert: () => data && setSong(data.state),

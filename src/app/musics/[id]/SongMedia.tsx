@@ -5,35 +5,10 @@ import { Download, Music, Youtube } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import type { PublicSongFile } from '@/lib/data/songs';
+import { isHttp, spotifyEmbed, youtubeId } from '@/lib/media-links';
 import { SectionTitle } from './titles';
 
-const SPOTIFY_TYPES = new Set(['album', 'artist', 'episode', 'playlist', 'show', 'track']);
-
-function spotifyEmbed(url: string): string | null {
-  const embed = (type?: string, id?: string) =>
-    type && id && SPOTIFY_TYPES.has(type) ? `https://open.spotify.com/embed/${type}/${id}` : null;
-  try {
-    const parts = new URL(url).pathname.split('/').filter(Boolean);
-    const index = parts.findIndex(part => SPOTIFY_TYPES.has(part));
-    return index === -1 ? null : embed(parts[index], parts[index + 1]);
-  } catch {
-    const match = url.match(/^spotify:([a-z]+):([^?/#]+)$/i);
-    return match ? embed(match[1].toLowerCase(), match[2]) : null;
-  }
-}
-
-function youtubeId(url: string): string | null {
-  try {
-    const parsed = new URL(url);
-    const id = parsed.hostname === 'youtu.be' ? parsed.pathname.slice(1) : parsed.searchParams.get('v');
-    return id && /^[\w-]{6,20}$/.test(id) ? id : null;
-  } catch {
-    return null;
-  }
-}
-
 const card = 'bg-white rounded-2xl p-6 md:p-10 border border-stone-200';
-const isHttp = (url: string) => /^https?:\/\//i.test(url);
 
 export function SongLinks({ title, spotifyLink, youtubeLink }: { title: string; spotifyLink?: string | null; youtubeLink?: string | null }) {
   const spotify = spotifyLink ? spotifyEmbed(spotifyLink) : null;

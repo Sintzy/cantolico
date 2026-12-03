@@ -46,6 +46,7 @@ export function SongStudio(props: SongStudioProps) {
           />
           <input
             value={props.author}
+            id="song-author"
             onChange={event => props.onAuthorChange(event.target.value)}
             aria-label="Autor (opcional)"
             placeholder="Autor (opcional)"
