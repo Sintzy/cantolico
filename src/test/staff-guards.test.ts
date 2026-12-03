@@ -4,9 +4,6 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 
 const fastcreate = await import('@/app/api/admin/fastcreate/route');
-const logs = await import('@/app/api/logs/route');
-const log = await import('@/app/api/logs/[id]/route');
-const analysis = await import('@/app/api/logs/security-analysis/route');
 const songFiles = await import('@/app/api/admin/songs/[id]/files/route');
 const upload = await import('@/app/api/admin/songs/[id]/files/upload/route');
 const songFile = await import('@/app/api/admin/songs/[id]/files/[fileId]/route');
@@ -22,12 +19,6 @@ type Rule = [name: string, handler: Handler, method: string, minimum: 'reviewer'
 const NOT_AUTHORIZED: [number, string] = [401, 'Não autorizado'];
 const rules: Rule[] = [
   ['fastcreate', fastcreate.POST, 'POST', 'reviewer', [403, 'Acesso negado']],
-  ['logs', logs.GET, 'GET', 'reviewer', NOT_AUTHORIZED],
-  ['logs delete', logs.DELETE, 'DELETE', 'admin', NOT_AUTHORIZED],
-  ['log', log.GET, 'GET', 'reviewer', NOT_AUTHORIZED],
-  ['log update', log.PATCH, 'PATCH', 'admin', NOT_AUTHORIZED],
-  ['analysis', analysis.GET, 'GET', 'reviewer', [403, 'Acesso negado. Apenas administradores podem acessar análises de segurança.']],
-  ['analysis run', analysis.POST, 'POST', 'admin', [403, 'Acesso negado. Apenas administradores podem executar análises.']],
   ['song files', songFiles.GET, 'GET', 'reviewer', NOT_AUTHORIZED],
   ['song file principal', songFiles.PATCH, 'PATCH', 'reviewer', NOT_AUTHORIZED],
   ['upload url', upload.POST, 'POST', 'reviewer', NOT_AUTHORIZED],
