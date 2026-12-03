@@ -377,7 +377,7 @@ function PlaylistEditModal({ playlist, isOpen, onClose, onUpdate, onDelete }: Pl
                             <Lock className="h-4 w-4 sm:h-5 sm:w-5 flex-shrink-0" />
                             <div className="text-left">
                               <div className="font-medium text-sm sm:text-base">Privada</div>
-                              <div className="text-xs text-muted-foreground">Apenas você e editores</div>
+                              <div className="text-xs opacity-75">Apenas você e editores</div>
                             </div>
                           </div>
                         </Button>
@@ -392,7 +392,7 @@ function PlaylistEditModal({ playlist, isOpen, onClose, onUpdate, onDelete }: Pl
                             <Eye className="h-4 w-4 sm:h-5 sm:w-5 flex-shrink-0" />
                             <div className="text-left">
                               <div className="font-medium text-sm sm:text-base">Não listada</div>
-                              <div className="text-xs text-muted-foreground">Apenas com link direto</div>
+                              <div className="text-xs opacity-75">Apenas com link direto</div>
                             </div>
                           </div>
                         </Button>
@@ -407,7 +407,7 @@ function PlaylistEditModal({ playlist, isOpen, onClose, onUpdate, onDelete }: Pl
                             <Globe className="h-4 w-4 sm:h-5 sm:w-5 flex-shrink-0" />
                             <div className="text-left">
                               <div className="font-medium text-sm sm:text-base">Pública</div>
-                              <div className="text-xs text-muted-foreground">Visível para todos</div>
+                              <div className="text-xs opacity-75">Visível para todos</div>
                             </div>
                           </div>
                         </Button>
