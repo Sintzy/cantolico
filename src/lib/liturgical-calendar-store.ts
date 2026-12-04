@@ -300,8 +300,11 @@ export async function syncLiturgicalCalendar() {
     await replaceDaySuggestions([...daysToReplace], rows, existingByDay);
   } catch (error) {
     if ((error as { code?: string }).code !== CHECK_VIOLATION) throw error;
-    // The migration for the newer moments is not applied yet: store the original eight.
-    rows = rowsToInsert.filter(row => !NEWER_MOMENTS.includes(row.moment));
+    // The migration for the newer moments is not applied yet: store the original eight,
+    // marked as incomplete so the first sync after the migration regenerates them.
+    rows = rowsToInsert
+      .filter(row => !NEWER_MOMENTS.includes(row.moment))
+      .map(row => ({ ...row, calendarHash: `${row.calendarHash}:incomplete` }));
     await replaceDaySuggestions([...daysToReplace], rows, existingByDay);
   }
 
