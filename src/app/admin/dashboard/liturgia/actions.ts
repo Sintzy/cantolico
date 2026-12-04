@@ -24,7 +24,7 @@ export async function syncLiturgicalCalendarAction() {
   const session = await getClerkSession();
   if (!session || session.user.role !== 'ADMIN') redirect('/sign-in');
 
-  let result: { calendarDays: number; generatedDays: number; generatedSuggestions: number };
+  let result: Awaited<ReturnType<typeof syncLiturgicalCalendar>>;
   try {
     result = await syncLiturgicalCalendar();
   } catch (error) {
@@ -41,6 +41,7 @@ export async function syncLiturgicalCalendarAction() {
     calendarDays: String(result.calendarDays),
     generatedDays: String(result.generatedDays),
     generatedSuggestions: String(result.generatedSuggestions),
+    ...(result.warning ? { warning: result.warning } : {}),
   });
   redirect(`${adminPath}?${params}`);
 }

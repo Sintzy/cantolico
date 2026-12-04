@@ -9,6 +9,7 @@ import { syncLiturgicalCalendarAction } from './actions';
 type SearchParams = Promise<{
   success?: string;
   error?: string;
+  warning?: string;
   calendarDays?: string;
   generatedDays?: string;
   generatedSuggestions?: string;
@@ -43,6 +44,13 @@ export default async function LiturgicalCalendarAdminPage({ searchParams }: { se
         </div>
       )}
 
+      {didSync && params.warning && (
+        <div role="status" className="flex gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
+          <TriangleAlert className="mt-0.5 h-5 w-5 shrink-0" />
+          <p className="text-sm">O calendário do SNL não foi importado ({params.warning}). As sugestões foram preparadas com o calendário já guardado.</p>
+        </div>
+      )}
+
       {params.error && (
         <div role="alert" className="flex gap-3 rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-destructive">
           <TriangleAlert className="mt-0.5 h-5 w-5 shrink-0" />
@@ -53,13 +61,13 @@ export default async function LiturgicalCalendarAdminPage({ searchParams }: { se
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><Database className="h-5 w-5" />Sincronizar e preparar sugestões</CardTitle>
-          <CardDescription>Usa o calendário oficial do Secretariado Nacional de Liturgia. As sugestões já guardadas só são recalculadas se a celebração tiver mudado.</CardDescription>
+          <CardDescription>Usa o calendário oficial do Secretariado Nacional de Liturgia. De hoje em diante, as sugestões são recalculadas quando a celebração ou a biblioteca de cânticos mudam.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
           <div className="grid gap-3 text-sm text-muted-foreground sm:grid-cols-3">
             <p><strong className="block text-foreground">Calendário completo</strong>Guarda todas as celebrações recebidas.</p>
             <p><strong className="block text-foreground">Planeamento anual</strong>Prepara 120 dias anteriores e 400 futuros.</p>
-            <p><strong className="block text-foreground">Rotação consistente</strong>Evita repetir cânticos sem necessidade.</p>
+            <p><strong className="block text-foreground">Pelas leituras do dia</strong>Escolhe os cânticos pelo texto das leituras e pelo tempo litúrgico, sem repetir sem necessidade.</p>
           </div>
           <form action={syncLiturgicalCalendarAction}>
             <Button type="submit"><RefreshCw className="mr-2 h-4 w-4" />Sincronizar calendário e sugestões</Button>

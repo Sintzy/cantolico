@@ -2,16 +2,19 @@ import { createHash } from 'node:crypto';
 import { adminSupabase } from '@/lib/supabase-admin';
 import {
   type CalendarCelebration,
-  type SongSuggestionUsage,
   SNL_CALENDAR_URL,
-  buildRotatingSuggestions,
-  fetchPartnerCatalog,
   parseSnlCalendar,
+  summariseCelebration,
 } from '@/lib/liturgical-suggestions';
-import { fetchAllRows } from '@/lib/postgrest';
+import { fetchBible } from '@/lib/liturgical-readings';
+import { indexSongs, suggestSongs, MOMENTS, type SongSuggestionUsage, type SuggestionReason } from '@/lib/liturgical-ranking';
+import { chunk, fetchAllRows } from '@/lib/postgrest';
 import { replaceDaySuggestions } from '@/lib/liturgical-replace';
 
-const ALGORITHM_VERSION = 1;
+const ALGORITHM_VERSION = 2;
+/** Moments the table only accepts after `20261204000000_more_suggestion_moments.sql`. */
+const NEWER_MOMENTS = ['GLORIA', 'SALMO', 'ACAO_DE_GRACAS'];
+const CHECK_VIOLATION = '23514';
 const HISTORY_DAYS = 120;
 const FUTURE_DAYS = 400;
 
@@ -21,6 +24,8 @@ function localDate(offsetDays = 0) {
   date.setUTCDate(date.getUTCDate() + offsetDays);
   return date.toISOString().slice(0, 10);
 }
+
+const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 
 function sourceHash(celebration: CalendarCelebration) {
   return createHash('sha256')
@@ -34,6 +39,18 @@ function sourceHash(celebration: CalendarCelebration) {
     .digest('hex');
 }
 
+/** The readings are read again from the description, so a better parser applies to stored days too. */
+function readSummary(row: any) {
+  const { suggestionReasons: _reasons, ...stored } = row.summary || {};
+  const parsed = summariseCelebration(row.description || undefined);
+  return {
+    ...stored,
+    ...parsed,
+    readings: parsed.readings.length ? parsed.readings : stored.readings || [],
+    alternatives: [...new Set<string>([...parsed.alternatives, ...(stored.alternatives || [])])],
+  };
+}
+
 function toCelebration(row: any): CalendarCelebration {
   return {
     date: row.date,
@@ -41,7 +58,7 @@ function toCelebration(row: any): CalendarCelebration {
     description: row.description || undefined,
     categories: row.categories || [],
     color: row.color || null,
-    summary: row.summary || { readings: [], alternatives: [] },
+    summary: readSummary(row),
   };
 }
 
@@ -104,15 +121,22 @@ export async function getStoredLiturgicalSuggestions(date: string) {
 
   const songsById = new Map((songs || []).map((song: any) => [song.id, song]));
   const celebration = toCelebration(calendarDay);
-  const template = buildRotatingSuggestions(celebration, []);
-  const suggestions = template.map(suggestion => ({
-    ...suggestion,
-    songs: (storedSuggestions || [])
-      .filter((item: any) => item.moment === suggestion.key)
-      .sort((a: any, b: any) => a.position - b.position)
-      .map((item: any) => songsById.get(item.songId))
-      .filter(Boolean),
-  }));
+  const reasons: Record<string, SuggestionReason> = (calendarDay.summary as any)?.suggestionReasons || {};
+  const suggestions = MOMENTS
+    .map(({ key, label, guidance }) => ({
+      key,
+      label,
+      guidance,
+      songs: (storedSuggestions || [])
+        .filter((item: any) => item.moment === key)
+        .sort((a: any, b: any) => a.position - b.position)
+        .flatMap((item: any) => {
+          const song = songsById.get(item.songId);
+          return song ? [{ ...song, ...(reasons[`${key}:${song.id}`] ? { why: reasons[`${key}:${song.id}`] } : {}) }] : [];
+        }),
+    }))
+    // The newer moments only appear on days that have songs for them.
+    .filter(suggestion => suggestion.songs.length || !NEWER_MOMENTS.includes(suggestion.key));
 
   return {
     celebration,
@@ -123,10 +147,10 @@ export async function getStoredLiturgicalSuggestions(date: string) {
   };
 }
 
-export async function syncLiturgicalCalendar() {
+/** Stores the calendar published by the SNL. */
+async function importSnlCalendar() {
   // Cloudflare protects the SNL calendar from anonymous Undici requests. A
-  // descriptive user agent keeps this scheduled import identifiable and lets
-  // the same public .ics URL work from the Vercel runtime.
+  // descriptive user agent keeps this scheduled import identifiable.
   const response = await fetch(SNL_CALENDAR_URL, {
     cache: 'no-store',
     headers: {
@@ -136,10 +160,13 @@ export async function syncLiturgicalCalendar() {
   });
   if (!response.ok) throw new Error(`SNL respondeu com ${response.status} ${response.statusText}`.trim());
 
-  const from = localDate(-HISTORY_DAYS);
-  const until = localDate(FUTURE_DAYS);
   const celebrations = consolidateCalendarDays(parseSnlCalendar(await response.text()));
   if (!celebrations.length) throw new Error('O calendário SNL não devolveu celebrações para o período pedido.');
+
+  // The reasons of days that are not regenerated must survive the new import.
+  const stored = await fetchAllRows<any>((from, to) => adminSupabase
+    .from('LiturgicalCalendarDay').select('date,summary').order('date', { ascending: true }).range(from, to));
+  const reasons = new Map(stored.map(row => [row.date, row.summary?.suggestionReasons]));
 
   const rows = celebrations.map(celebration => ({
     date: celebration.date,
@@ -147,30 +174,61 @@ export async function syncLiturgicalCalendar() {
     description: celebration.description || null,
     categories: celebration.categories || [],
     color: celebration.color,
-    summary: celebration.summary || { readings: [], alternatives: [] },
+    summary: { ...(celebration.summary || { readings: [], alternatives: [] }), suggestionReasons: reasons.get(celebration.date) },
     sourceHash: sourceHash(celebration),
     sourceUrl: SNL_CALENDAR_URL,
     syncedAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   }));
-  // The source is first consolidated above, then keyed once more at the exact
-  // database conflict key. This makes the bulk upsert safe even if an upstream
-  // feed changes its event format and produces repeated dates.
-  const rowsByDate = new Map(rows.map(row => [row.date, row]));
-  const calendarRows = [...rowsByDate.values()];
-  const { error: calendarUpsertError } = await adminSupabase
-    .from('LiturgicalCalendarDay')
-    .upsert(calendarRows, { onConflict: 'date' });
-  if (calendarUpsertError) throw calendarUpsertError;
+  // Keyed once more at the database conflict key, so a changed feed cannot repeat a date.
+  const calendarRows = [...new Map(rows.map(row => [row.date, row])).values()];
+  const { error } = await adminSupabase.from('LiturgicalCalendarDay').upsert(calendarRows, { onConflict: 'date' });
+  if (error) throw error;
+  return calendarRows.length;
+}
+
+async function loadCatalogue() {
+  const songs = await fetchAllRows<any>((from, to) => adminSupabase
+    .from('Song')
+    .select('id,title,slug,tags,moments,currentVersionId')
+    .order('id', { ascending: true })
+    .range(from, to));
+  const lyrics = new Map<string, string>();
+  for (const ids of chunk(songs.map(song => song.currentVersionId).filter(Boolean), 100)) {
+    const { data, error } = await adminSupabase.from('SongVersion').select('id,lyricsPlain').in('id', ids);
+    if (error) throw error;
+    (data || []).forEach((version: any) => lyrics.set(version.id, version.lyricsPlain || ''));
+  }
+  return songs.map(song => ({ ...song, lyrics: lyrics.get(song.currentVersionId) || '' }));
+}
+
+export async function syncLiturgicalCalendar() {
+  // The stored calendar covers months ahead: when the SNL refuses the import, the
+  // suggestions are still brought up to date and the failure is reported.
+  let calendarImported = 0;
+  let warning: string | undefined;
+  try {
+    calendarImported = await importSnlCalendar();
+  } catch (error) {
+    warning = error instanceof Error ? error.message : 'Não foi possível importar o calendário do SNL.';
+    console.warn('[LITURGY_SYNC] calendar import failed; using the stored calendar', { message: (error as { message?: string })?.message });
+  }
+
+  const from = localDate(-HISTORY_DAYS);
+  const until = localDate(FUTURE_DAYS);
+  const today = localDate();
 
   // Read in ranges: ~520 days and over 10 000 suggestions exceed the server's row cap.
   const calendarDays = await fetchAllRows<any>((rangeFrom, rangeTo) => adminSupabase
     .from('LiturgicalCalendarDay')
-    .select('id,date,title,description,categories,color,summary,sourceHash')
+    .select('id,date,title,description,categories,color,summary,sourceUrl,sourceHash,syncedAt')
     .gte('date', from)
     .lte('date', until)
     .order('date', { ascending: true })
     .range(rangeFrom, rangeTo));
+  if (!calendarDays.some((day: any) => day.date >= today)) {
+    throw new Error(warning || 'Não há celebrações futuras no calendário guardado.');
+  }
 
   const existing = await fetchAllRows<any>((rangeFrom, rangeTo) => adminSupabase
     .from('LiturgicalSuggestion')
@@ -180,68 +238,83 @@ export async function syncLiturgicalCalendar() {
     .order('id', { ascending: true })
     .range(rangeFrom, rangeTo));
 
+  const songs = await loadCatalogue();
+  // An empty catalogue must never wipe published suggestions.
+  if (!songs.length) throw new Error('O catálogo de cânticos veio vazio; sugestões mantidas.');
+  const catalogueHash = sha256(JSON.stringify(songs.map(song => [song.id, song.currentVersionId, song.title, song.tags, song.moments])));
+  const dayHash = (day: any) => sha256(`${day.sourceHash}:${catalogueHash}`);
+
   const existingByDay = new Map<string, any[]>();
   for (const suggestion of existing) {
     const entries = existingByDay.get(suggestion.calendarDayId) || [];
     entries.push(suggestion);
     existingByDay.set(suggestion.calendarDayId, entries);
   }
+  // Past days keep what was suggested; today and later follow the calendar and the catalogue.
   const daysToGenerate = calendarDays.filter((day: any) => {
     const suggestions = existingByDay.get(day.id) || [];
-    return !suggestions.length || suggestions.some(item => item.calendarHash !== day.sourceHash || item.algorithmVersion !== ALGORITHM_VERSION);
+    return !suggestions.length || (day.date >= today
+      && suggestions.some(item => item.calendarHash !== dayHash(day) || item.algorithmVersion !== ALGORITHM_VERSION));
   });
 
-  if (!daysToGenerate.length) return { calendarDays: calendarRows.length, generatedDays: 0, generatedSuggestions: 0 };
+  const result = { calendarDays: calendarImported, generatedDays: 0, generatedSuggestions: 0, ...(warning ? { warning } : {}) };
+  if (!daysToGenerate.length) return result;
 
-  let songs: Array<Record<string, unknown>> = [];
-  try {
-    songs = await fetchPartnerCatalog();
-  } catch (partnerError) {
-    // The scheduled result remains reliable if a newly-created partner key has
-    // not yet been added to the deployment environment.
-    console.warn('API pública autenticada indisponível no sincronizador; a usar catálogo interno.', partnerError);
-    songs = await fetchAllRows<Record<string, unknown>>((rangeFrom, rangeTo) => adminSupabase
-      .from('Song')
-      .select('id,title,slug,tags,moments')
-      .order('title', { ascending: true })
-      .order('id', { ascending: true })
-      .range(rangeFrom, rangeTo));
-  }
-  // An empty catalogue must never wipe published suggestions.
-  if (!songs.length) throw new Error('O catálogo de cânticos veio vazio; sugestões mantidas.');
+  const bible = await fetchBible();
+  const index = indexSongs(songs);
 
-  // Rebuild the short history in chronological order below. This lets a newly
-  // generated day account for persisted choices before it without double-counting
-  // them on subsequent synchronizations.
+  // In chronological order, so each day rotates against the choices before it.
   const usageHistory: SongSuggestionUsage[] = [];
   const rowsToInsert: any[] = [];
-  const daysToReplace = new Set(daysToGenerate.map((day: any) => day.id));
+  const reasonsByDay = new Map<string, Record<string, SuggestionReason>>();
+  const daysToReplace = new Set<string>(daysToGenerate.map((day: any) => day.id));
 
   for (const day of calendarDays) {
-    const previous = existingByDay.get(day.id) || [];
     if (!daysToReplace.has(day.id)) {
-      previous.forEach(item => usageHistory.push({ songId: item.songId, moment: item.moment, celebrationDate: item.celebrationDate }));
+      (existingByDay.get(day.id) || []).forEach(item => usageHistory.push({ songId: item.songId, moment: item.moment, celebrationDate: item.celebrationDate }));
       continue;
     }
 
-    const celebration = toCelebration(day);
-    const suggestions = buildRotatingSuggestions(celebration, songs, usageHistory);
-    suggestions.forEach(suggestion => suggestion.songs.forEach((song, index) => {
-      rowsToInsert.push({
-        calendarDayId: day.id,
-        celebrationDate: day.date,
-        moment: suggestion.key,
-        songId: song.id,
-        position: index + 1,
-        score: 3 - index,
-        calendarHash: day.sourceHash,
-        algorithmVersion: ALGORITHM_VERSION,
+    const reasons: Record<string, SuggestionReason> = {};
+    for (const suggestion of suggestSongs(toCelebration(day), index, { history: usageHistory.slice(-3000), bible })) {
+      suggestion.songs.forEach((song, position) => {
+        rowsToInsert.push({
+          calendarDayId: day.id,
+          celebrationDate: day.date,
+          moment: suggestion.key,
+          songId: song.id,
+          position: position + 1,
+          score: Number(song.score.toFixed(3)),
+          calendarHash: dayHash(day),
+          algorithmVersion: ALGORITHM_VERSION,
+        });
+        if (song.why) reasons[`${suggestion.key}:${song.id}`] = song.why;
+        usageHistory.push({ songId: song.id, moment: suggestion.key, celebrationDate: day.date });
       });
-      usageHistory.push({ songId: song.id, moment: suggestion.key, celebrationDate: day.date });
-    }));
+    }
+    reasonsByDay.set(day.id, reasons);
   }
 
-  await replaceDaySuggestions([...daysToReplace] as string[], rowsToInsert, existingByDay);
+  let rows = rowsToInsert;
+  try {
+    await replaceDaySuggestions([...daysToReplace], rows, existingByDay);
+  } catch (error) {
+    if ((error as { code?: string }).code !== CHECK_VIOLATION) throw error;
+    // The migration for the newer moments is not applied yet: store the original eight,
+    // marked as incomplete so the first sync after the migration regenerates them.
+    rows = rowsToInsert
+      .filter(row => !NEWER_MOMENTS.includes(row.moment))
+      .map(row => ({ ...row, calendarHash: `${row.calendarHash}:incomplete` }));
+    await replaceDaySuggestions([...daysToReplace], rows, existingByDay);
+  }
 
-  return { calendarDays: calendarRows.length, generatedDays: daysToGenerate.length, generatedSuggestions: rowsToInsert.length };
+  for (const days of chunk(calendarDays.filter((day: any) => reasonsByDay.has(day.id)), 100)) {
+    const { error } = await adminSupabase.from('LiturgicalCalendarDay').upsert(
+      days.map((day: any) => ({ ...day, summary: { ...day.summary, suggestionReasons: reasonsByDay.get(day.id) }, updatedAt: new Date().toISOString() })),
+      { onConflict: 'date' },
+    );
+    if (error) throw error;
+  }
+
+  return { ...result, generatedDays: daysToGenerate.length, generatedSuggestions: rows.length };
 }
