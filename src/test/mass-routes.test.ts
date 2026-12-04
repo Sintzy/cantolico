@@ -38,8 +38,8 @@ const at = (path: string, params: Record<string, string> = {}, method = 'GET', b
 const outsiders = ['user', 'reviewer', 'trusted', 'pending'] as const;
 const insiders = ['owner', 'admin', 'superadmin', 'editor', 'viewer'] as const;
 
-test('a private mass, its items and its export are hidden from outsiders and pending members', async () => {
-  for (const [handler, request] of [[mass.GET, at('')], [items.GET, at('/items')], [exportData.GET, at('/export')]] as const) {
+test('a private mass and its export are hidden from outsiders and pending members', async () => {
+  for (const [handler, request] of [[mass.GET, at('')], [exportData.GET, at('/export')]] as const) {
     for (const person of [ANONYMOUS, ...outsiders, 'banned'] as const) await refused(403, person, handler, request.path, request.options);
     for (const person of insiders) assert.equal((await call(person, handler, request.path, request.options)).status, 200, person);
   }

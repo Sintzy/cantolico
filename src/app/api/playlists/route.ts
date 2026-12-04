@@ -1,96 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
-import { getClerkSession } from '@/lib/api-middleware';
 import { logCriticalAction } from '@/lib/api/request-log';
 import { randomUUID } from 'crypto';
 import { requireEmailVerification } from '@/lib/email';
 import { invitePlaylistMember } from '@/lib/data/playlists';
-import { fetchAllRows, firstOf } from '@/lib/postgrest';
 import { enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import { parseInviteEmails, parseVisibility, type Visibility } from '@/lib/request-validation';
 import { parseOptionalText, ValidationError } from '@/lib/song-payload';
-import { getVisibilityFlags, getVisibilityFromPlaylist } from '@/types/playlist';
-import { extractUserContext, logUserCreate, logUserRead } from '@/lib/logging-helpers';
+import { getVisibilityFlags } from '@/types/playlist';
+import { extractUserContext, logUserCreate } from '@/lib/logging-helpers';
 import { canCreatePlaylist, premiumRequiredResponse } from '@/lib/premium';
 import { withRoute } from '@/lib/api/route';
-
-// Public projection: owners are identified by name and picture, never by email.
-const PLAYLIST_LIST_SELECT = `
-  id,
-  name,
-  description,
-  isPublic,
-  visibility,
-  userId,
-  createdAt,
-  updatedAt,
-  User!Playlist_userId_fkey (
-    id,
-    name,
-    image
-  ),
-  PlaylistItem(count)
-`;
-
-function toListEntry(playlist: any) {
-  const visibility = playlist.visibility || getVisibilityFromPlaylist({ isPublic: playlist.isPublic });
-  const { PlaylistItem, ...rest } = playlist;
-  return {
-    ...rest,
-    isPrivate: visibility === 'PRIVATE',
-    isNotListed: visibility === 'NOT_LISTED',
-    user: playlist.User || null,
-    items: [],
-    members: [],
-    _count: { items: firstOf<{ count: number }>(PlaylistItem)?.count || 0, members: 0 },
-  };
-}
-
-export const GET = withRoute({ auth: 'public' }, async (request: NextRequest) => {
-  try {
-    const session = await getClerkSession();
-    const { searchParams } = new URL(request.url);
-    const userIdParam = searchParams.get('userId');
-    const includePublic = searchParams.get('includePublic') === 'true';
-
-    logUserRead(extractUserContext(request, session), {
-      action: 'list_playlists',
-      resource: 'playlist',
-      method: request.method,
-      path: '/api/playlists',
-    });
-
-    let ownerId: number | null = null;
-    if (userIdParam) {
-      ownerId = Number(userIdParam);
-      if (!Number.isInteger(ownerId) || ownerId < 1) {
-        return NextResponse.json({ error: 'userId inválido' }, { status: 400 });
-      }
-    } else if (session?.user?.id) {
-      ownerId = session.user.id;
-    } else if (!includePublic) {
-      return NextResponse.json([]);
-    }
-
-    // Anyone but the owner sees PUBLIC only: NOT_LISTED is reachable by link, never listed.
-    const ownList = ownerId !== null && ownerId === session?.user?.id;
-    const playlists = await fetchAllRows((from, to) => {
-      let query = supabase
-        .from('Playlist')
-        .select(PLAYLIST_LIST_SELECT)
-        .order('updatedAt', { ascending: false })
-        .order('id', { ascending: true });
-      if (ownerId !== null) query = query.eq('userId', ownerId);
-      if (!ownList) query = query.eq('visibility', 'PUBLIC');
-      return query.range(from, to);
-    });
-
-    return NextResponse.json(playlists.map(toListEntry));
-  } catch (error) {
-    console.error('Error fetching playlists:', { message: (error as { message?: string })?.message });
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
-  }
-});
 
 export const POST = withRoute({
   auth: 'user',
@@ -193,82 +113,4 @@ export const POST = withRoute({
     { ...playlist, user: playlist.User || null, _count: { items: 0 }, failedInvites },
     { status: 201 }
   );
-});
-
-export const DELETE = withRoute({
-  auth: 'user',
-  audit: { action: 'playlists_bulk_delete', description: 'Eliminação em massa de playlists' },
-}, async (request: NextRequest, _context: unknown, session) => {
-  const { searchParams } = new URL(request.url);
-  const deleteAll = searchParams.get('deleteAll') === 'true';
-
-  if (!deleteAll) {
-    return NextResponse.json({ error: 'Missing deleteAll parameter' }, { status: 400 });
-  }
-
-  try {
-    // Primeiro, buscar todas as playlists do usuário
-    const { data: userPlaylists, error: fetchError } = await supabase
-      .from('Playlist')
-      .select('id, name')
-      .eq('userId', session.user.id);
-
-    if (fetchError) {
-      console.error('Error fetching user playlists:', fetchError);
-      return NextResponse.json({ error: 'Failed to fetch playlists' }, { status: 500 });
-    }
-
-    if (!userPlaylists || userPlaylists.length === 0) {
-      return NextResponse.json({ 
-        success: true, 
-        deletedCount: 0,
-        message: 'Nenhuma playlist encontrada para eliminar'
-      });
-    }
-
-    const playlistIds = userPlaylists.map(p => p.id);
-
-    // Deletar todos os itens das playlists
-    const { error: itemsError } = await supabase
-      .from('PlaylistItem')
-      .delete()
-      .in('playlistId', playlistIds);
-
-    if (itemsError) {
-      console.error('Error deleting playlist items:', itemsError);
-      return NextResponse.json({ error: 'Failed to delete playlist items' }, { status: 500 });
-    }
-
-    // Deletar todos os membros das playlists (ignorar erro se tabela não existir)
-    try {
-      await supabase
-        .from('PlaylistMember')
-        .delete()
-        .in('playlistId', playlistIds);
-    } catch (error) {
-      console.warn('Warning deleting playlist members:', error);
-    }
-
-    // Finalmente, deletar todas as playlists
-    const { error: playlistsError } = await supabase
-      .from('Playlist')
-      .delete()
-      .eq('userId', session.user.id);
-
-    if (playlistsError) {
-      console.error('Error deleting playlists:', playlistsError);
-      return NextResponse.json({ error: 'Failed to delete playlists' }, { status: 500 });
-    }
-
-    return NextResponse.json({ 
-      success: true, 
-      deletedCount: userPlaylists.length,
-      message: `${userPlaylists.length} playlists eliminadas com sucesso`
-    });
-
-  } catch (error) {
-    console.error('Error in bulk delete:', error);
-    
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
-  }
 });

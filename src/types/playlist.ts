@@ -6,12 +6,6 @@ export interface PlaylistVisibility {
   isNotListed: boolean;
 }
 
-export const getVisibilityFromPlaylist = (playlist: { isPublic: boolean | null }): 'PUBLIC' | 'PRIVATE' | 'NOT_LISTED' => {
-  if (playlist.isPublic === true) return 'PUBLIC';
-  if (playlist.isPublic === null) return 'NOT_LISTED';
-  return 'PRIVATE';
-};
-
 export const getVisibilityFlags = (visibility: 'PUBLIC' | 'PRIVATE' | 'NOT_LISTED') => {
   return {
     isPublic: visibility === 'PUBLIC' ? true : false

@@ -2,15 +2,6 @@
 
 const SENSITIVE_KEY = /pass(word)?|token|secret|api_?key|authorization|credit_?card|ssn|cvv|e-?mail/i;
 
-export function redactSensitive(value: unknown, depth = 0): unknown {
-  if (!value || typeof value !== 'object') return value;
-  if (depth > 5) return '[TRUNCATED]';
-  if (Array.isArray(value)) return value.map(item => redactSensitive(item, depth + 1));
-  return Object.fromEntries(
-    Object.entries(value).map(([key, item]) => [key, SENSITIVE_KEY.test(key) ? '[REDACTED]' : redactSensitive(item, depth + 1)]),
-  );
-}
-
 export function redactUrl(url: string): string {
   try {
     const parsed = new URL(url);

@@ -67,34 +67,3 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Erro interno do servidor' }, { status: 500 });
   }
 }
-
-export async function DELETE(request: NextRequest) {
-  try {
-    const { error: authError } = await requireAdmin();
-    if (authError) return authError;
-
-    const body = await request.json().catch(() => null);
-    const playlistId = body?.playlistId;
-
-    if (!playlistId) {
-      return NextResponse.json({ error: 'ID da playlist é obrigatório' }, { status: 400 });
-    }
-
-    // Delete playlist (cascade will handle playlist songs)
-    const { error } = await adminSupabase
-      .from('Playlist')
-      .delete()
-      .eq('id', playlistId);
-
-    if (error) {
-      console.error('Error deleting playlist:', { code: error.code });
-      return NextResponse.json({ error: 'Erro ao eliminar playlist' }, { status: 500 });
-    }
-
-    return NextResponse.json({ success: true });
-
-  } catch (error) {
-    console.error('Error deleting playlist:', error instanceof Error ? error.message : 'unknown error');
-    return NextResponse.json({ error: 'Erro interno do servidor' }, { status: 500 });
-  }
-}

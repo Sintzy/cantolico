@@ -6,7 +6,6 @@ const users = await import('@/app/api/admin/users/route');
 const moderate = await import('@/app/api/admin/users/[id]/moderate/route');
 const clerkActions = await import('@/app/api/admin/users/[id]/clerk-actions/route');
 const keys = await import('@/app/api/admin/partner-api-keys/route');
-const deletion = await import('@/app/api/user/delete-account/route');
 
 beforeEach(() => reset({
   UserModeration: [], ModerationHistory: [], SongSubmission: [], Star: [], Playlist: [], PlaylistMember: [],
@@ -43,7 +42,6 @@ test('reviewers only warn; administrators ban', async () => {
   assert.equal((await call('reviewer', moderate.POST, path, request('WARNING'))).status, 200);
   assert.equal((await call('admin', moderate.POST, path, request('BAN'))).status, 200);
   assert.equal(clerkAccount('user')?.banned, true);
-  await refused(403, 'reviewer', moderate.DELETE, path, { method: 'DELETE', params: { id: '1' } });
 });
 
 test('admin account actions and partner keys are for administrators', async () => {
@@ -53,29 +51,19 @@ test('admin account actions and partner keys are for administrators', async () =
     const status = person ? 403 : 401;
     await refused(status, person, clerkActions.POST, '/api/admin/users/1/clerk-actions', ban);
     await refused(status, person, keys.POST, '/api/admin/partner-api-keys', create);
-    await refused(status, person, users.DELETE, '/api/admin/users', { method: 'DELETE', body: { userId: 1 } });
   }
   assert.equal((await call('superadmin', keys.POST, '/api/admin/partner-api-keys', create)).status, 201);
 });
 
-test('account deletion', async () => {
-  const path = '/api/user/delete-account';
-  const self = { method: 'DELETE', body: {} };
-  const other = (id: number) => ({ method: 'DELETE', body: { adminAction: true, targetUserId: id } });
-  await refused(401, ANONYMOUS, deletion.DELETE, path, self);
-  await refused(403, 'user', deletion.DELETE, path, other(4));
-  await refused(403, 'reviewer', deletion.DELETE, path, other(4));
-  await refused(403, 'admin', deletion.DELETE, path, other(PEOPLE.admin2.id));
-  await refused(403, 'banned', deletion.DELETE, path, self);
+test('administrators delete accounts, respecting the hierarchy', async () => {
+  const remove = (id: number) => ({ method: 'POST', body: { action: 'deleteUser' }, params: { id: String(id) } });
+  const at = (id: number) => `/api/admin/users/${id}/clerk-actions`;
+  await refused(401, ANONYMOUS, clerkActions.POST, at(1), remove(1));
+  for (const person of nonAdmins) await refused(403, person, clerkActions.POST, at(4), remove(4));
+  await refused(403, 'admin', clerkActions.POST, at(PEOPLE.admin2.id), remove(PEOPLE.admin2.id));
+  await refused(403, 'admin', clerkActions.POST, at(PEOPLE.admin.id), remove(PEOPLE.admin.id));
 
-  assert.equal((await call('user', deletion.DELETE, path, self)).status, 200);
+  assert.equal((await call('admin', clerkActions.POST, at(1), remove(1))).status, 200);
   assert.equal(row(1).email, 'deleted_1@deleted.local');
   assert.equal(clerkAccount('user'), undefined);
-  assert.equal((await call('admin', deletion.DELETE, path, other(4))).status, 200);
-  assert.equal(row(4).clerkUserId, null);
-});
-
-test('the last administrator cannot delete their account', async () => {
-  await reset({}, ['admin', 'user']);
-  await refused(409, 'admin', deletion.DELETE, '/api/user/delete-account', { method: 'DELETE', body: {} });
 });

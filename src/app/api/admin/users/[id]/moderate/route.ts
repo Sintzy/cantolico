@@ -104,30 +104,4 @@ async function POSTHandler(
   }
 }
 
-async function DELETEHandler(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> },
-  session: ClerkSession,
-) {
-  try {
-    // Reviewers may only lift warnings; the moderation service enforces it.
-    const targetId = parseUserId((await params).id);
-    const { warnings } = await moderateUser({
-      actor: { id: session.user.id, role: session.user.actualRole },
-      targetId,
-      action: 'LIFT',
-    });
-
-    await logUserAction('user.moderation.removed', { target_user_id: targetId });
-    return NextResponse.json({
-      success: true,
-      message: 'Moderação removida com sucesso',
-      warning: warnings[0],
-    });
-  } catch (error) {
-    return failure(request, error);
-  }
-}
-
 export const POST = withRoute({ auth: 'reviewer', deny: ROLE_DENIAL }, POSTHandler);
-export const DELETE = withRoute({ auth: 'reviewer', deny: ROLE_DENIAL }, DELETEHandler);

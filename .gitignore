@@ -67,5 +67,5 @@ package-lock.json
 .vinext/
 .pnpm-store/
 
-# Local output of scripts/report-legacy-songs.ts (contains song text)
+# Local song reports (contain song text)
 legacy-songs-report*

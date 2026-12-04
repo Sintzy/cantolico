@@ -81,60 +81,6 @@ export function wrapLyricLine(value: string, maxCharacters = 48): string[] {
   return wrapped;
 }
 
-/**
- * Builds projector pages from paragraphs. Paragraphs stay together whenever
- * possible; a long paragraph is continued in a predictable 5-line rhythm.
- */
-export function createLyricPages(value: string, maxLinesPerSlide = 5): string[][] {
-  const paragraphs = stripSongMarkup(value)
-    .split(/\n\s*\n+/)
-    .map(paragraph => paragraph
-      .split('\n')
-      .flatMap(line => wrapLyricLine(line))
-      .filter(Boolean))
-    .filter(paragraph => paragraph.length > 0);
-
-  const pages: string[][] = [];
-  let page: string[] = [];
-
-  const commit = () => {
-    if (page.length > 0) pages.push(page);
-    page = [];
-  };
-
-  for (const paragraph of paragraphs) {
-    if (paragraph.length > maxLinesPerSlide) {
-      commit();
-      for (let index = 0; index < paragraph.length; index += maxLinesPerSlide) {
-        const chunk = paragraph.slice(index, index + maxLinesPerSlide);
-        if (index + maxLinesPerSlide < paragraph.length) {
-          pages.push(chunk);
-        } else {
-          // Keep the last continuation open: a short following verse can share
-          // it without forcing the congregation through a one-line slide.
-          page = chunk;
-        }
-      }
-      continue;
-    }
-
-    if (page.length + paragraph.length > maxLinesPerSlide) commit();
-    page.push(...paragraph);
-  }
-
-  commit();
-  return pages;
-}
-
-export function getProjectionFontSize(lines: string[]): number {
-  const longestLine = Math.max(0, ...lines.map(line => line.length));
-  if (lines.length <= 2 && longestLine <= 36) return 44;
-  if (lines.length <= 3 && longestLine <= 45) return 40;
-  if (longestLine > 46) return 30;
-  if (lines.length >= 5) return 32;
-  return 36;
-}
-
 export interface SongSlideLayout {
   columns: string[][];
   fontSize: number;
