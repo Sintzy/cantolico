@@ -53,6 +53,8 @@ const nextConfig: NextConfig = {
   experimental: {
     // Same reason as agentRules above: no generated upgrade notes in AGENTS.md.
     agentUpgrade: false,
+    // The SNL agenda uploaded in the liturgy admin page is larger than the 1 MB default.
+    serverActions: { bodySizeLimit: '4mb' },
     // Tree shake unused code more aggressively
     optimizePackageImports: ['lucide-react'],
   },

@@ -6,6 +6,8 @@ import { getClerkSession } from '@/lib/api-middleware';
 import { syncLiturgicalCalendar } from '@/lib/liturgical-calendar-store';
 
 const adminPath = '/admin/dashboard/liturgia';
+/** The agenda is about 700 kB; `next.config.ts` allows a little more than this per request. */
+const MAX_AGENDA_BYTES = 3 * 1024 * 1024;
 
 function syncErrorMessage(error: unknown) {
   if (error instanceof Error) return error.message;
@@ -20,17 +22,34 @@ function syncErrorMessage(error: unknown) {
   return 'O servidor não devolveu detalhes sobre a falha.';
 }
 
-export async function syncLiturgicalCalendarAction() {
+async function requireAdminSession() {
   const session = await getClerkSession();
   if (!session || session.user.role !== 'ADMIN') redirect('/sign-in');
+}
 
+const failed = (message: string): never => redirect(`${adminPath}?error=${encodeURIComponent(message)}`);
+
+export async function syncLiturgicalCalendarAction() {
+  await requireAdminSession();
+  await runSync();
+}
+
+export async function importLiturgicalAgendaAction(formData: FormData) {
+  await requireAdminSession();
+  const file = formData.get('agenda');
+  if (!(file instanceof File) || !file.size) return failed('Escolhe o ficheiro agenda.ics.');
+  if (file.size > MAX_AGENDA_BYTES) return failed('O ficheiro é demasiado grande para ser a agenda do SNL.');
+  await runSync(await file.text());
+}
+
+async function runSync(agenda?: string) {
   let result: Awaited<ReturnType<typeof syncLiturgicalCalendar>>;
   try {
-    result = await syncLiturgicalCalendar();
+    result = await syncLiturgicalCalendar(agenda);
   } catch (error) {
     console.error('Erro ao sincronizar a liturgia a partir do painel administrativo:', error);
     const message = syncErrorMessage(error);
-    redirect(`${adminPath}?error=${encodeURIComponent(`Não foi possível sincronizar: ${message}`)}`);
+    return failed(`Não foi possível sincronizar: ${message}`);
   }
 
   revalidatePath('/sugestoes');

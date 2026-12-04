@@ -89,8 +89,9 @@ export function summariseCelebration(description?: string): CelebrationSummary {
   // A day with several Masses (Christmas) is read from its first one.
   const readingsText = readingsStart >= 0 ? primary.slice(readingsStart).split(/\s+(?:†\s*)?Missa d[aoe] /)[0] : '';
   const parts = header.split(/\s+–\s+/).map(cleanText).filter(Boolean);
-  // Most Sundays start with the colour: their name is only in the title.
-  const named = parts.length > 0 && parts[0].search(COLOUR_PHRASE) !== 0;
+  // Most Sundays start with the colour, and some days with instructions for the Mass or
+  // the Office: their name is only in the title.
+  const named = parts.length > 0 && parts[0].search(COLOUR_PHRASE) !== 0 && !/Missa|Of[ií]cio/.test(parts[0]);
   const meta = (named ? parts.slice(1) : parts).join(' – ');
   const rank = meta.match(RANK)?.[1];
   const rite = cleanText(meta.replace(new RegExp(RANK, 'gu'), '').replace(COLOUR_PHRASE, '')).replace(/^[–.\s]+|[–\s]+$/g, '');
@@ -136,6 +137,15 @@ export function inferLiturgicalColor(...values: Array<string | undefined>): Litu
   if (/pentecostes|domingo de ramos|paixão do senhor/.test(content)) return 'VERMELHO';
   if (/natal|epifania|páscoa|pascoa|ressurreição|ressurreicao/.test(content)) return 'BRANCO';
   return null;
+}
+
+/** The celebrations of the SNL agenda; refuses anything else, such as another calendar or an error page. */
+export function readSnlAgenda(ics: string): CalendarCelebration[] {
+  const celebrations = ics.trimStart().startsWith('BEGIN:VCALENDAR') ? parseSnlCalendar(ics) : [];
+  if (!celebrations.some(celebration => celebration.summary?.readings.length)) {
+    throw new Error('O conteúdo recebido não é a agenda litúrgica do SNL.');
+  }
+  return celebrations;
 }
 
 export function parseSnlCalendar(ics: string): CalendarCelebration[] {

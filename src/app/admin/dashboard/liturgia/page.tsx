@@ -1,10 +1,12 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { CalendarDays, CheckCircle2, ChevronLeft, Database, RefreshCw, TriangleAlert } from 'lucide-react';
+import { CalendarDays, CheckCircle2, ChevronLeft, Database, RefreshCw, TriangleAlert, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 import { getClerkSession } from '@/lib/api-middleware';
-import { syncLiturgicalCalendarAction } from './actions';
+import { SNL_CALENDAR_URL } from '@/lib/liturgical-suggestions';
+import { importLiturgicalAgendaAction, syncLiturgicalCalendarAction } from './actions';
 
 type SearchParams = Promise<{
   success?: string;
@@ -71,6 +73,19 @@ export default async function LiturgicalCalendarAdminPage({ searchParams }: { se
           </div>
           <form action={syncLiturgicalCalendarAction}>
             <Button type="submit"><RefreshCw className="mr-2 h-4 w-4" />Sincronizar calendário e sugestões</Button>
+          </form>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2"><Upload className="h-5 w-5" />Importar o ficheiro do SNL</CardTitle>
+          <CardDescription>Quando a importação automática falha, descarrega o <a href={SNL_CALENDAR_URL} className="underline">agenda.ics</a> no teu browser e envia-o aqui. As sugestões são preparadas a seguir.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form action={importLiturgicalAgendaAction} className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <Input type="file" name="agenda" accept=".ics,text/calendar" required aria-label="Ficheiro agenda.ics" className="sm:max-w-sm" />
+            <Button type="submit" variant="outline"><Upload className="mr-2 h-4 w-4" />Importar ficheiro</Button>
           </form>
         </CardContent>
       </Card>

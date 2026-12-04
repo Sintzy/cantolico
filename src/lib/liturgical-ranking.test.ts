@@ -3,7 +3,7 @@ import test from 'node:test';
 import { parseReference } from './liturgical-readings';
 import { indexSongs, suggestSongs } from './liturgical-ranking';
 import { liturgicalSeason } from './liturgical-season';
-import { summariseCelebration } from './liturgical-suggestions';
+import { readSnlAgenda, summariseCelebration } from './liturgical-suggestions';
 
 test('knows the liturgical season of a date', () => {
   const cases = [
@@ -31,6 +31,7 @@ test('names a celebration only when the calendar does, not by its colour', () =>
   const sunday = summariseCelebration('Roxo ou rosa – Ofício próprio.  L 1: Is 61, 1; Sl 1, 1 Ev: Jo 1, 6');
   assert.equal(sunday.name, undefined);
   assert.equal(sunday.rite, 'Ofício próprio');
+  assert.equal(summariseCelebration('Missa do dia + Missa própria, Glória.  L 1: At 10, 34 Ev: Jo 20, 1-9').name, undefined);
   const feast = summariseCelebration('S. João, presbítero – MF Verde ou br. – Ofício da féria.  L 1: Is 1, 1 Ev: Mt 1, 1');
   assert.deepEqual([feast.name, feast.rank, feast.rite], ['S. João, presbítero', 'Memória facultativa', 'Ofício da féria']);
 });
@@ -74,4 +75,11 @@ test('offers a Gloria only when the calendar says the Mass has one', () => {
   const keys = (description: string) => suggestSongs(celebration('2026-12-08', description), index).map((moment) => moment.key);
   assert.ok(!keys('Missa própria, Credo.  L 1: Mc 1, 3').includes('GLORIA'));
   assert.ok(keys('Missa própria, Glória, Credo.  L 1: Mc 1, 3').includes('GLORIA'));
+});
+
+test('imports only the SNL agenda', () => {
+  const agenda = 'BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20261206\r\nSUMMARY:DOMINGO II DO ADVENTO\r\nDESCRIPTION:Roxo.  L 1: Is 40\\, 1-5 Ev: Mc 1\\, 1-8\r\nEND:VEVENT\r\nEND:VCALENDAR';
+  assert.equal(readSnlAgenda(agenda)[0].date, '2026-12-06');
+  assert.throws(() => readSnlAgenda('<html>403 Forbidden</html>'));
+  assert.throws(() => readSnlAgenda(agenda.replace(/DESCRIPTION:.*\r\n/, 'DESCRIPTION:Reunião\r\n')));
 });

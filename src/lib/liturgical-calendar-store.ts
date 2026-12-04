@@ -3,7 +3,7 @@ import { adminSupabase } from '@/lib/supabase-admin';
 import {
   type CalendarCelebration,
   SNL_CALENDAR_URL,
-  parseSnlCalendar,
+  readSnlAgenda,
   summariseCelebration,
 } from '@/lib/liturgical-suggestions';
 import { fetchBible } from '@/lib/liturgical-readings';
@@ -147,8 +147,7 @@ export async function getStoredLiturgicalSuggestions(date: string) {
   };
 }
 
-/** Stores the calendar published by the SNL. */
-async function importSnlCalendar() {
+async function fetchSnlAgenda() {
   // Cloudflare protects the SNL calendar from anonymous Undici requests. A
   // descriptive user agent keeps this scheduled import identifiable.
   const response = await fetch(SNL_CALENDAR_URL, {
@@ -160,8 +159,12 @@ async function importSnlCalendar() {
   });
   if (!response.ok) throw new Error(`SNL respondeu com ${response.status} ${response.statusText}`.trim());
 
-  const celebrations = consolidateCalendarDays(parseSnlCalendar(await response.text()));
-  if (!celebrations.length) throw new Error('O calendário SNL não devolveu celebrações para o período pedido.');
+  return response.text();
+}
+
+/** Stores the celebrations of an SNL agenda. */
+async function importSnlAgenda(ics: string) {
+  const celebrations = consolidateCalendarDays(readSnlAgenda(ics));
 
   // The reasons of days that are not regenerated must survive the new import.
   const stored = await fetchAllRows<any>((from, to) => adminSupabase
@@ -202,16 +205,22 @@ async function loadCatalogue() {
   return songs.map(song => ({ ...song, lyrics: lyrics.get(song.currentVersionId) || '' }));
 }
 
-export async function syncLiturgicalCalendar() {
-  // The stored calendar covers months ahead: when the SNL refuses the import, the
-  // suggestions are still brought up to date and the failure is reported.
+/** `agenda` is an `agenda.ics` sent by an administrator; without it the SNL is asked for it. */
+export async function syncLiturgicalCalendar(agenda?: string) {
   let calendarImported = 0;
   let warning: string | undefined;
-  try {
-    calendarImported = await importSnlCalendar();
-  } catch (error) {
-    warning = error instanceof Error ? error.message : 'Não foi possível importar o calendário do SNL.';
-    console.warn('[LITURGY_SYNC] calendar import failed; using the stored calendar', { message: (error as { message?: string })?.message });
+  if (agenda !== undefined) {
+    // A file that cannot be imported is the whole request failing.
+    calendarImported = await importSnlAgenda(agenda);
+  } else {
+    // The stored calendar covers months ahead: when the SNL refuses the import, the
+    // suggestions are still brought up to date and the failure is reported.
+    try {
+      calendarImported = await importSnlAgenda(await fetchSnlAgenda());
+    } catch (error) {
+      warning = error instanceof Error ? error.message : 'Não foi possível importar o calendário do SNL.';
+      console.warn('[LITURGY_SYNC] calendar import failed; using the stored calendar', { message: (error as { message?: string })?.message });
+    }
   }
 
   const from = localDate(-HISTORY_DAYS);
