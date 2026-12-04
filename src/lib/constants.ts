@@ -1,4 +1,3 @@
-
 export enum LiturgicalMoment {
     ENTRADA = "ENTRADA",
     ATO_PENITENCIAL = "ATO_PENITENCIAL",
@@ -87,9 +86,3 @@ export const SongTypeLabels: Record<SongType, string> = {
   [SongType.ACORDES]: "Acordes",
   [SongType.PARTITURA]: "Partitura",
 };
-  
-  export enum SourceType {
-    PDF = "PDF",
-    MARKDOWN = "MARKDOWN",
-  }
-  
