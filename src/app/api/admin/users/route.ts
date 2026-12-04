@@ -3,12 +3,11 @@ import { logCriticalAction } from '@/lib/api/request-log';
 import type { ClerkSession } from '@/lib/api-middleware';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
 import { z } from 'zod';
-import { countOtherAdmins, loadManagedUser, parseUserId } from '@/lib/auth/admins';
-import { deleteUserAccount } from '@/lib/auth/account-deletion-service';
+import { parseUserId } from '@/lib/auth/admins';
 import { errorResponse } from '@/lib/auth/http';
 import { moderateUser } from '@/lib/auth/moderation-service';
 import { changeUserRole } from '@/lib/auth/role-service';
-import { checkAccountDeletion, hasRole, type Actor } from '@/lib/auth/roles';
+import type { Actor } from '@/lib/auth/roles';
 import { ilikeAnyFilter, parsePagination } from '@/lib/postgrest';
 import { withRoute } from '@/lib/api/route';
 
@@ -17,10 +16,6 @@ const UpdateUserSchema = z.object({
   role: z.string().optional(),
   banned: z.boolean().optional(),
   reason: z.string().max(1000).optional(),
-});
-
-const DeleteUserSchema = z.object({
-  userId: z.coerce.string(),
 });
 
 function logUserModerationAction(
@@ -202,43 +197,5 @@ export const PATCH = withRoute({
     return NextResponse.json({ success: true, warning: change.warning });
   } catch (error) {
     return errorResponse(error, 'ADMIN_USERS_UPDATE', 'Erro ao atualizar utilizador');
-  }
-});
-
-export const DELETE = withRoute({
-  auth: 'admin',
-  audit: { action: 'admin_user_delete', description: 'Eliminação permanente de utilizador' },
-}, async (request: NextRequest, _context: unknown, session) => {
-  try {
-    const parsed = DeleteUserSchema.safeParse(await request.json().catch(() => null));
-    if (!parsed.success) return NextResponse.json({ error: 'userId é obrigatório' }, { status: 400 });
-    const targetId = parseUserId(parsed.data.userId);
-
-    if (targetId === session.user.id) {
-      return NextResponse.json({ error: 'Para eliminar a tua própria conta usa a página da conta.' }, { status: 403 });
-    }
-
-    const target = await loadManagedUser(targetId);
-    const violation = checkAccountDeletion({
-      actor: { id: session.user.id, role: session.user.actualRole },
-      target,
-      otherAdmins: hasRole(target.role, 'ADMIN') ? await countOtherAdmins(targetId) : 1,
-    });
-    if (violation) return NextResponse.json({ error: violation.message }, { status: violation.status });
-
-    await deleteUserAccount(targetId);
-
-    logUserModerationAction(
-      'ban',
-      String(targetId),
-      'Utilizador eliminado permanentemente do sistema',
-      session,
-      request,
-      { action_type: 'PERMANENT_DELETE', targetUserRole: target.role },
-    );
-
-    return NextResponse.json({ success: true });
-  } catch (error) {
-    return errorResponse(error, 'ADMIN_USERS_DELETE', 'Erro ao eliminar utilizador. Podes repetir a operação.');
   }
 });

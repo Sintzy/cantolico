@@ -53,13 +53,6 @@ export function findMembershipByEmail<T extends MassMembership>(
   return memberships?.find((membership) => emailsMatch(membership.userEmail, email)) ?? null;
 }
 
-export function findUsersByEmail<T extends { email: string }>(
-  users: T[] | null | undefined,
-  email: unknown,
-): T[] {
-  return (users || []).filter((user) => emailsMatch(user.email, email));
-}
-
 export function isAcceptedMember(membership: MassMembership | null | undefined): boolean {
   return membership?.status === 'ACCEPTED';
 }

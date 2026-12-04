@@ -5,9 +5,8 @@ import { firstOf, isSafeId } from '@/lib/postgrest';
 import { MAX_NOTE_LENGTH, parseMassMoment, parseTranspose } from '@/lib/request-validation';
 import { parseOptionalText, ValidationError } from '@/lib/song-payload';
 import { unhideMassMoment } from '@/lib/mass-moments-store';
-import { canEditMassById, canViewMass } from '@/lib/data/masses';
+import { canEditMassById } from '@/lib/data/masses';
 
-import { getClerkSession } from '@/lib/api-middleware';
 import { withRoute } from '@/lib/api/route';
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -137,83 +136,3 @@ export const POST = withRoute({ auth: 'user' }, async (request: NextRequest, con
     );
   }
 });
-
-// GET - Get all items in a mass
-export const GET = async (request: NextRequest, context: RouteParams) => {
-  try {
-    const { id: massId } = await context.params;
-    const session = await getClerkSession();
-
-    // Check mass visibility
-    const { data: mass } = await supabase
-      .from('Mass')
-      .select('visibility, userId')
-      .eq('id', massId)
-      .single();
-
-    if (!mass) {
-      return NextResponse.json(
-        { error: 'Missa não encontrada' },
-        { status: 404 }
-      );
-    }
-
-    if (!(await canViewMass(massId, mass, session?.user))) {
-      return NextResponse.json(
-        { error: 'Não tens permissão para ver esta missa' },
-        { status: 403 }
-      );
-    }
-
-    // Get items
-    const { data: items, error } = await supabase
-      .from('MassItem')
-      .select(`
-        id,
-        songId,
-        moment,
-        order,
-        note,
-        transpose,
-        addedById,
-        createdAt,
-        Song!MassItem_songId_fkey (
-          id,
-          title,
-          slug,
-          tags,
-          author,
-          capo,
-          SongVersion!Song_currentVersionId_fkey (
-            sourceText,
-            keyOriginal,
-            youtubeLink,
-            spotifyLink
-          )
-        )
-      `)
-      .eq('massId', massId)
-      .order('order', { ascending: true });
-
-    if (error) {
-      throw new Error(`Supabase error: ${error.message}`);
-    }
-
-    const formattedItems = (items || []).map(item => ({
-      ...item,
-      song: item.Song ? {
-        ...item.Song,
-        currentVersion: firstOf((item.Song as any).SongVersion)
-      } : null
-    }));
-
-    return NextResponse.json(formattedItems);
-
-  } catch (error) {
-    console.error('Error fetching mass items:', { message: (error as { message?: string })?.message });
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 }
-    );
-  }
-};

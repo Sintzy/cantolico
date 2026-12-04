@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 
 const approve = await import('@/app/api/admin/submission/[id]/approve/route');
-const instant = await import('@/app/api/admin/submission/[id]/instant-approve/route');
 const reject = await import('@/app/api/admin/submission/[id]/reject/route');
 const detail = await import('@/app/api/admin/submission/[id]/route');
 const list = await import('@/app/api/admin/submissions/route');
@@ -24,7 +23,6 @@ const params = { id: ID };
 const notStaff = [ANONYMOUS, 'user', 'trusted', 'owner', 'banned'] as const;
 const approvals = [
   ['approve', approve.POST, { method: 'POST', body: { title: 'Glória', instrument: 'ORGAO', moments: ['GLORIA'] }, params }],
-  ['instant-approve', instant.POST, { method: 'POST', params }],
 ] as const;
 
 for (const [name, handler, options] of approvals) {

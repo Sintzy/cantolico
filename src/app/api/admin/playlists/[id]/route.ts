@@ -14,31 +14,6 @@ const UpdateSchema = z.object({
 
 const notFound = () => NextResponse.json({ error: 'Playlist não encontrada' }, { status: 404 });
 
-export async function GET(_request: NextRequest, context: RouteContext) {
-  try {
-    const { error: authError } = await requireAdmin();
-    if (authError) return authError;
-
-    const { id } = await context.params;
-    const { data: playlist, error } = await supabase
-      .from('Playlist')
-      .select(`
-        id, name, description, isPublic, createdAt, updatedAt, userId,
-        creator:User!Playlist_userId_fkey(id, name, email, image),
-        PlaylistItem(count)
-      `)
-      .eq('id', id)
-      .maybeSingle();
-    if (error) throw new Error(`Playlist lookup failed: ${error.message}`);
-    if (!playlist) return notFound();
-
-    const { PlaylistItem, ...rest } = playlist as any;
-    return NextResponse.json({ ...rest, createdBy: rest.userId, songCount: PlaylistItem?.[0]?.count || 0 });
-  } catch (error) {
-    return errorResponse(error, 'ADMIN_PLAYLIST');
-  }
-}
-
 export async function PATCH(request: NextRequest, context: RouteContext) {
   try {
     const { error: authError } = await requireAdmin();

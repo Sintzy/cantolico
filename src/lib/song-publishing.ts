@@ -1,5 +1,5 @@
 /**
- * The one way a submission becomes a song (used by approve and instant approve).
+ * The one way a submission becomes a song.
  *
  * Concurrency: the submission is claimed with a conditional update before
  * anything is created, so only one caller can publish it. The song id is derived

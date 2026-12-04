@@ -1,8 +1,9 @@
-import { assertNoNetwork, call, db, emailOf, refused, reset, ANONYMOUS, type Person } from './harness';
+import { assertNoNetwork, call, db, emailOf, refused, reset, ANONYMOUS, type Person, PEOPLE } from './harness';
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 
 const playlist = await import('@/app/api/playlists/[id]/route');
+const { getPlaylistAccess } = await import('@/lib/data/playlists');
 const songs = await import('@/app/api/playlists/[id]/songs/route');
 const item = await import('@/app/api/playlists/[id]/items/[itemId]/route');
 const reorder = await import('@/app/api/playlists/[id]/reorder/route');
@@ -35,23 +36,13 @@ const at = (path: string, params: Record<string, string> = {}, method = 'GET', b
 const outsiders = ['user', 'reviewer', 'trusted', 'pending'] as const;
 
 test('a private playlist is visible only to owner, administrators and accepted members', async () => {
-  const { path, options } = at('');
-  for (const person of [ANONYMOUS, ...outsiders, 'banned'] as const) await refused(403, person, playlist.GET, path, options);
-  for (const person of ['owner', 'admin', 'superadmin', 'editor', 'viewer'] as const) {
-    const result = await call(person, playlist.GET, path, options);
-    assert.equal(result.status, 200, person);
-    assert.equal(result.data.members.length, 3, person);
-  }
-});
-
-test('a public playlist hides member addresses from outsiders', async () => {
-  db.tables.Playlist[0].visibility = 'PUBLIC';
-  const { path, options } = at('');
-  for (const person of [ANONYMOUS, 'user', 'pending'] as const) {
-    const result = await call(person, playlist.GET, path, options);
-    assert.equal(result.status, 200);
-    assert.equal(result.data.members, undefined);
-  }
+  const canView = async (person: keyof typeof PEOPLE) => {
+    const { id, role } = PEOPLE[person];
+    return (await getPlaylistAccess('p1', { id, email: emailOf(person), role: role === 'SUPER_ADMIN' ? 'ADMIN' : role }))?.canView;
+  };
+  assert.equal((await getPlaylistAccess('p1', null))?.canView, false);
+  for (const person of outsiders) assert.equal(await canView(person), false, person);
+  for (const person of ['owner', 'admin', 'superadmin', 'editor', 'viewer'] as const) assert.equal(await canView(person), true, person);
 });
 
 test('only the owner and accepted editors (and administrators) add songs', async () => {
@@ -97,16 +88,14 @@ test('member management is for the owner and administrators', async () => {
 });
 
 test('editing and deleting the playlist', async () => {
-  const put = at('', {}, 'PUT', { name: 'Novo nome' });
   const patch = at('', {}, 'PATCH', { name: 'Outro' });
   const remove = at('', {}, 'DELETE');
-  for (const [handler, request] of [[playlist.PUT, put], [playlist.PATCH, patch], [playlist.DELETE, remove]] as const) {
+  for (const [handler, request] of [[playlist.PATCH, patch], [playlist.DELETE, remove]] as const) {
     await refused(401, ANONYMOUS, handler, request.path, request.options);
     for (const person of [...outsiders, 'editor', 'viewer'] as const) await refused(403, person, handler, request.path, request.options);
   }
   assert.equal((await call('admin', playlist.PATCH, patch.path, patch.options)).status, 200);
   assert.equal((await call('owner', playlist.PATCH, patch.path, patch.options)).status, 200);
-  assert.equal((await call('admin', playlist.PUT, put.path, put.options)).status, 200);
   assert.equal((await call('owner', playlist.DELETE, remove.path, remove.options)).status, 200);
   assert.equal(db.tables.Playlist.length, 0);
 });

@@ -9,24 +9,6 @@ type RouteContext = { params: Promise<{ id: string }> };
 
 const notFound = () => NextResponse.json({ error: 'Banner não encontrado' }, { status: 404 });
 
-export async function GET(_request: NextRequest, context: RouteContext) {
-  try {
-    const { error: authError } = await requireAdmin();
-    if (authError) return authError;
-
-    const { id } = await context.params;
-    const { data: banner, error } = await supabase
-      .from('Banner')
-      .select('*')
-      .eq('id', id)
-      .maybeSingle();
-    if (error) throw new Error(`Banner lookup failed: ${error.message}`);
-    return banner ? NextResponse.json(banner) : notFound();
-  } catch (error) {
-    return errorResponse(error, 'ADMIN_BANNER');
-  }
-}
-
 export async function PUT(request: NextRequest, context: RouteContext) {
   try {
     const { error: authError } = await requireAdmin();

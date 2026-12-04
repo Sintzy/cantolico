@@ -5,7 +5,6 @@ import {
   canManageMassMembers,
   emailsMatch,
   findMembershipByEmail,
-  findUsersByEmail,
   getInviteAction,
   normalizeEmail,
 } from './mass-collaboration';
@@ -28,13 +27,6 @@ test('finds legacy memberships regardless of casing or surrounding whitespace', 
   ], 'colaborador@exemplo.pt');
 
   assert.equal(member?.status, 'ACCEPTED');
-});
-
-test('finds an existing account by normalized email and rejects a nonexistent account', () => {
-  const users = [{ id: 42, email: 'Conta.Existente@Exemplo.pt' }];
-
-  assert.equal(findUsersByEmail(users, ' conta.existente@exemplo.pt ').at(0)?.id, 42);
-  assert.equal(findUsersByEmail(users, 'inexistente@exemplo.pt').length, 0);
 });
 
 test('rejects duplicate pending and accepted invitations, but permits a re-invite after decline', () => {

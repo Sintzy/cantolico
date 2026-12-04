@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase } from '@/lib/supabase-admin';
 import { withRoute } from '@/lib/api/route';
-import { getClerkSession } from '@/lib/api-middleware';
 import { logSongStarred, logUserAction } from '@/lib/logging-helpers';
 import { findSongByIdOrSlug } from '@/lib/data/songs';
 import { isUniqueViolation } from '@/lib/postgrest';
@@ -164,62 +163,6 @@ export const DELETE = withRoute({ auth: 'user', sameOrigin: true, deny: AUTH_REQ
 
   } catch (error) {
     console.error('Error unstarring song:', { message: (error as { message?: string })?.message });
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 }
-    );
-  }
-});
-
-export const GET = withRoute({ auth: 'public', sameOrigin: true }, async (
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) => {
-  try {
-    const session = await getClerkSession();
-    const { id } = await params;
-
-    const { song, error: songError } = await findSong(id, 'id');
-
-    if (songError) {
-      throw songError;
-    }
-
-    if (!song) {
-      return NextResponse.json(
-        { error: 'Song not found' },
-        { status: 404 }
-      );
-    }
-
-    const songId = song.id;
-
-    // Contagem total de stars
-    const { count: starCount } = await adminSupabase
-      .from('Star')
-      .select('*', { count: 'exact', head: true })
-      .eq('songId', songId);
-
-    // Verificar se o usuário atual deu star (se logado)
-    let isStarred = false;
-    if (session?.user?.id) {
-      const { data: userStars } = await adminSupabase
-        .from('Star')
-        .select('userId')
-        .eq('userId', session.user.id)
-        .eq('songId', songId)
-        .limit(1);
-
-      isStarred = !!(userStars && userStars.length > 0);
-    }
-
-    return NextResponse.json({
-      starCount: starCount || 0,
-      isStarred
-    });
-
-  } catch (error) {
-    console.error('Error getting star status:', { message: (error as { message?: string })?.message });
     return NextResponse.json(
       { error: 'Internal server error' },
       { status: 500 }
