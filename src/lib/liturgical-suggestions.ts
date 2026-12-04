@@ -1,7 +1,5 @@
-import { parseMomentsFromPostgreSQL, parseTagsFromPostgreSQL } from '@/lib/utils';
-
+/** The SNL calendar: parsing the celebrations and their readings. Songs are chosen in `liturgical-ranking.ts`. */
 export const SNL_CALENDAR_URL = 'https://www.liturgia.pt/agenda/agenda.ics';
-export const PARTNER_CATALOG_URL = process.env.CANTOLICO_SUGGESTIONS_API_URL || 'https://cantolico.pt/api/v1/songs';
 
 /** A real calendar date written as YYYY-MM-DD. */
 export function isIsoDate(value: string | null): value is string {
@@ -35,19 +33,13 @@ export interface LiturgicalReading {
   alternative?: string;
 }
 
-export interface SuggestionSong {
-  id: string;
-  title: string;
-  slug: string | null;
-  tags: string[];
-  moments: string[];
-}
-
-export interface SongSuggestionUsage {
-  songId: string;
-  moment: string;
-  celebrationDate: string;
-}
+/** The colour of the vestments as the calendar writes it: `Roxo`, `Verde ou br.`… */
+const COLOUR = '(?:roxo|violeta|verde|branco|br\\.|vermelho|vm\\.|rosa)';
+const COLOUR_PHRASE = new RegExp(`(?<!\\p{L})${COLOUR}(?:\\s+ou\\s+${COLOUR})*\\.?(?!\\p{L})`, 'iu');
+const RANK = /(?<!\p{L})(SOLENIDADE|FESTA|MO|MF|S|F)(?![\p{L}.])/u;
+const RANK_LABELS: Record<string, string> = {
+  SOLENIDADE: 'Solenidade', FESTA: 'Festa', S: 'Solenidade', F: 'Festa', MO: 'Memória obrigatória', MF: 'Memória facultativa',
+};
 
 const COLOR_WORDS: Array<[LiturgicalColor, string[]]> = [
   ['VERMELHO', ['vermelho']],
@@ -56,33 +48,6 @@ const COLOR_WORDS: Array<[LiturgicalColor, string[]]> = [
   ['BRANCO', ['branco']],
   ['VERDE', ['verde']],
 ];
-
-const MOMENTS = [
-  ['ENTRADA', 'Entrada', 'Reunir a assembleia e abrir a celebração.'],
-  ['ATO_PENITENCIAL', 'Ato penitencial', 'Um canto breve de súplica e reconciliação.'],
-  ['ACLAMACAO_EVANGELHO', 'Aclamação ao Evangelho', 'Aclamação breve antes do Evangelho.'],
-  ['OFERENDAS', 'Ofertório', 'Para a preparação dos dons.'],
-  ['SANTO', 'Santo', 'Canto do Ordinário da Missa.'],
-  ['CORDEIRO_DEUS', 'Cordeiro de Deus', 'Canto do Ordinário da Missa.'],
-  ['COMUNHAO', 'Comunhão', 'Para acompanhar a procissão de comunhão.'],
-  ['FINAL', 'Final', 'Envio da comunidade em missão.'],
-] as const;
-
-// The catalogue contains both the original form names and the newer mass-export
-// names. Suggestions use one canonical key, so songs remain discoverable while
-// the library is gradually normalized.
-const MOMENT_ALIASES: Record<string, string> = {
-  ACLAMACAO: 'ACLAMACAO_EVANGELHO',
-  ACLAMACAO_EVANGELHO: 'ACLAMACAO_EVANGELHO',
-  OFERTORIO: 'OFERENDAS',
-  OFERENDAS: 'OFERENDAS',
-  CORDEIRO_DE_DEUS: 'CORDEIRO_DEUS',
-  CORDEIRO_DEUS: 'CORDEIRO_DEUS',
-};
-
-function normalizeMoments(moments: string[]) {
-  return moments.map(moment => MOMENT_ALIASES[moment] || moment);
-}
 
 function unfoldIcs(ics: string) {
   return ics.replace(/\r?\n[ \t]/g, '');
@@ -111,31 +76,24 @@ function cleanText(value: string) {
   return value.replace(/\s+/g, ' ').replace(/[–—]/g, '–').trim();
 }
 
-export function summariseCelebration(description?: string, color?: LiturgicalColor): CelebrationSummary {
+export function summariseCelebration(description?: string): CelebrationSummary {
   if (!description) return { readings: [], alternatives: [] };
 
   // The SNL ICS includes local-calendar alternatives after an asterisk. They are
   // useful source data, but not the main celebration a parish needs to scan.
   const sections = description.split(/\s+\*\s+/).map(cleanText).filter(Boolean);
   const primary = sections[0];
-  const readingsStart = primary.search(/\bL\s*1\s*:/i);
+  // Written both as `L 1:` and, in some years, without the colon.
+  const readingsStart = primary.search(/\bL\s*1\b\s*:?\s/);
   const header = readingsStart >= 0 ? primary.slice(0, readingsStart).replace(/[.;\s]+$/, '') : primary;
-  const readingsText = readingsStart >= 0 ? primary.slice(readingsStart) : '';
+  // A day with several Masses (Christmas) is read from its first one.
+  const readingsText = readingsStart >= 0 ? primary.slice(readingsStart).split(/\s+(?:†\s*)?Missa d[aoe] /)[0] : '';
   const parts = header.split(/\s+–\s+/).map(cleanText).filter(Boolean);
-  const meta = parts.slice(1).join(' – ');
-  const rankMatch = meta.match(/\b(MO|MF|S|F)\b/i)?.[1]?.toUpperCase();
-  const rankLabels: Record<string, string> = {
-    S: 'Solenidade',
-    F: 'Festa',
-    MO: 'Memória obrigatória',
-    MF: 'Memória facultativa',
-  };
-  const colorWords = color === 'BRANCO' ? 'branco' : color === 'VERMELHO' ? 'vermelho' : color === 'ROXO' ? 'roxo|violeta' : color === 'ROSA' ? 'rosa' : color === 'VERDE' ? 'verde' : '';
-  const riteWithoutRank = meta.replace(/\b(MO|MF|S|F)\b/gi, '');
-  const rite = cleanText(
-    (colorWords ? riteWithoutRank.replace(new RegExp(`\\b(${colorWords})\\b`, 'gi'), '') : riteWithoutRank)
-      .replace(/^[–\s]+/, ''),
-  );
+  // Most Sundays start with the colour: their name is only in the title.
+  const named = parts.length > 0 && parts[0].search(COLOUR_PHRASE) !== 0;
+  const meta = (named ? parts.slice(1) : parts).join(' – ');
+  const rank = meta.match(RANK)?.[1];
+  const rite = cleanText(meta.replace(new RegExp(RANK, 'gu'), '').replace(COLOUR_PHRASE, '')).replace(/^[–.\s]+|[–\s]+$/g, '');
 
   const markerPattern = /(?:^|;\s*|\s+)(L\s*1|L\s*2|Sl|Ev)\b\s*:?\s*/gi;
   const markers = [...readingsText.matchAll(markerPattern)];
@@ -161,8 +119,8 @@ export function summariseCelebration(description?: string, color?: LiturgicalCol
   if (gospel) readings.push({ kind: 'GOSPEL', reference: gospel });
 
   return {
-    name: parts[0],
-    rank: rankMatch ? rankLabels[rankMatch] : undefined,
+    name: named ? parts[0] : undefined,
+    rank: rank ? RANK_LABELS[rank] : undefined,
     rite: rite || undefined,
     readings,
     alternatives: sections.slice(1),
@@ -191,122 +149,7 @@ export function parseSnlCalendar(ics: string): CalendarCelebration[] {
       const categories = (field(event, 'CATEGORIES') || '').split(',').map(unescapeIcs).filter(Boolean);
       if (!date || !title) return null;
       const color = inferLiturgicalColor(title, description, categories.join(' '));
-      return { date, title, description, categories, color, summary: summariseCelebration(description, color) };
+      return { date, title, description, categories, color, summary: summariseCelebration(description) };
     })
     .filter((event): event is CalendarCelebration => event !== null);
-}
-
-function normalise(text: string) {
-  return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-}
-
-function stableNumber(value: string) {
-  let hash = 2_166_136_261;
-  for (let index = 0; index < value.length; index += 1) {
-    hash ^= value.charCodeAt(index);
-    hash = Math.imul(hash, 16_777_619);
-  }
-  return hash >>> 0;
-}
-
-function daysBetween(from: string, to: string) {
-  return Math.max(0, Math.floor((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000));
-}
-
-type PartnerCatalogPage = {
-  data?: unknown;
-  meta?: { total_pages?: unknown };
-};
-
-export async function fetchPartnerCatalog(
-  apiKey = process.env.CANTOLICO_SUGGESTIONS_API_KEY,
-  apiUrl = PARTNER_CATALOG_URL,
-) {
-  if (!apiKey) throw new Error('CANTOLICO_SUGGESTIONS_API_KEY não está configurada.');
-
-  const songs: Array<Record<string, unknown>> = [];
-  let page = 1;
-  let totalPages = 1;
-
-  while (page <= totalPages) {
-    const url = new URL(apiUrl);
-    url.searchParams.set('page', String(page));
-    url.searchParams.set('per_page', '100');
-    const response = await fetch(url, {
-      headers: { Authorization: `Bearer ${apiKey}` },
-      next: { revalidate: 3600 },
-    });
-    if (!response.ok) throw new Error(`API pública respondeu com ${response.status}`);
-
-    const payload = await response.json() as PartnerCatalogPage;
-    if (!Array.isArray(payload.data)) throw new Error('A API pública devolveu um catálogo inválido.');
-    songs.push(...payload.data.filter((song): song is Record<string, unknown> => Boolean(song && typeof song === 'object')));
-
-    const candidateTotalPages = Number(payload.meta?.total_pages);
-    totalPages = Number.isInteger(candidateTotalPages) && candidateTotalPages > 0
-      ? Math.min(candidateTotalPages, 100)
-      : page;
-    page += 1;
-  }
-
-  return songs;
-}
-
-function themesFor(celebration: CalendarCelebration) {
-  const source = normalise(`${celebration.title} ${celebration.description || ''} ${(celebration.categories || []).join(' ')}`);
-  const themes = new Set<string>();
-  const matchingThemes: Array<[RegExp, string[]]> = [
-    [/advento|anunciacao/, ['advento', 'espera', 'vem senhor', 'maria']],
-    [/natal|epifania/, ['natal', 'luz', 'encarnacao', 'jesus']],
-    [/quaresma|cinzas|paixao/, ['quaresma', 'conversao', 'cruz', 'perdao']],
-    [/pascoa|ressurreicao/, ['pascoa', 'ressurreicao', 'aleluia', 'vida']],
-    [/pentecostes|espirito santo/, ['espirito santo', 'fogo', 'vento']],
-    [/maria|imaculada|assuncao/, ['maria', 'mae', 'magnificat']],
-    [/santissimo sacramento|corpo de deus|eucarist/, ['eucaristia', 'pao', 'corpo de cristo']],
-    [/cristo rei/, ['rei', 'reino', 'senhor']],
-  ];
-  matchingThemes.forEach(([pattern, words]) => { if (pattern.test(source)) words.forEach(word => themes.add(word)); });
-  return [...themes];
-}
-
-export function buildRotatingSuggestions(
-  celebration: CalendarCelebration,
-  songs: Array<Record<string, unknown>>,
-  history: SongSuggestionUsage[] = [],
-  limit = 3,
-) {
-  const themes = themesFor(celebration);
-  const preparedSongs: SuggestionSong[] = songs.map(song => ({
-    id: String(song.id),
-    title: String(song.title),
-    slug: typeof song.slug === 'string' ? song.slug : null,
-    tags: parseTagsFromPostgreSQL((song.tags || []) as string[]),
-    moments: normalizeMoments(parseMomentsFromPostgreSQL((song.moments || []) as string[])),
-  }));
-
-  const alreadySelected = new Set<string>();
-  return MOMENTS
-    .map(([key, label, guidance]) => {
-      const matchingSongs = preparedSongs
-        .filter(song => song.moments.includes(key))
-        .map(song => {
-          const text = normalise(`${song.title} ${song.tags.join(' ')}`);
-          const themeMatches = themes.filter(theme => text.includes(normalise(theme))).length;
-          const usage = history.filter(item => item.songId === song.id && item.moment === key);
-          const lastUse = usage.reduce<string | null>((latest, item) => !latest || item.celebrationDate > latest ? item.celebrationDate : latest, null);
-          const daysSinceLastUse = lastUse ? daysBetween(lastUse, celebration.date) : 120;
-          const recentUses = usage.filter(item => daysBetween(item.celebrationDate, celebration.date) <= 90).length;
-          const rotationScore = Math.min(daysSinceLastUse, 120) - recentUses * 24;
-          const deterministicTieBreaker = stableNumber(`${celebration.date}:${key}:${song.id}`) % 1000 / 1000;
-          return { ...song, score: themeMatches * 100 + song.tags.length * 2 + rotationScore + deterministicTieBreaker };
-        })
-        .sort((a, b) => b.score - a.score || a.title.localeCompare(b.title, 'pt-PT'));
-      const candidates = (matchingSongs.filter(song => !alreadySelected.has(song.id)).length >= limit
-        ? matchingSongs.filter(song => !alreadySelected.has(song.id))
-        : matchingSongs)
-        .slice(0, limit)
-        .map(({ score: _score, ...song }) => song);
-      candidates.forEach(song => alreadySelected.add(song.id));
-      return { key, label, guidance, songs: candidates };
-    });
 }

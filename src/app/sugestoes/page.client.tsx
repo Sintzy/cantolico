@@ -6,7 +6,7 @@ import { AlertTriangle, BookOpen, Check, ChevronLeft, ChevronRight, Church, Cloc
 import { ErrorState } from '@/components/ErrorState';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 
-type Song = { id: string; title: string; slug: string | null; tags: string[] };
+type Song = { id: string; title: string; slug: string | null; tags: string[]; why?: { season?: string; reading?: string; reference?: string; words?: string[] } };
 type Suggestion = { key: string; label: string; guidance: string; songs: Song[] };
 type ChurchResult = {
   id: number;
@@ -79,6 +79,11 @@ function massLabel(church: ChurchResult) {
 function distanceLabel(meters?: number) {
   if (typeof meters !== 'number') return null;
   return meters < 1000 ? `${meters} m` : `${(meters / 1000).toLocaleString('pt-PT', { maximumFractionDigits: 1 })} km`;
+}
+
+function reasonLabel(why: NonNullable<Song['why']>) {
+  const reading = why.reading ? `${why.reading} (${why.reference})${why.words?.length ? `: ${why.words.join(', ')}` : ''}` : null;
+  return [why.season, reading].filter(Boolean).join(' · ');
 }
 
 const readingLabels = {
@@ -309,7 +314,7 @@ export default function SuggestionsPageClient() {
                     <div className="mt-4 space-y-2">
                       {suggestion.songs.length ? suggestion.songs.map((song, index) => (
                         <Link key={song.id} href={`/musics/${song.slug || song.id}`} className={`group flex items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${index === 0 ? 'border border-rose-200 bg-rose-50 text-rose-900 shadow-sm hover:border-rose-300 hover:bg-rose-100' : 'bg-stone-50 text-stone-700 hover:bg-rose-50 hover:text-rose-800'}`}>
-                          <span className="min-w-0 truncate">{index === 0 && <span className="mr-2 inline-flex items-center gap-1 rounded-full bg-rose-700 px-1.5 py-0.5 align-middle text-[9px] font-bold uppercase tracking-wide text-white"><Sparkles className="h-2.5 w-2.5" />Principal</span>}{song.title}</span><ChevronRight className={`h-4 w-4 shrink-0 ${index === 0 ? 'text-rose-700' : 'text-stone-500 group-hover:text-rose-700'}`} />
+                          <span className="min-w-0"><span className="block truncate">{index === 0 && <span className="mr-2 inline-flex items-center gap-1 rounded-full bg-rose-700 px-1.5 py-0.5 align-middle text-[9px] font-bold uppercase tracking-wide text-white"><Sparkles className="h-2.5 w-2.5" />Principal</span>}{song.title}</span>{song.why && <span className="mt-0.5 block text-xs font-normal leading-snug text-stone-500">{reasonLabel(song.why)}</span>}</span><ChevronRight className={`h-4 w-4 shrink-0 ${index === 0 ? 'text-rose-700' : 'text-stone-500 group-hover:text-rose-700'}`} />
                         </Link>
                       )) : <p className="rounded-lg bg-stone-50 px-3 py-3 text-sm text-stone-500">Ainda não há cânticos classificados neste momento.</p>}
                     </div>
@@ -317,7 +322,7 @@ export default function SuggestionsPageClient() {
                 ))}
               </div>
             </section>
-            <p className="flex items-center justify-center gap-1.5 text-center text-xs text-stone-500">Calendário: <a href={data.source.url} target="_blank" rel="noreferrer" className="underline transition-colors hover:text-stone-700">{data.source.name}</a><ExternalLink className="h-3 w-3" /> · As sugestões são uma ajuda à preparação; confirma sempre as leituras e as orientações da tua comunidade.</p>
+            <p className="flex items-center justify-center gap-1.5 text-center text-xs text-stone-500">Calendário: <a href={data.source.url} target="_blank" rel="noreferrer" className="underline transition-colors hover:text-stone-700">{data.source.name}</a><ExternalLink className="h-3 w-3" /> · Ligação às leituras feita com a <a href="https://github.com/Avelentis/biblia" target="_blank" rel="noreferrer" className="underline transition-colors hover:text-stone-700">Bíblia do Pe. Matos Soares</a> (CC BY 4.0) · As sugestões são uma ajuda à preparação; confirma sempre as leituras e as orientações da tua comunidade.</p>
           </>
         )}
       </div>
