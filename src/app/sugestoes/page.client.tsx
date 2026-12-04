@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { AlertTriangle, BookOpen, Check, ChevronLeft, ChevronRight, Church, Clock3, ExternalLink, Info, LoaderCircle, LocateFixed, MapPin, Search, Sparkles } from 'lucide-react';
 import { ErrorState } from '@/components/ErrorState';
+import { GenerateMassButton } from './GenerateMassButton';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 
 type Song = { id: string; title: string; slug: string | null; tags: string[]; why?: { season?: string; reading?: string; reference?: string; words?: string[] } };
@@ -105,6 +106,12 @@ export default function SuggestionsPageClient() {
   const [churchError, setChurchError] = useState<string | null>(null);
   const [selectedChurch, setSelectedChurch] = useState<ChurchResult | null>(null);
   const [isChurchSearchOpen, setIsChurchSearchOpen] = useState(false);
+
+  // `?data=` brings someone back to the day they were preparing, for example after signing in.
+  useEffect(() => {
+    const requested = new URLSearchParams(window.location.search).get('data');
+    if (requested && /^\d{4}-\d{2}-\d{2}$/.test(requested)) setDate(requested);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -300,15 +307,18 @@ export default function SuggestionsPageClient() {
             </section>
 
             <section>
-              <div className="mb-5 flex items-center gap-3">
-                <span className="text-sm text-rose-700">✝</span>
-                <span className="h-px w-6 bg-stone-300" />
-                <h2 className="font-display text-2xl text-stone-900">Cânticos por momento</h2>
+              <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <span className="text-sm text-rose-700">✝</span>
+                  <span className="h-px w-6 bg-stone-300" />
+                  <h2 className="font-display text-2xl text-stone-900">Cânticos por momento</h2>
+                </div>
+                <GenerateMassButton date={data.celebration.date} songs={data.suggestions.reduce((total, suggestion) => total + suggestion.songs.length, 0)} />
               </div>
               {!data.catalogAvailable && <p className="mb-5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">A celebração foi carregada, mas a biblioteca de cânticos está temporariamente indisponível.</p>}
               <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
                 {data.suggestions.map(suggestion => (
-                  <section key={suggestion.key} className="flex min-h-52 flex-col rounded-xl border border-stone-200 bg-white p-5">
+                  <section key={suggestion.key} className="flex min-h-52 min-w-0 flex-col rounded-xl border border-stone-200 bg-white p-5">
                     <h3 className="font-semibold text-stone-900">{suggestion.label}</h3>
                     <p className="mt-1 text-xs leading-relaxed text-stone-500">{suggestion.guidance}</p>
                     <div className="mt-4 space-y-2">
