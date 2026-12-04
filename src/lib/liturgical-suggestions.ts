@@ -310,7 +310,3 @@ export function buildRotatingSuggestions(
       return { key, label, guidance, songs: candidates };
     });
 }
-
-export function buildSuggestions(celebration: CalendarCelebration, songs: Array<Record<string, unknown>>) {
-  return buildRotatingSuggestions(celebration, songs);
-}

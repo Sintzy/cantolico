@@ -218,31 +218,10 @@ export interface ApiRequestLogData {
   details?: Record<string, any>;
 }
 
-export interface ApiResponseLogData extends ApiRequestLogData {
-  status_code: number;
-  response_time_ms: number;
-  result_count?: number;
-  details?: Record<string, any>;
-}
-
 export interface ApiErrorLogData extends ApiRequestLogData {
   status_code: number;
   response_time_ms?: number;
   error: ErrorContext;
-}
-
-export interface SongLogData {
-  song_id?: string | number;
-  song_slug?: string;
-  song_version_id?: string | number;
-  title?: string;
-  author?: string;
-  liturgical_moments?: string[];
-  main_instrument?: string;
-  tags?: string[];
-  user?: UserContext;
-  correlation?: CorrelationContext;
-  details?: Record<string, any>;
 }
 
 export interface PlaylistLogData {
@@ -253,21 +232,6 @@ export interface PlaylistLogData {
   user?: UserContext;
   correlation?: CorrelationContext;
   operation?: 'create' | 'update' | 'delete' | 'add_song' | 'remove_song' | 'share';
-  details?: Record<string, any>;
-}
-
-export interface PerformanceLogData {
-  endpoint?: string;
-  method?: string;
-  response_time_ms: number;
-  threshold_ms?: number;
-  user?: UserContext;
-  http?: HttpContext;
-  network?: NetworkContext;
-  correlation?: CorrelationContext;
-  performance?: PerformanceContext;
-  domain?: DomainContext;
-  tags?: string[];
   details?: Record<string, any>;
 }
 

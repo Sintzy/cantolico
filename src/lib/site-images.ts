@@ -51,20 +51,3 @@ export const SITE_CONFIG = {
   startUrl: "/",
   url: "https://cantolico.pt",
 } as const;
-
-/**
- * Helper para obter URLs das imagens com fallback
- */
-export const getImageUrl = (key: keyof typeof SITE_IMAGES, fallback?: string): string => {
-  return SITE_IMAGES[key] || fallback || "";
-};
-
-/**
- * Configuração de ícones para diferentes contextos
- */
-export const ICON_SIZES = {
-  favicon: [16, 32],
-  appleTouchIcon: [180],
-  androidChrome: [192, 512],
-  manifest: [192, 512],
-} as const;

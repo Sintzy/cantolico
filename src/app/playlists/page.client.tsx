@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, Suspense } from 'react';
+import { useState, useEffect, Suspense } from 'react';
 import { useSession } from '@/hooks/useClerkSession';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';

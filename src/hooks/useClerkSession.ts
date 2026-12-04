@@ -28,8 +28,6 @@ export function useSession() {
   return { data: session, status: "authenticated" as const };
 }
 
-export type SessionData = ReturnType<typeof useSession>["data"];
-
 /** Ends the Clerk session and then navigates to `redirectUrl`. */
 export function useSignOut() {
   const { signOut } = useClerk();

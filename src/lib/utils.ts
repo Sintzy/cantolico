@@ -54,37 +54,6 @@ export function parseTagsFromPostgreSQL(tags: string | string[]): string[] {
 }
 
 /**
- * Converte um array de momentos litúrgicos para o formato PostgreSQL
- * @param moments Array de strings ou string já formatada
- * @returns String no formato {momento1,momento2,momento3} para PostgreSQL
- */
-export function formatMomentsForPostgreSQL(moments: string[] | string): string {
-  if (!moments) return '{}';
-  
-  if (typeof moments === 'string') {
-    if (moments.startsWith('{') && moments.endsWith('}')) {
-      const cleaned = moments
-        .replace(/[{}]/g, '')
-        .split(',')
-        .map(moment => moment.trim().replace(/['"]/g, ''))
-        .filter(moment => moment.length > 0);
-      return `{${cleaned.join(',')}}`;
-    }
-    const cleaned = moments.trim().replace(/['"]/g, '');
-    return cleaned ? `{${cleaned}}` : '{}';
-  }
-  
-  if (Array.isArray(moments)) {
-    const cleaned = moments
-      .map(moment => String(moment).trim().replace(/['"]/g, ''))
-      .filter(moment => moment.length > 0);
-    return `{${cleaned.join(',')}}`;
-  }
-  
-  return '{}';
-}
-
-/**
  * Converte o formato PostgreSQL {momento1,momento2,momento3} para array JavaScript
  * @param moments String no formato PostgreSQL ou array
  * @returns Array de strings

@@ -31,45 +31,6 @@ export const buildBreadcrumbJsonLd = (items: BreadcrumbItem[]) => ({
   })),
 });
 
-export const buildSongJsonLd = ({
-  title,
-  slug,
-  author,
-  moments,
-  tags,
-}: {
-  title: string;
-  slug: string;
-  author?: string;
-  moments?: string[];
-  tags?: string[];
-}) => ({
-  "@context": "https://schema.org",
-  "@type": "MusicComposition",
-  name: title,
-  creator: author || "Tradicional",
-  url: absoluteUrl(`/musics/${slug}`),
-  inLanguage: "pt-PT",
-  genre: ["Música Católica", "Liturgia"],
-  keywords: [...(moments || []), ...(tags || [])].join(", "),
-});
-
-export const buildPlaylistJsonLd = ({
-  name,
-  id,
-  description,
-}: {
-  name: string;
-  id: string;
-  description?: string;
-}) => ({
-  "@context": "https://schema.org",
-  "@type": "ItemList",
-  name,
-  description,
-  url: absoluteUrl(`/playlists/${id}`),
-});
-
 /**
  * Serializes JSON-LD for a <script type="application/ld+json"> tag.
  * JSON.stringify does not escape "<", so user data containing "</script>"
