@@ -1,6 +1,7 @@
 import { cache } from 'react';
 
 import { adminSupabase } from '@/lib/supabase-admin';
+import { legacySongId } from '@/lib/legacy-song-slugs';
 import { isPremiumState } from '@/lib/premium';
 import { isSafeId } from '@/lib/postgrest';
 import { isLikelySongId, normalizeSongIdentifier } from '@/lib/song-identifier';
@@ -53,10 +54,12 @@ const first = <T,>(value: T | T[] | null | undefined): T | null =>
 /** Looks a song up by id or slug. Returns null when it does not exist; throws on database errors. */
 export const getPublicSong = cache(async (identifier: string): Promise<PublicSong | null> => {
   const value = normalizeSongIdentifier(identifier);
-  const columns: Array<'id' | 'slug'> = isLikelySongId(value) ? ['id', 'slug'] : ['slug'];
+  const lookups: Array<['id' | 'slug', string]> = isLikelySongId(value) ? [['id', value], ['slug', value]] : [['slug', value]];
+  const moved = legacySongId(value);
+  if (moved) lookups.push(['id', moved]);
 
-  for (const column of columns) {
-    const { data, error } = await adminSupabase.from('Song').select(SONG_SELECT).eq(column, value).limit(1);
+  for (const [column, key] of lookups) {
+    const { data, error } = await adminSupabase.from('Song').select(SONG_SELECT).eq(column, key).limit(1);
     if (error) throw new Error(`Song lookup failed: ${error.message}`);
     const row = data?.[0] as any;
     if (!row) continue;

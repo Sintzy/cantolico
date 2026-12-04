@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminSupabase } from '@/lib/supabase-admin';
+import { legacySongId } from '@/lib/legacy-song-slugs';
 import { partnerApiData, partnerApiError, partnerApiHeaders, withPartnerApiAuth } from '@/lib/partner-api';
 import { isLikelySongId, normalizeSongIdentifier } from '@/lib/song-identifier';
 import { partnerSongSelect, toPartnerSong } from '@/lib/partner-api-songs';
@@ -37,6 +38,16 @@ async function handleGET(request: NextRequest, context: RouteContext) {
       .select(partnerSongSelect)
       .eq('slug', identifier)
       .maybeSingle();
+    if (error) {
+      console.error('[PARTNER_API_SONG]', error);
+      return partnerApiError('internal_error', 'Não foi possível consultar o catálogo.', 500);
+    }
+    song = data;
+  }
+
+  const moved = song ? null : legacySongId(identifier);
+  if (moved) {
+    const { data, error } = await adminSupabase.from('Song').select(partnerSongSelect).eq('id', moved).maybeSingle();
     if (error) {
       console.error('[PARTNER_API_SONG]', error);
       return partnerApiError('internal_error', 'Não foi possível consultar o catálogo.', 500);
