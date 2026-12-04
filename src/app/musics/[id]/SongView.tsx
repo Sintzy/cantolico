@@ -15,9 +15,8 @@ import type { ContributorView } from '@/components/Contributors';
 import { useSession } from '@/hooks/useClerkSession';
 import { getLiturgicalMomentLabel } from '@/lib/constants';
 import type { PublicSong, PublicSongFile } from '@/lib/data/songs';
-import { detectKey, toLyricsText, transposeSource } from '@/lib/music';
+import { detectKey, transposeSource } from '@/lib/music';
 import { trackEvent } from '@/lib/umami';
-import { PlainLyrics } from './PlainLyrics';
 import { SongFiles, SongLinks } from './SongMedia';
 import { SongContributors, SongTools } from './SongTools';
 import { ControlsCard, DiagramsCard, MAX_TRANSPOSE_SEMITONES, SongInfo, type SongControls } from './SongSidebar';
@@ -194,7 +193,6 @@ export default function SongView({ song, files, filesUnavailable, contributors }
                 </div>
               </section>
             )}
-            {!isScore && <PlainLyrics title={song.title} lyrics={toLyricsText(source)} />}
             {filesUnavailable && (
               <p role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
                 Não foi possível carregar os ficheiros deste cântico. Recarrega a página para tentar novamente.
