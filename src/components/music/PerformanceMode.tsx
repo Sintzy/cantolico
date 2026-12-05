@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { ChevronLeft, ChevronRight, Headphones, ListMusic, Minus, Pause, Play, Plus, Radio, SlidersHorizontal, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Headphones, ListMusic, Minus, Pause, Play, Plus, QrCode, Radio, SlidersHorizontal, StickyNote, X } from "lucide-react";
+import { useTheme } from "next-themes";
 
 import { detectKey, formatKeyLabel, transposeSource } from "@/lib/music";
 import { spotifyEmbed, youtubeId } from "@/lib/media-links";
@@ -10,6 +11,8 @@ import { MAX_BPM, MIN_BPM } from "@/lib/tempo";
 import { SongSheet } from "./SongSheet";
 import { SPEEDS, useAutoScroll } from "./useAutoScroll";
 import { useFitToScreen } from "./useFitToScreen";
+import { MassLivePanel, useMassLive } from "./MassLive";
+import { SongStrip } from "./SongStrip";
 import { METERS, useMetronome } from "./useMetronome";
 import { useStageSettings } from "./useStageSettings";
 
@@ -29,21 +32,22 @@ export interface PerformanceSong {
   spotifyLink?: string | null;
 }
 
-export type PerformanceKind = "rehearse" | "celebrate";
-
 interface PerformanceModeProps {
-  kind: PerformanceKind;
   title: string;
   songs: PerformanceSong[];
   onClose: () => void;
   /** Keeps a key chosen here. Without it keys are only tried out. */
   onSaveTranspose?: (songId: string, transpose: number) => Promise<boolean>;
+  /** The Mass being sung, for who may let others follow it by QR code. */
+  massId?: string;
 }
 
 const MAX = 11;
 const round = "flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-stone-200 bg-white text-stone-700 active:bg-stone-100 disabled:opacity-35";
-/** Narrower on phones, so the whole bar fits. */
-const bar = `${round} max-sm:!w-11`;
+/** The buttons of the bottom bar, named under their icon. */
+const bar = "flex h-14 w-11 shrink-0 flex-col items-center justify-center gap-1 rounded-xl text-[10px] font-medium text-stone-600 active:bg-stone-100 disabled:opacity-35 aria-expanded:bg-rose-50 aria-expanded:text-rose-800 sm:w-20 sm:text-xs";
+/** Slower and faster, quiet beside the play button. */
+const nudge = "flex h-11 w-9 shrink-0 items-center justify-center rounded-full text-stone-500 active:bg-stone-100 disabled:opacity-30 sm:w-11";
 const toggle = "min-h-12 rounded-xl border border-stone-200 bg-white px-4 text-sm font-medium text-stone-700 aria-pressed:border-rose-700 aria-pressed:bg-rose-50";
 const label = "text-xs font-semibold uppercase tracking-widest text-stone-500";
 
@@ -60,7 +64,9 @@ function Stepper({ name, value, onStep, min, max }: { name: string; value: React
   );
 }
 
-/** The recording of a song, for rehearsals. */
+const hasRecording = (song: PerformanceSong) => Boolean(youtubeId(song.youtubeLink ?? "") || spotifyEmbed(song.spotifyLink ?? ""));
+
+/** The recording of a song, to learn or recall it. */
 function Recording({ song }: { song: PerformanceSong }) {
   const video = youtubeId(song.youtubeLink ?? "");
   const spotify = video ? null : spotifyEmbed(song.spotifyLink ?? "");
@@ -71,18 +77,17 @@ function Recording({ song }: { song: PerformanceSong }) {
       </div>
     );
   }
-  if (spotify) return <iframe src={spotify} title={`${song.title} no Spotify`} className="h-[152px] w-full rounded-xl" allow="autoplay; encrypted-media" />;
-  return <p className="rounded-xl border border-dashed border-stone-300 p-4 text-sm text-stone-500">Este cântico não tem gravação no YouTube ou Spotify.</p>;
+  return spotify ? <iframe src={spotify} title={`${song.title} no Spotify`} className="h-[152px] w-full rounded-xl" allow="autoplay; encrypted-media" /> : null;
 }
 
 /**
  * A list of songs full screen, for playing them: big lyrics and chords,
- * auto-scroll, key and capo, one touch to the next song. "rehearse" adds the
- * recordings; "celebrate" stays silent. Nothing changes unless a key is saved.
+ * auto-scroll, key and capo, one touch to any song, the recording when there is
+ * one. Nothing sounds until asked for, and nothing changes unless a key is saved.
  */
-export function PerformanceMode({ kind, title, songs, onClose, onSaveTranspose }: PerformanceModeProps) {
+export function PerformanceMode({ title, songs, massId, onClose, onSaveTranspose }: PerformanceModeProps) {
   const [index, setIndex] = useState(0);
-  const [panel, setPanel] = useState<"list" | "tools" | "tempo" | "listen" | null>(null);
+  const [panel, setPanel] = useState<"list" | "tools" | "tempo" | "listen" | "live" | null>(null);
   const [shifts, setShifts] = useState<Record<string, number>>({});
   const [capos, setCapos] = useState<Record<string, number>>({});
   const [showChords, setShowChords] = useState(true);
@@ -96,8 +101,10 @@ export function PerformanceMode({ kind, title, songs, onClose, onSaveTranspose }
   const scroll = useAutoScroll(scroller, song.id);
   const stage = useStageSettings();
   const { canKeepAwake, setKeepAwake } = stage;
-  // A celebration starts silent: the beat is only seen until sound is asked for.
-  const metronome = useMetronome(song.songId ?? song.id, { sound: kind === "rehearse" });
+  const metronome = useMetronome(song.songId ?? song.id);
+  const live = useMassLive(massId, song.id);
+  const { resolvedTheme, setTheme } = useTheme();
+  const recording = hasRecording(song);
 
   // The screen must not go dark in the middle of a song.
   useEffect(() => { if (canKeepAwake) setKeepAwake(true); }, [canKeepAwake, setKeepAwake]);
@@ -144,7 +151,7 @@ export function PerformanceMode({ kind, title, songs, onClose, onSaveTranspose }
     if (Math.abs(dx) > 80 && Math.abs(dx) > 2 * Math.abs(dy)) go(index + (dx < 0 ? 1 : -1));
   };
 
-  const heading = kind === "celebrate" ? "Modo celebração" : "Ensaio";
+  const heading = "Modo celebração";
 
   return (
     <Dialog.Root open onOpenChange={value => { if (!value) onClose(); }}>
@@ -155,19 +162,19 @@ export function PerformanceMode({ kind, title, songs, onClose, onSaveTranspose }
           onOpenAutoFocus={event => { event.preventDefault(); scroller.current?.focus(); }}
           className="fixed inset-0 z-[80] flex h-dvh flex-col bg-white outline-none"
         >
-          <header className="flex items-center gap-3 border-b border-stone-200 px-3 py-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
-            <Dialog.Close className={round} aria-label={`Sair do ${heading.toLowerCase()}`}><X className="h-5 w-5" aria-hidden="true" /></Dialog.Close>
+          <header className="flex items-center gap-2 border-b border-stone-200 px-3 py-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
+            <Dialog.Close className={round} aria-label="Sair do modo celebração"><X className="h-5 w-5" aria-hidden="true" /></Dialog.Close>
             <div className="min-w-0 flex-1">
               <p className="truncate text-xs font-medium uppercase tracking-widest text-stone-500">
-                <span className="text-rose-700" aria-hidden="true">✝</span> {song.section || heading} · {index + 1} de {songs.length}
+                <span className="text-rose-700" aria-hidden="true">✝</span> {index + 1} de {songs.length}<span className="max-sm:hidden"> · {song.section || heading}</span>
               </p>
-              <Dialog.Title className="line-clamp-2 font-display text-lg leading-tight text-stone-900 sm:line-clamp-1 sm:text-2xl">{song.title}</Dialog.Title>
+              <Dialog.Title className="line-clamp-2 font-display text-base leading-tight text-stone-900 sm:line-clamp-1 sm:text-2xl">{song.title}</Dialog.Title>
               <p className="sr-only">{heading}: {title}</p>
             </div>
-            <span className="shrink-0 text-right text-xs text-stone-500">
-              <span className="block text-sm font-semibold text-stone-900">{sounding}</span>
-              {capo > 0 && <span className="block">capo {capo}ª</span>}
-            </span>
+            <button type="button" aria-label={`Tom ${sounding}${capo > 0 ? `, capo na casa ${capo}` : ""}. Ajustar`} aria-expanded={panel === "tools"} onClick={() => open("tools")} className="flex h-12 min-w-12 shrink-0 flex-col items-center justify-center rounded-xl border border-stone-200 bg-white px-2.5 leading-tight text-stone-900 active:bg-stone-100 aria-expanded:border-rose-700 aria-expanded:bg-rose-50">
+              <span className="whitespace-nowrap text-sm font-semibold">{sounding.split(" ")[0] || "–"}</span>
+              <span className="text-[10px] font-medium text-stone-500">{capo > 0 ? `capo ${capo}ª` : "tom"}</span>
+            </button>
             <button
               type="button"
               aria-label={`Metrónomo, ${metronome.bpm} batidas por minuto${metronome.running ? ", a tocar" : ""}`}
@@ -177,11 +184,21 @@ export function PerformanceMode({ kind, title, songs, onClose, onSaveTranspose }
             >
               <span aria-hidden="true" className="text-base leading-none">♩</span>{metronome.bpm}
             </button>
-            {kind === "rehearse" && <button type="button" className={`${round} aria-expanded:border-rose-700 aria-expanded:bg-rose-50`} aria-label="Ouvir a gravação" aria-expanded={panel === "listen"} onClick={() => open("listen")}><Headphones className="h-5 w-5" aria-hidden="true" /></button>}
+            {recording && <button type="button" className={`${round} aria-expanded:border-rose-700 aria-expanded:bg-rose-50`} aria-label="Ouvir a gravação" aria-expanded={panel === "listen"} onClick={() => open("listen")}><Headphones className="h-5 w-5" aria-hidden="true" /></button>}
           </header>
+          {(songs.length > 1 || massId) && (
+            <SongStrip songs={songs} index={index} onGo={go}>
+              {massId && (
+                <button type="button" aria-expanded={panel === "live"} aria-label={live.status === "on" ? "Código QR, acompanhamento ligado" : "Código QR para acompanhar"} onClick={() => open("live")} className={`flex min-h-10 items-center gap-2 rounded-full border px-3.5 text-sm font-medium ${live.status === "on" ? "border-rose-200 bg-rose-50 text-rose-800" : "border-stone-200 bg-white text-stone-700"}`}>
+                  <QrCode className="h-4 w-4" aria-hidden="true" />
+                  {live.status === "on" ? <><span className={`h-2 w-2 rounded-full ${live.behind ? "bg-amber-500" : "animate-pulse bg-rose-700"}`} aria-hidden="true" /><span className="max-sm:hidden">Ao vivo</span></> : <span>QR</span>}
+                </button>
+              )}
+            </SongStrip>
+          )}
 
           <div className="relative flex min-h-0 flex-1 flex-col">
-            {panel === "listen" && <div className="mx-auto w-full max-w-xl border-b border-stone-200 p-3"><Recording key={song.id} song={song} /></div>}
+            {panel === "listen" && recording && <div className="mx-auto w-full max-w-xl border-b border-stone-200 p-3"><Recording key={song.id} song={song} /></div>}
 
             <div
               ref={scroller}
@@ -194,7 +211,7 @@ export function PerformanceMode({ kind, title, songs, onClose, onSaveTranspose }
               className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 outline-none sm:px-10"
             >
               <div ref={content} className="mx-auto">
-                {song.note && <p className="mb-4 rounded-xl bg-stone-50 p-3 text-sm italic text-stone-600">{song.note}</p>}
+                {song.note && <p className="mb-5 flex gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><StickyNote className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" /><span><span className="sr-only">Nota: </span>{song.note}</span></p>}
                 {song.source.trim()
                   ? <SongSheet source={song.source} transpose={shown} showChords={showChords} />
                   : <p className="py-16 text-center text-base text-stone-500">Este cântico não tem letra escrita.</p>}
@@ -266,25 +283,34 @@ export function PerformanceMode({ kind, title, songs, onClose, onSaveTranspose }
                 <Stepper name="Texto" value={`${Math.round(stage.scale * 100)}%`} onStep={stage.step} />
                 <div className="flex flex-wrap gap-2">
                   <button type="button" className={toggle} aria-pressed={showChords} onClick={() => setShowChords(value => !value)}>Mostrar acordes</button>
+                  <button type="button" className={toggle} aria-pressed={resolvedTheme === "dark"} onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}>Modo escuro</button>
                   {stage.canKeepAwake && <button type="button" className={toggle} aria-pressed={stage.keepAwake} onClick={() => stage.setKeepAwake(!stage.keepAwake)}>Ecrã sempre ligado</button>}
                 </div>
+              </div>
+            )}
+
+            {panel === "live" && (
+              <div role="group" aria-label="Acompanhar a celebração" className="absolute inset-x-0 bottom-0 max-h-full overflow-y-auto border-t border-stone-200 bg-white p-4 shadow-xl sm:left-auto sm:w-96 sm:rounded-tl-2xl sm:border-l">
+                <MassLivePanel live={live} title={title} />
               </div>
             )}
           </div>
 
           <footer className="flex items-center justify-between gap-1 border-t border-stone-200 px-2 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:justify-center sm:gap-3">
-            <button type="button" className={bar} aria-label="Lista de cânticos" aria-expanded={panel === "list"} onClick={() => open("list")}><ListMusic className="h-5 w-5" aria-hidden="true" /></button>
-            <button type="button" className={bar} aria-label="Cântico anterior" onClick={() => go(index - 1)} disabled={index === 0}><ChevronLeft className="h-6 w-6" aria-hidden="true" /></button>
-            <div role="group" aria-label="Deslocação automática" className="flex items-center gap-1 rounded-2xl bg-stone-100 p-1">
-              <button type="button" className={`${round} !h-11 !w-9 sm:!w-11`} aria-label="Mais devagar" onClick={() => scroll.step(-1)} disabled={scroll.speed === 0}><Minus className="h-4 w-4" aria-hidden="true" /></button>
-              <button type="button" aria-label={scroll.playing ? "Parar a deslocação" : "Começar a deslocação"} onClick={() => { setPanel(current => (current === "listen" ? current : null)); scroll.setPlaying(!scroll.playing); }} className="flex h-14 w-14 flex-col sm:w-20 items-center justify-center rounded-xl bg-rose-700 text-white active:bg-rose-800">
-                {scroll.playing ? <Pause className="h-6 w-6" aria-hidden="true" /> : <Play className="h-6 w-6" aria-hidden="true" />}
-                <span className="text-[10px] tabular-nums">vel. {scroll.speed + 1}/{SPEEDS.length}</span>
-              </button>
-              <button type="button" className={`${round} !h-11 !w-9 sm:!w-11`} aria-label="Mais depressa" onClick={() => scroll.step(1)} disabled={scroll.speed === SPEEDS.length - 1}><Plus className="h-4 w-4" aria-hidden="true" /></button>
+            <button type="button" className={bar} aria-label="Lista de cânticos" aria-expanded={panel === "list"} onClick={() => open("list")}><ListMusic className="h-5 w-5" aria-hidden="true" />Lista</button>
+            <button type="button" className={bar} aria-label="Cântico anterior" onClick={() => go(index - 1)} disabled={index === 0}><ChevronLeft className="h-5 w-5" aria-hidden="true" />Anterior</button>
+            <div role="group" aria-label="Deslocação automática" className="flex flex-col items-center gap-1">
+              <div className="flex items-center sm:gap-1">
+                <button type="button" className={nudge} aria-label="Mais devagar" onClick={() => scroll.step(-1)} disabled={scroll.speed === 0}><Minus className="h-4 w-4" aria-hidden="true" /></button>
+                <button type="button" aria-label={scroll.playing ? "Parar a deslocação" : "Começar a deslocação"} onClick={() => { setPanel(current => (current === "listen" ? current : null)); scroll.setPlaying(!scroll.playing); }} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-rose-700 text-white shadow-sm transition-transform active:scale-95 active:bg-rose-800">
+                  {scroll.playing ? <Pause className="h-5 w-5 fill-current" aria-hidden="true" /> : <Play className="ml-0.5 h-5 w-5 fill-current" aria-hidden="true" />}
+                </button>
+                <button type="button" className={nudge} aria-label="Mais depressa" onClick={() => scroll.step(1)} disabled={scroll.speed === SPEEDS.length - 1}><Plus className="h-4 w-4" aria-hidden="true" /></button>
+              </div>
+              <span aria-live="polite" className="text-[10px] font-medium tabular-nums text-stone-500 sm:text-xs">Velocidade {scroll.speed + 1}/{SPEEDS.length}</span>
             </div>
-            <button type="button" className={bar} aria-label="Cântico seguinte" onClick={() => go(index + 1)} disabled={index >= songs.length - 1}><ChevronRight className="h-6 w-6" aria-hidden="true" /></button>
-            <button type="button" className={bar} aria-label="Tom, capo e texto" aria-expanded={panel === "tools"} onClick={() => open("tools")}><SlidersHorizontal className="h-5 w-5" aria-hidden="true" /></button>
+            <button type="button" className={bar} aria-label="Cântico seguinte" onClick={() => go(index + 1)} disabled={index >= songs.length - 1}><ChevronRight className="h-5 w-5" aria-hidden="true" />Seguinte</button>
+            <button type="button" className={bar} aria-label="Ajustes: tom, capo e texto" aria-expanded={panel === "tools"} onClick={() => open("tools")}><SlidersHorizontal className="h-5 w-5" aria-hidden="true" />Ajustes</button>
           </footer>
         </Dialog.Content>
       </Dialog.Portal>
@@ -292,24 +318,16 @@ export function PerformanceMode({ kind, title, songs, onClose, onSaveTranspose }
   );
 }
 
-const entry = "min-h-11 items-center gap-2 rounded-lg px-4 text-sm font-medium";
-
-/**
- * The two ways into a list of songs. Celebration mode is made for a tablet or
- * phone on the music stand, so it is only offered on touch screens.
- */
-export function PerformanceButtons(props: Omit<PerformanceModeProps, "kind" | "onClose">) {
-  const [kind, setKind] = useState<PerformanceKind | null>(null);
+/** The way into a list of songs, to rehearse it or to play it in the celebration. */
+export function PerformanceButtons(props: Omit<PerformanceModeProps, "onClose">) {
+  const [open, setOpen] = useState(false);
   if (!props.songs.length) return null;
   return (
     <>
-      <button type="button" onClick={() => setKind("celebrate")} className={`${entry} hidden bg-rose-700 text-white active:bg-rose-800 [@media(pointer:coarse)]:inline-flex`}>
+      <button type="button" onClick={() => setOpen(true)} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-rose-700 px-4 text-sm font-medium text-white hover:bg-rose-800 active:bg-rose-800">
         <Radio className="h-4 w-4" aria-hidden="true" /> Modo celebração
       </button>
-      <button type="button" onClick={() => setKind("rehearse")} className={`${entry} inline-flex border border-stone-200 bg-white text-stone-700 hover:bg-stone-50`}>
-        <Headphones className="h-4 w-4" aria-hidden="true" /> Ensaiar
-      </button>
-      {kind && <PerformanceMode {...props} kind={kind} onClose={() => setKind(null)} />}
+      {open && <PerformanceMode {...props} onClose={() => setOpen(false)} />}
     </>
   );
 }
