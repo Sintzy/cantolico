@@ -104,6 +104,9 @@ importers:
       pptxgenjs:
         specifier: ^3.12.0
         version: 3.12.0
+      qrcode.react:
+        specifier: ^4.2.0
+        version: 4.2.0(react@19.2.9)
       react:
         specifier: 19.2.9
         version: 19.2.9
@@ -2813,6 +2816,11 @@ packages:
   process-nextick-args@2.0.1:
     resolution: {integrity: sha512-3ouUOpQhtgrbOa17J7+uxOTpITYWaGP7/AhoR3+A+/1e9skrzelGi/dXzEYyvbxubEF6Wn2ypscTKiKJFFn1ag==}
 
+  qrcode.react@4.2.0:
+    resolution: {integrity: sha512-QpgqWi8rD9DsS9EP3z7BT+5lY5SFhsqGjpgW5DY/i3mK4M9DTBNz3ErMi8BWYEfI3L0d8GIbGmcdFAS1uIRGjA==}
+    peerDependencies:
+      react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
+
   queue-microtask@1.2.3:
     resolution: {integrity: sha512-NuaNSa6flKT5JaSYQzJok04JzTL1CA6aGhv5rfLW3PgqA+M2ChpZQnAC8h8i4ZFkBS8X5RqkDBHA7r4hej3K9A==}
 
@@ -5505,6 +5513,10 @@ snapshots:
   prettier@3.6.2: {}
 
   process-nextick-args@2.0.1: {}
+
+  qrcode.react@4.2.0(react@19.2.9):
+    dependencies:
+      react: 19.2.9
 
   queue-microtask@1.2.3: {}
 

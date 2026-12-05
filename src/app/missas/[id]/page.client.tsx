@@ -62,7 +62,7 @@ export default function MassPageClient({ initialMass }: { initialMass: InitialMa
     <div className="min-h-screen bg-white">
       <MassHeader
         mass={mass}
-        perform={<PerformanceButtons title={mass.name} songs={performance} onSaveTranspose={canEdit ? page.saveTone : undefined} />}
+        perform={<PerformanceButtons title={mass.name} songs={performance} onSaveTranspose={canEdit ? page.saveTone : undefined} massId={canEdit ? mass.id : undefined} />}
         canEdit={canEdit}
         canDelete={isOwner || isAdmin}
         deleting={page.isDeleting}

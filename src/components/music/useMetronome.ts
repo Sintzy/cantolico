@@ -24,12 +24,13 @@ function click(audio: AudioContext, time: number, accent: boolean) {
  * A metronome whose tempo and meter are remembered on this device for each
  * song. It stops when the song changes, so it never starts clicking by itself.
  */
-export function useMetronome(songKey: string, { sound: initialSound }: { sound: boolean }) {
+export function useMetronome(songKey: string) {
   const [tempo, setTempo] = useState({ bpm: DEFAULT_BPM, meter: 4 });
   const [running, setRunning] = useState(false);
   /** The beat of the bar being played, or -1. */
   const [beat, setBeat] = useState(-1);
-  const [sound, setSound] = useState(initialSound);
+  // It may be opened in the middle of a celebration: the beat is only seen until sound is asked for.
+  const [sound, setSound] = useState(false);
   const audio = useRef<AudioContext | null>(null);
   const audible = useRef(sound);
   const taps = useRef<number[]>([]);
