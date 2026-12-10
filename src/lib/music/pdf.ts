@@ -5,29 +5,72 @@ import * as path from 'node:path';
 import * as fontkit from 'fontkit';
 import { rgb, StandardFonts, type PDFDocument, type PDFFont, type PDFPage } from 'pdf-lib';
 
-import { formatChord } from './chords';
+import { chordLabel } from './chords';
 import { isInstrumentalSection, parseSong, transposeSource, type ChordItem, type LyricSegment } from './song';
 
 export interface SongFonts {
+  /** DM Sans, the site's text face. */
   regular: PDFFont;
+  /** DM Sans SemiBold: chords, labels and emphasis. */
   bold: PDFFont;
+  /** Instrument Serif, the site's titles. */
+  display: PDFFont;
+}
+
+/** The site's colours (stone and rose), so every export looks like Cantólico. */
+export const PDF_COLORS = {
+  ink: rgb(28 / 255, 25 / 255, 23 / 255),
+  muted: rgb(120 / 255, 113 / 255, 108 / 255),
+  rule: rgb(231 / 255, 229 / 255, 228 / 255),
+  accent: rgb(190 / 255, 18 / 255, 60 / 255),
+  chord: rgb(29 / 255, 78 / 255, 216 / 255),
+  passing: rgb(120 / 255, 113 / 255, 108 / 255),
+};
+
+const assetCache = new Map<string, Promise<Uint8Array | null>>();
+
+/**
+ * A file of public/. Serverless functions are not shipped with public/, so
+ * there it is asked from the site itself (a fixed origin, never the request's).
+ */
+export async function readPublicAsset(name: string): Promise<Uint8Array | null> {
+  try {
+    return fs.readFileSync(path.join(process.cwd(), 'public', name));
+  } catch {
+    // Not on disk: fetched below.
+  }
+  let pending = assetCache.get(name);
+  if (!pending) {
+    const origin = (process.env.NEXT_PUBLIC_SITE_URL || 'https://cantolico.pt').replace(/\/$/, '');
+    pending = fetch(`${origin}/${name}`)
+      .then(async response => (response.ok ? new Uint8Array(await response.arrayBuffer()) : null))
+      .catch(() => null);
+    assetCache.set(name, pending);
+  }
+  const bytes = await pending;
+  if (!bytes) assetCache.delete(name);
+  return bytes;
 }
 
 export async function loadSongFonts(doc: PDFDocument): Promise<SongFonts> {
-  try {
-    doc.registerFontkit(fontkit as unknown as Parameters<PDFDocument['registerFontkit']>[0]);
-    const read = (name: string) => fs.readFileSync(path.join(process.cwd(), 'public', 'fonts', name));
-    return {
-      regular: await doc.embedFont(read('Montserrat-Regular.ttf')),
-      bold: await doc.embedFont(read('Montserrat-Bold.ttf')),
-    };
-  } catch (error) {
-    console.error('[PDF] Montserrat unavailable, using Helvetica', error);
-    return {
-      regular: await doc.embedFont(StandardFonts.Helvetica),
-      bold: await doc.embedFont(StandardFonts.HelveticaBold),
-    };
+  doc.registerFontkit(fontkit as unknown as Parameters<PDFDocument['registerFontkit']>[0]);
+  const [regular, bold, display] = await Promise.all(
+    ['DMSans-Regular.ttf', 'DMSans-SemiBold.ttf', 'InstrumentSerif-Regular.ttf'].map(name => readPublicAsset(`fonts/${name}`)),
+  );
+  if (regular && bold && display) {
+    try {
+      return { regular: await doc.embedFont(regular), bold: await doc.embedFont(bold), display: await doc.embedFont(display) };
+    } catch (error) {
+      console.error('[PDF] Site fonts could not be embedded', error);
+    }
+  } else {
+    console.error('[PDF] Site fonts unavailable, using Helvetica');
   }
+  return {
+    regular: await doc.embedFont(StandardFonts.Helvetica),
+    bold: await doc.embedFont(StandardFonts.HelveticaBold),
+    display: await doc.embedFont(StandardFonts.TimesRoman),
+  };
 }
 
 const characterSets = new WeakMap<PDFFont, Set<number>>();
@@ -44,9 +87,9 @@ export function pdfSafe(text: string, font: PDFFont): string {
     .join('');
 }
 
-const INK = rgb(0.15, 0.15, 0.15);
-const CHORD = rgb(0.1, 0.4, 0.7);
-const LABEL = rgb(0.2, 0.3, 0.5);
+const { ink: INK, chord: CHORD, passing: PASSING } = PDF_COLORS;
+/** Section labels share the chord colour, as on the site. */
+const LABEL = CHORD;
 
 export interface Block {
   height: number;
@@ -66,7 +109,7 @@ interface Run {
 }
 
 interface Atom {
-  chord?: string;
+  chord?: Run;
   runs: Run[];
   /** True when the line may wrap after this atom. */
   breakable: boolean;
@@ -86,7 +129,9 @@ export function layoutSong(source: string, options: SongLayoutOptions): Block[] 
   const lineHeight = fontSize * 1.35;
   const chordHeight = chordSize * 1.3;
   const measure = (run: Run) => run.font.widthOfTextAtSize(run.text, run.size);
-  const chordRun = (text: string): Run => ({ text: pdfSafe(text, fonts.bold), font: fonts.bold, size: chordSize, color: CHORD });
+  const chordRun = (text: string, passing = false): Run => (passing
+    ? { text: pdfSafe(text, fonts.regular), font: fonts.regular, size: chordSize * 0.8, color: PASSING }
+    : { text: pdfSafe(text, fonts.bold), font: fonts.bold, size: chordSize, color: CHORD });
 
   const drawRun = (page: PDFPage, run: Run, x: number, y: number) => {
     page.drawText(run.text, { x, y, size: run.size, font: run.font, color: run.color });
@@ -120,7 +165,7 @@ export function layoutSong(source: string, options: SongLayoutOptions): Block[] 
     const atoms: Atom[] = [];
     for (const segment of segments) {
       const chord = segment.chord && showChords
-        ? `${segment.open ?? ''}${formatChord(segment.chord, 0).trim()}${segment.close ?? ''}`
+        ? chordRun(`${segment.open ?? ''}${chordLabel(segment.chord)}${segment.close ?? ''}`, segment.chord.passing)
         : undefined;
       const words: Atom[] = [];
       for (const span of segment.spans) {
@@ -141,7 +186,7 @@ export function layoutSong(source: string, options: SongLayoutOptions): Block[] 
 
   const textWidth = (atom: Atom) => atom.runs.reduce((sum, run) => sum + measure(run), 0);
   const atomWidth = (atom: Atom) =>
-    Math.max(textWidth(atom), atom.chord ? measure(chordRun(atom.chord)) + chordSize * 0.4 : 0);
+    Math.max(textWidth(atom), atom.chord ? measure(atom.chord) + chordSize * 0.4 : 0);
 
   function lyricBlocks(segments: LyricSegment[]): Block[] {
     const atoms = atomsOf(segments);
@@ -154,7 +199,7 @@ export function layoutSong(source: string, options: SongLayoutOptions): Block[] 
           const baseline = top - (chorded ? chordHeight : 0) - fontSize;
           let cursor = x;
           for (const atom of line) {
-            if (atom.chord) drawRun(page, chordRun(atom.chord), cursor, top - chordSize);
+            if (atom.chord) drawRun(page, atom.chord, cursor, top - chordSize);
             let inner = cursor;
             for (const run of atom.runs) {
               drawRun(page, run, inner, baseline);
@@ -169,7 +214,7 @@ export function layoutSong(source: string, options: SongLayoutOptions): Block[] 
 
   function rowBlocks(items: ChordItem[], gap: number): Block[] {
     const runs = items.map(item => (item.kind === 'chord'
-      ? chordRun(formatChord(item.chord, 0).trim())
+      ? chordRun(chordLabel(item.chord), item.chord.passing)
       : { text: pdfSafe(item.text, fonts.regular), font: fonts.regular, size: chordSize, color: INK }));
     return wrap(runs, run => measure(run) + gap, () => true).map(line => ({
       height: chordHeight,
@@ -186,7 +231,7 @@ export function layoutSong(source: string, options: SongLayoutOptions): Block[] 
   const label = (text: string): Block => ({
     height: lineHeight + 4,
     keepWithNext: true,
-    draw: (page, x, top) => drawRun(page, { text: pdfSafe(text, fonts.bold), font: fonts.bold, size: fontSize + 1, color: LABEL }, x, top - fontSize - 3),
+    draw: (page, x, top) => drawRun(page, { text: pdfSafe(text, fonts.bold), font: fonts.bold, size: fontSize - 0.5, color: LABEL }, x, top - fontSize - 3),
   });
 
   const { lines } = parseSong(showChords ? transposeSource(source, transpose) : source);

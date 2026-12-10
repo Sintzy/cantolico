@@ -5,7 +5,7 @@
  * always one slide, using columns only when the lyric density needs them.
  */
 
-import { toLyricsText } from './music';
+import { isChord, normalizeSongSource, toLyricsText } from './music';
 
 export const MASS_MOMENT_ORDER: Record<string, number> = {
   ENTRADA: 1,
@@ -49,6 +49,18 @@ export function getMassMomentLabel(moment: string): string {
 
 /** A chord left unclosed on its own line, e.g. "[C", which must not be projected. */
 const UNFINISHED_CHORD_LINE = /^[ \t]*\[[A-G][#b]?[\w/#]{0,8}[ \t]*$/gm;
+
+/**
+ * Chords kept visible as plain text on a slide: brackets removed, one space
+ * after each. Passing chords [(G)] and chords written in parentheses ([G])
+ * both read "(G) ".
+ */
+export function chordTextForSlides(value: string): string {
+  return normalizeSongSource(value)
+    .replace(MARKDOWN_MARKERS, '')
+    .replace(/\(\s*\[([^[\]]+)\]\s*\)/g, (match, inner: string) => (isChord(inner) && !inner.trim().startsWith('(') ? `(${inner.trim()}) ` : match))
+    .replace(/\[([^[\]]+)\]/g, (match, inner: string) => (isChord(inner) ? `${inner.trim()} ` : match));
+}
 
 export function stripSongMarkup(value: string): string {
   return toLyricsText(value.replace(/\r\n?/g, '\n').replace(UNFINISHED_CHORD_LINE, ''));

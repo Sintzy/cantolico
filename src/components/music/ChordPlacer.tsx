@@ -15,7 +15,7 @@ type Selection =
   | { kind: "chord"; ref: ChordRef; row: boolean; moving: boolean }
   | null;
 
-const chip = "rounded-md border border-transparent px-1 font-mono text-sm font-semibold text-blue-700 hover:border-rose-300 hover:bg-rose-50 aria-pressed:border-rose-700 aria-pressed:bg-rose-50 dark:text-blue-300";
+const chip = "rounded-md border border-transparent px-1 text-sm font-semibold text-blue-700 hover:border-rose-300 hover:bg-rose-50 aria-pressed:border-rose-700 aria-pressed:bg-rose-50 dark:text-blue-300";
 const action = "inline-flex h-10 min-w-10 items-center justify-center gap-1.5 rounded-lg px-2 text-sm font-medium text-stone-600 hover:bg-stone-100 hover:text-stone-900";
 
 /**
@@ -147,7 +147,7 @@ export function ChordPlacer({ source, onChange }: { source: string; onChange: (n
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
         {palette.map(chord => (
-          <button key={chord} type="button" onClick={() => choose(chord)} className="h-10 min-w-11 rounded-lg border border-stone-200 bg-white px-2.5 font-mono text-sm font-semibold text-blue-700 hover:border-rose-300 hover:bg-rose-50 dark:text-blue-300">
+          <button key={chord} type="button" onClick={() => choose(chord)} className="h-10 min-w-11 rounded-lg border border-stone-200 bg-white px-2.5 text-sm font-semibold text-blue-700 hover:border-rose-300 hover:bg-rose-50 dark:text-blue-300">
             {chord}
           </button>
         ))}

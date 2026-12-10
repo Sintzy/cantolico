@@ -9,6 +9,7 @@
  */
 import {
   accidentalOf,
+  chordLabel,
   formatChord,
   keyOfChord,
   parseChord,
@@ -482,18 +483,21 @@ function* chordsOf(document: SongDocument): Generator<Chord> {
 
 /** Distinct chord names in order of appearance. */
 export function extractChords(source: string): string[] {
-  return [...new Set(Array.from(chordsOf(parseSong(source)), chord => chord.raw.trim()))];
+  return [...new Set(Array.from(chordsOf(parseSong(source)), chordLabel))];
 }
+
+/** The chords that make the harmony: passing chords do not decide the key. */
+const mainChords = (document: SongDocument) => Array.from(chordsOf(document)).filter(chord => !chord.passing);
 
 /** The song's key, such as "G" or "Em", judged from all of its chords. */
 export function detectKey(source: string): string | null {
-  const key = estimateKey(Array.from(chordsOf(parseSong(source))));
+  const key = estimateKey(mainChords(parseSong(source)));
   return key ? `${key.root}${key.minor ? 'm' : ''}` : null;
 }
 
 function songSpelling(source: string, semitones: number): AccidentalPreference | undefined {
   const document = parseSong(source);
-  const chords = Array.from(chordsOf(document));
+  const chords = mainChords(document);
   if (chords.length === 0) return undefined;
   const written = chords.map(accidentalOf);
   const flats = written.filter(value => value === 'flat').length;

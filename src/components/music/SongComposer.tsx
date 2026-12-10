@@ -65,9 +65,13 @@ export function SongComposer({ value, onChange, id = "song-source" }: SongCompos
     selection: [start + marker.length, end + marker.length],
   }));
 
-  const snippet = (text: string) => edit((start, end) => {
+  /** `cursor` leaves the caret inside the snippet, e.g. between the parentheses of [()]. */
+  const snippet = (text: string, cursor?: number) => edit((start, end) => {
     const needsBreak = text.endsWith("\n") && start > 0 && value[start - 1] !== "\n";
-    return { start, end, text: needsBreak ? `\n${text}` : text };
+    return {
+      start, end, text: needsBreak ? `\n${text}` : text,
+      ...(cursor !== undefined && { selection: [start + cursor, start + cursor] as [number, number] }),
+    };
   });
 
   const replaceAll = (next: string) => {

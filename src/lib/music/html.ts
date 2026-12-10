@@ -1,5 +1,5 @@
 /** HTML rendering of a parsed song. All user text is escaped here. */
-import { formatChord } from './chords';
+import { chordLabel, type Chord } from './chords';
 import {
   isInstrumentalSection,
   parseSong,
@@ -28,13 +28,14 @@ function spanHtml(span: TextSpan): string {
 }
 
 const textHtml = (segment: LyricSegment) => segment.spans.map(spanHtml).join('');
-const chordName = (chord: Parameters<typeof formatChord>[0]) => escapeHtml(formatChord(chord, 0).trim());
+const chordName = (chord: Chord) => escapeHtml(chordLabel(chord));
+const chordClass = (chord: Chord) => (chord.passing ? 'ch ch-passing' : 'ch');
 const paren = (value?: string) => (value ? `<span class="ch-paren">${value}</span>` : '');
 
 function chordRow(items: ChordItem[], className: string): string {
   const content = items
     .map(item => (item.kind === 'chord'
-      ? `<b class="ch">${chordName(item.chord)}</b>`
+      ? `<b class="${chordClass(item.chord)}">${chordName(item.chord)}</b>`
       : `<span class="chord-note">${escapeHtml(item.text)}</span>`))
     .join('');
   return `<div class="${className}">${content}</div>`;
@@ -47,7 +48,7 @@ function lyricHtml(segments: LyricSegment[]): string {
   const content = segments
     .map(segment => {
       const chord = segment.chord
-        ? `<b class="ch">${paren(segment.open)}${chordName(segment.chord)}${paren(segment.close)}</b>`
+        ? `<b class="${chordClass(segment.chord)}">${paren(segment.open)}${chordName(segment.chord)}${paren(segment.close)}</b>`
         : '';
       return `<span class="cw">${chord}<span class="tx">${textHtml(segment)}</span></span>`;
     })

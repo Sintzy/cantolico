@@ -1,14 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { PDFDocument, rgb } from 'pdf-lib';
+import { PDFDocument } from 'pdf-lib';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
 import { detectKey, transposeSource } from '@/lib/music';
-import { blocksHeight, flowBlocks, layoutSong, loadSongFonts, pdfSafe, type Frame } from '@/lib/music/pdf';
+import { blocksHeight, flowBlocks, layoutSong, loadSongFonts, type Frame } from '@/lib/music/pdf';
+import { A4, drawFooters, drawHeading, loadLogo, PAGE_BOTTOM, PAGE_MARGIN } from '@/lib/music/pdf-page';
 import { parseMomentsFromPostgreSQL } from '@/lib/utils';
 import { getLiturgicalMomentLabel } from '@/lib/constants';
 import { getClerkSession } from '@/lib/api-middleware';
 import { premiumRequiredResponse, userCanUseFeature } from '@/lib/premium';
-import * as fs from 'fs';
-import * as path from 'path';
 import { findSongByIdOrSlug } from '@/lib/data/songs';
 import { withRoute } from '@/lib/api/route';
 
@@ -100,81 +99,39 @@ async function handleGET(
     const version = versionData[0];
 
     const pdfDoc = await PDFDocument.create();
-    const fonts = await loadSongFonts(pdfDoc);
-    const { regular: font, bold: boldFont } = fonts;
-    const PAGE: [number, number] = [595.28, 841.89];
-    const page = pdfDoc.addPage(PAGE);
-    const [width, height] = PAGE;
-    let y = height - 40;
-
-    const centred = (text: string, size: number, face: typeof font, color: ReturnType<typeof rgb>) => {
-      const safe = pdfSafe(text, face);
-      const fitted = Math.min(size, (size * (width - 80)) / Math.max(1, face.widthOfTextAtSize(safe, size)));
-      page.drawText(safe, { x: (width - face.widthOfTextAtSize(safe, fitted)) / 2, y, size: fitted, font: face, color });
-    };
-
-    if (showBranding) {
-      try {
-        const logo = await pdfDoc.embedPng(fs.readFileSync(path.join(process.cwd(), 'public', 'cantolicoemail.png')));
-        page.drawImage(logo, { x: width / 2 - 15, y: y - 30, width: 30, height: 30 });
-        y -= 45;
-      } catch {
-        centred('Cantólico', 12, boldFont, rgb(0.2, 0.4, 0.8));
-        y -= 25;
-      }
-    }
-
-    y -= 10;
-    centred(song.title, 22, boldFont, rgb(0.1, 0.1, 0.1));
-    y -= 28;
-
-    if (song.author) {
-      page.drawText(pdfSafe(`por ${song.author}`, font), { x: 50, y, size: 11, font, color: rgb(0.45, 0.45, 0.45) });
-      y -= 20;
-    }
+    const [fonts, logo] = await Promise.all([loadSongFonts(pdfDoc), showBranding ? loadLogo(pdfDoc) : null]);
+    const page = pdfDoc.addPage(A4);
+    const [width, height] = A4;
 
     const source = version.sourceText || '';
-    const currentKey = detectKey(transposeSource(source, transposition));
+    const currentKey = showChords ? detectKey(transposeSource(source, transposition)) : null;
     const moments = parseMomentsFromPostgreSQL(song.moments) ?? [];
-    if (moments.length || currentKey) {
-      if (moments.length) {
-        page.drawText(pdfSafe(moments.map((m: string) => getMomentDisplayName(m)).join(' • '), font), {
-          x: 50, y, size: 10, font, color: rgb(0.45, 0.45, 0.45), maxWidth: width - 180,
-        });
-      }
-      if (currentKey && showChords) {
-        const keyText = `Tom: ${currentKey}`;
-        page.drawText(keyText, { x: width - 50 - boldFont.widthOfTextAtSize(keyText, 10), y, size: 10, font: boldFont, color: rgb(0.2, 0.5, 0.8) });
-      }
-      y -= 16;
-    }
-    y -= 14;
+    const y = drawHeading(page, fonts, {
+      kicker: moments.map((m: string) => getMomentDisplayName(m)).join(' · ') || undefined,
+      title: song.title,
+      subtitle: song.author ? `por ${song.author}` : undefined,
+      aside: currentKey ? `Tom: ${currentKey}` : undefined,
+    }, height - PAGE_MARGIN);
 
     // One column when the song fits on the page, otherwise two columns over as many pages as needed.
-    const margin = 50;
-    const bottom = 60;
     const layout = (columnWidth: number) => layoutSong(source, { fonts, width: columnWidth, fontSize: baseFontSize, showChords, transpose: transposition });
-    const fullWidth = width - margin * 2;
+    const fullWidth = width - PAGE_MARGIN * 2;
     const single = layout(fullWidth);
-    const columns = blocksHeight(single) <= y - bottom ? 1 : 2;
+    const columns = blocksHeight(single) <= y - PAGE_BOTTOM ? 1 : 2;
     const gutter = 30;
     const columnWidth = columns === 1 ? fullWidth : (fullWidth - gutter) / 2;
 
-    let frame: Frame = { page, x: margin, top: y, bottom };
+    let frame: Frame = { page, x: PAGE_MARGIN, top: y, bottom: PAGE_BOTTOM };
     let column = 0;
     flowBlocks(columns === 1 ? single : layout(columnWidth), frame, () => {
       column = (column + 1) % columns;
       frame = column > 0
-        ? { ...frame, x: margin + column * (columnWidth + gutter) }
-        : { page: pdfDoc.addPage(PAGE), x: margin, top: height - margin, bottom };
+        ? { ...frame, x: PAGE_MARGIN + column * (columnWidth + gutter) }
+        : { page: pdfDoc.addPage(A4), x: PAGE_MARGIN, top: height - PAGE_MARGIN, bottom: PAGE_BOTTOM };
       return frame;
     });
 
-    if (showBranding) {
-      for (const each of pdfDoc.getPages()) {
-        each.drawText('cantolico.pt', { x: width / 2 - 30, y: 30, size: 9, font, color: rgb(0.55, 0.55, 0.55) });
-      }
-    }
+    drawFooters(pdfDoc, fonts, showBranding ? { logo } : null);
 
     const pdfBytes = await pdfDoc.save();
     return new NextResponse(Buffer.from(pdfBytes), {

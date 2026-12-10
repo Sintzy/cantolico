@@ -304,3 +304,50 @@ test('pinned: a row inserted between bold chorus lines belongs to the line below
   assert.deepEqual(kinds(source), ['lyric', 'lyric']);
   assert.equal((render(source).match(/<strong>/g) ?? []).length >= 2, true);
 });
+
+// ---- pinned before passing chords ------------------------------------------
+
+test('pinned: parentheses written around a chord stay as written', () => {
+  const html = render('Senhor ([G7])tem piedade');
+  assert.match(html, /<b class="ch"><span class="ch-paren">\(<\/span>G7<span class="ch-paren">\)<\/span><\/b>/);
+  assert.equal(transposeSource('Senhor ([G7])tem', 2), 'Senhor ([A7])tem');
+  assert.deepEqual(extractChords('([C][G])\nFiat'), ['C', 'G']);
+});
+
+test('pinned: chord spelling, keys and annotations do not change', () => {
+  assert.equal(transposeSource('[C]Vinde [G/B]povo [Am]de [F]Deus [Bis]', 3), '[Eb]Vinde [Bb/D]povo [Cm]de [Ab]Deus [Bis]');
+  assert.equal(detectKey('[G]Vinde [D]povo [Em]de [C]Deus [G]'), 'G');
+  assert.match(render('[C]Vinde [Bis]'), /<span class="annotation">\[Bis\]<\/span>/);
+  assert.equal(transposeChord('Bb7(9)', 12), 'Bb7(9)');
+});
+
+// ---- passing chords [(G)] --------------------------------------------------
+
+test('passing chords are chords, shown quieter, in every syntax', () => {
+  assert.ok(isChord('(G/B)') && isChord('( Bb7 )') && !isChord('(Bis)') && !isChord('(x2)'));
+  const html = render('[C]Vinde, [(G/B)]povo de [Am]Deus\n\n[C] [(Bb)] [F]\n\n[G][(A7)]\nNova linha');
+  assert.equal(html.match(/<b class="ch ch-passing">/g)?.length, 3);
+  assert.match(html, /<b class="ch ch-passing">G\/B<\/b>/);
+  assert.equal(kinds('[C] [(Bb)] [F]').join(), 'passage');
+});
+
+test('passing chords transpose with the song, keep their parentheses and do not decide the key', () => {
+  assert.equal(transposeSource('[C]Vinde [(G/B)]povo [Am]de [F]Deus', 2), '[D]Vinde [(A/C#)]povo [Bm]de [G]Deus');
+  assert.equal(transposeSource('[C]Vinde [( G )]povo', 12), '[C]Vinde [( G )]povo');
+  assert.equal(detectKey('[(F#)]Vinde [G]povo [D]de [Em]Deus [C] [G]'), 'G');
+  assert.deepEqual(extractChords('[C]Vinde [(G/B)]povo'), ['C', 'G/B']);
+  assert.ok(!renderSongHtml('[C]Vinde [(G)]povo', { showChords: false }).includes('G'));
+});
+
+test('exports: passing chords leave the lyrics and read "(G)" on slides', async () => {
+  const { chordTextForSlides, stripSongMarkup } = await import('../mass-export');
+  const source = 'Intro:\n[C] [(Bb)] [F]\n\n[C]Vinde, [(G/B)]povo de [Am]Deus,\n[G][(A7)][Dm]\nCom alegria\n([G7])Senhor';
+  assert.equal(toLyricsText(source), 'Vinde, povo de Deus,\nCom alegria\nSenhor');
+  assert.equal(stripSongMarkup(source), 'Vinde, povo de Deus,\nCom alegria\nSenhor');
+  assert.equal(
+    chordTextForSlides(transposeSource(source, 2)),
+    'Intro:\nD  (C)  G \n\nD Vinde, (A/C#) povo de Bm Deus,\nA (B7) Em \nCom alegria\n(A7) Senhor',
+  );
+  assert.equal(normalizeSongSource(source), source);
+  assert.deepEqual(parseSong(source).warnings, []);
+});
