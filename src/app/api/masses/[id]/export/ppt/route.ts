@@ -2,13 +2,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import pptxgen from 'pptxgenjs';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
 import { getClerkSession } from '@/lib/api-middleware';
-import { isChord, normalizeSongSource, transposeSource } from '@/lib/music';
+import { transposeSource } from '@/lib/music';
 import { premiumRequiredResponse, userCanUseFeature } from '@/lib/premium';
 import {
   createSongSlideLayout,
   getMassMomentLabel,
   MASS_MOMENT_ORDER,
   sanitiseExportFilename,
+  chordTextForSlides,
   stripSongMarkup,
 } from '@/lib/mass-export';
 import { canViewMass } from '@/lib/data/masses';
@@ -48,15 +49,8 @@ function formatDate(date: string | null): string | null {
   });
 }
 
-/** Keeps chords visible on the slide: brackets are removed, one space after each. */
-function cleanChordText(value: string): string {
-  return normalizeSongSource(value)
-    .replace(/\*\*|__|~~/g, '')
-    .replace(/\[([^[\]]+)\]/g, (match, inner: string) => (isChord(inner) ? `${inner} ` : match));
-}
-
 function normaliseForProjection(value: string, withChords: boolean): string {
-  return withChords ? cleanChordText(value) : stripSongMarkup(value);
+  return withChords ? chordTextForSlides(value) : stripSongMarkup(value);
 }
 
 async function handleGET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {

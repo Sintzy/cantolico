@@ -13,6 +13,7 @@ export const SNIPPETS = [
   { label: "Final", hint: "Coda:", text: "Coda:\n" },
   { label: "Refrão em negrito", hint: "**…**", text: "**Refrão**\n" },
   { label: "Repetir", hint: "[Bis]", text: " [Bis]" },
+  { label: "Acorde de passagem", hint: "[(G)]", text: "[()]", cursor: 2 },
 ] as const;
 
 export function ToolButton({ label, children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
@@ -37,7 +38,7 @@ interface EditorToolbarProps {
   onTogglePlacing: () => void;
   onInsertChord: (chord: string) => void;
   onWrap: (marker: string) => void;
-  onSnippet: (text: string) => void;
+  onSnippet: (text: string, cursor?: number) => void;
   onTranspose: (semitones: number) => void;
   onGroupRows: () => void;
   onHistory: (command: "undo" | "redo") => void;
@@ -65,7 +66,7 @@ export function EditorToolbar(props: EditorToolbarProps) {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start" className="w-56">
                 {SNIPPETS.map(snippet => (
-                  <DropdownMenuItem key={snippet.label} onSelect={() => setTimeout(() => props.onSnippet(snippet.text))} className="justify-between">
+                  <DropdownMenuItem key={snippet.label} onSelect={() => setTimeout(() => props.onSnippet(snippet.text, "cursor" in snippet ? snippet.cursor : undefined))} className="justify-between">
                     {snippet.label}
                     <span className="font-mono text-xs text-stone-500">{snippet.hint}</span>
                   </DropdownMenuItem>

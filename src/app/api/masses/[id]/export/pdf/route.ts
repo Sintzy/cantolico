@@ -1,35 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { PDFDocument, PDFPage, rgb } from 'pdf-lib';
 import { adminSupabase as supabase } from '@/lib/supabase-admin';
-import { toLyricsText } from '@/lib/music';
-import { flowBlocks, layoutSong, loadSongFonts, pdfSafe, type Frame } from '@/lib/music/pdf';
+import { detectKey, toLyricsText, transposeSource } from '@/lib/music';
+import { flowBlocks, layoutSong, loadSongFonts, PDF_COLORS, pdfSafe, type Frame } from '@/lib/music/pdf';
+import { A4, drawFooters, drawHeading, drawSongTitle, loadLogo, noteLines, PAGE_BOTTOM, PAGE_MARGIN, SONG_TITLE_HEIGHT, wrapText } from '@/lib/music/pdf-page';
 import { getClerkSession } from '@/lib/api-middleware';
 import { premiumRequiredResponse, userCanUseFeature } from '@/lib/premium';
 import { MASS_MOMENT_LABELS, MASS_MOMENT_ORDER } from '@/lib/mass-export';
-import * as fs from 'fs';
-import * as path from 'path';
 import { canViewMass } from '@/lib/data/masses';
 import { withRoute } from '@/lib/api/route';
 
 const splitVerses = (text: string) => text.split(/\n{2,}/).map(v => v.trim()).filter(Boolean);
 const extractLyricLines = (text: string) => text.split('\n').map(l => l.trim()).filter(Boolean);
-
-function wrapText(text: string, font: any, size: number, maxWidth: number): string[] {
-  const words = text.split(' ');
-  const lines: string[] = [];
-  let current = '';
-  for (const word of words) {
-    const test = current ? `${current} ${word}` : word;
-    if (font.widthOfTextAtSize(test, size) > maxWidth) {
-      if (current) lines.push(current);
-      current = word;
-    } else {
-      current = test;
-    }
-  }
-  if (current) lines.push(current);
-  return lines;
-}
 
 async function handleGET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -94,13 +76,12 @@ async function handleGET(request: NextRequest, { params }: { params: Promise<{ i
       const TEXT_PRI = rgb(28/255, 25/255, 23/255);    // stone-900
       const TEXT_SEC = rgb(120/255, 113/255, 108/255);  // stone-500
       const TEXT_MUT = rgb(168/255, 162/255, 158/255);  // stone-400
-      const ACCENT   = rgb(192/255, 57/255, 43/255);    // rose-700
+      const ACCENT   = PDF_COLORS.accent;
       const SUBTLE   = rgb(214/255, 211/255, 209/255);  // stone-300
 
-      let logoImage: any = null;
-      try {
-        logoImage = await pdfDoc.embedPng(fs.readFileSync(path.join(process.cwd(), 'public', 'cantolicoemail.png')));
-      } catch { /* logo not found */ }
+      const logoImage = showBranding ? await loadLogo(pdfDoc) : null;
+      const display = fonts.display;
+      const massName = pdfSafe(massData.name, display);
 
       const addSlide = () => {
         const p = pdfDoc.addPage([W, H]);
@@ -146,8 +127,10 @@ async function handleGET(request: NextRequest, { params }: { params: Promise<{ i
           const isBold = /^\*\*[^*]+\*\*$/.test(part);
           const text = isBold ? part.replace(/\*\*/g, '') : part;
           if (!text) continue;
-          p.drawText(text, { x: cx, y, size: sz, font: isBold ? boldFont : font, color });
-          cx += (isBold ? boldFont : font).widthOfTextAtSize(text, sz);
+          const face = isBold ? boldFont : font;
+          const safe = pdfSafe(text, face);
+          p.drawText(safe, { x: cx, y, size: sz, font: face, color });
+          cx += face.widthOfTextAtSize(safe, sz);
         }
       };
 
@@ -159,7 +142,7 @@ async function handleGET(request: NextRequest, { params }: { params: Promise<{ i
           const isBold = /^\*\*[^*]+\*\*$/.test(part);
           const text = isBold ? part.replace(/\*\*/g, '') : part;
           if (!text) continue;
-          w += (isBold ? boldFont : font).widthOfTextAtSize(text, sz);
+          w += (isBold ? boldFont : font).widthOfTextAtSize(pdfSafe(text, isBold ? boldFont : font), sz);
         }
         return w;
       };
@@ -182,19 +165,19 @@ async function handleGET(request: NextRequest, { params }: { params: Promise<{ i
 
         // Mass title — centred, auto-sized
         let nameSize = 40;
-        let nameLines = wrapText(massData.name, boldFont, nameSize, 820);
-        if (nameLines.length > 2) { nameSize = 32; nameLines = wrapText(massData.name, boldFont, nameSize, 820); }
+        let nameLines = wrapText(massName, display, nameSize, 820);
+        if (nameLines.length > 2) { nameSize = 32; nameLines = wrapText(massName, display, nameSize, 820); }
 
         const nameLH = nameSize + 14;
         // Vertical centre: content block sits around y=300 area
         const nameTopY = H / 2 + 70 + ((nameLines.length - 1) * nameLH) / 2;
 
         for (let i = 0; i < nameLines.length; i++) {
-          const lw = boldFont.widthOfTextAtSize(nameLines[i], nameSize);
+          const lw = display.widthOfTextAtSize(nameLines[i], nameSize);
           cover.drawText(nameLines[i], {
             x: W / 2 - lw / 2,
             y: nameTopY - i * nameLH,
-            size: nameSize, font: boldFont, color: TEXT_PRI,
+            size: nameSize, font: display, color: TEXT_PRI,
           });
         }
 
@@ -214,7 +197,7 @@ async function handleGET(request: NextRequest, { params }: { params: Promise<{ i
 
         let metaY = underY - 26;
         for (const part of metaParts) {
-          const metaText = part;
+          const metaText = pdfSafe(part, font);
           const mw = font.widthOfTextAtSize(metaText, 13);
           if (mw <= 860) {
             cover.drawText(metaText, { x: W / 2 - mw / 2, y: metaY, size: 13, font, color: TEXT_SEC });
@@ -279,12 +262,12 @@ async function handleGET(request: NextRequest, { params }: { params: Promise<{ i
           drawCross(ms, W / 2, H / 2 + 60, 22);
 
           // Mass title
-          const mtLines = wrapText(massData.name, boldFont, 28, 760);
+          const mtLines = wrapText(massName, display, 28, 760);
           const mtLH = 42;
           const mtTopY = H / 2 + 12 + ((mtLines.length - 1) * mtLH) / 2;
           for (let i = 0; i < mtLines.length; i++) {
-            const lw = boldFont.widthOfTextAtSize(mtLines[i], 28);
-            ms.drawText(mtLines[i], { x: W / 2 - lw / 2, y: mtTopY - i * mtLH, size: 28, font: boldFont, color: TEXT_PRI });
+            const lw = display.widthOfTextAtSize(mtLines[i], 28);
+            ms.drawText(mtLines[i], { x: W / 2 - lw / 2, y: mtTopY - i * mtLH, size: 28, font: display, color: TEXT_PRI });
           }
 
           // Thin divider
@@ -301,7 +284,7 @@ async function handleGET(request: NextRequest, { params }: { params: Promise<{ i
           }
           if (massData.parish) infoParts.push(massData.parish);
 
-          const infoText = infoParts.join('  \u00b7  ');
+          const infoText = pdfSafe(infoParts.join('  \u00b7  '), font);
           if (infoText) {
             const iw = font.widthOfTextAtSize(infoText, 12);
             const ix = iw <= 880 ? W / 2 - iw / 2 : 40;
@@ -336,7 +319,7 @@ async function handleGET(request: NextRequest, { params }: { params: Promise<{ i
               ls.drawRectangle({ x: 0, y: 34, width: 3, height: H - 70, color: ACCENT, opacity: 0.55 });
 
               // Song title label top-left
-              const label = chunkIdx > 0 ? `${song.title} (cont.)` : song.title;
+              const label = pdfSafe(chunkIdx > 0 ? `${song.title} (cont.)` : song.title, boldFont);
               ls.drawText(label, { x: 20, y: H - 38, size: 10, font: boldFont, color: TEXT_MUT });
 
               // Moment label top-right (small, accent)
@@ -381,7 +364,7 @@ async function handleGET(request: NextRequest, { params }: { params: Promise<{ i
             ns.drawRectangle({ x: 0, y: 34, width: 3, height: H - 70, color: ACCENT, opacity: 0.55 });
             ns.drawText('NOTA', { x: 20, y: H - 38, size: 10, font: boldFont, color: ACCENT });
 
-            const noteLines = wrapText(item.note, font, 20, 840);
+            const noteLines = wrapText(pdfSafe(item.note, font), font, 20, 840);
             const noteLH = 32;
             let ny = H / 2 + (noteLines.length * noteLH) / 2;
             for (const nl of noteLines) {
@@ -403,12 +386,12 @@ async function handleGET(request: NextRequest, { params }: { params: Promise<{ i
       });
     }
 
-    // ── Portrait PDF (lyrics / chords) ───────────────────────────────
-    const pageWidth = 595.28, pageHeight = 841.89;
-    const margin = 48;
-    const baseFontSize = fontSize === 'small' ? 9 : fontSize === 'large' ? 12 : 10;
-    const lineHeight = baseFontSize + 4;
-    const lyricsX = margin + 10;
+    // ── Portrait PDF (lyrics / chords), laid out like the single-song export ──
+    const [pageWidth, pageHeight] = A4;
+    const baseFontSize = fontSize === 'small' ? 9.5 : fontSize === 'large' ? 12.5 : 11;
+    const lineHeight = baseFontSize * 1.35;
+    const contentWidth = pageWidth - PAGE_MARGIN * 2;
+    const withChords = format === 'chords';
 
     // Sort by moment liturgical order, then by item order within moment
     const sortedMassItems = [...massData.MassItem].sort((a: any, b: any) => {
@@ -417,115 +400,67 @@ async function handleGET(request: NextRequest, { params }: { params: Promise<{ i
       return oA !== oB ? oA - oB : (a.order ?? 0) - (b.order ?? 0);
     });
 
-    const itemsByMoment: Record<string, any[]> = {};
-    for (const item of sortedMassItems) {
-      if (!itemsByMoment[item.moment]) itemsByMoment[item.moment] = [];
-      itemsByMoment[item.moment].push(item);
+    let page = pdfDoc.addPage(A4);
+    let y = pageHeight - PAGE_MARGIN;
+    const addPage = () => {
+      page = pdfDoc.addPage(A4);
+      y = pageHeight - PAGE_MARGIN;
+    };
+    const frame = (): Frame => ({ page, x: PAGE_MARGIN, top: y, bottom: PAGE_BOTTOM });
+
+    if (includeHeader) {
+      const date = massData.date
+        ? new Date(massData.date).toLocaleDateString('pt-PT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+        : '';
+      y = drawHeading(page, fonts, {
+        kicker: massData.celebration || 'Missa',
+        title: massData.name,
+        subtitle: [date, massData.parish, massData.celebrant].filter(Boolean).join(' · ') || undefined,
+      }, y);
     }
 
-    const orderedMoments = Object.keys(itemsByMoment).sort(
-      (a, b) => (MASS_MOMENT_ORDER[a] ?? 99) - (MASS_MOMENT_ORDER[b] ?? 99)
-    );
+    let previousMoment: string | null = null;
+    let first = true;
+    for (const item of sortedMassItems as any[]) {
+      const song = item.Song;
+      if (!song) continue;
+      const version = Array.isArray(song.SongVersion) ? song.SongVersion[0] : song.SongVersion;
+      const source = version?.sourceText || version?.lyricsPlain || '';
+      if (!source) continue;
 
-    const drawFooter = (pg: PDFPage) => {
-      if (showBranding) {
-        pg.drawText('cantolico.pt', { x: pageWidth / 2 - 38, y: 28, size: 9, font, color: rgb(0.6, 0.6, 0.6) });
-      }
-    };
+      const newMoment = item.moment !== previousMoment;
+      if (pageBreakPerMoment && newMoment && !first) addPage();
+      else if (!first) y -= 14;
+      previousMoment = item.moment;
+      first = false;
 
-    let page = pdfDoc.addPage([pageWidth, pageHeight]);
-    let y = pageHeight - margin;
-
-    const ensureSpace = (needed: number) => {
-      if (y < margin + needed) {
-        drawFooter(page);
-        page = pdfDoc.addPage([pageWidth, pageHeight]);
-        y = pageHeight - margin;
-      }
-    };
-
-    const addPage = () => {
-      drawFooter(page);
-      page = pdfDoc.addPage([pageWidth, pageHeight]);
-      y = pageHeight - margin;
-    };
-
-    // Chords and lyrics use the same layout as the single-song export.
-    const drawSong = (source: string, transpose: number) => {
-      const blocks = layoutSong(source, {
-        fonts, width: pageWidth - lyricsX - margin, fontSize: baseFontSize, showChords: format === 'chords', transpose,
+      // A title is never left alone at the bottom of a page.
+      if (y - SONG_TITLE_HEIGHT - lineHeight * 4 < PAGE_BOTTOM) addPage();
+      const key = withChords ? detectKey(transposeSource(source, item.transpose || 0)) : null;
+      y = drawSongTitle(page, fonts, PAGE_MARGIN, y, contentWidth, {
+        kicker: includeMomentTitles && newMoment ? MASS_MOMENT_LABELS[item.moment] || item.moment.replace(/_/g, ' ') : undefined,
+        title: song.title,
+        aside: key ? `Tom: ${key}` : undefined,
       });
-      const frame = (): Frame => ({ page, x: lyricsX, top: y, bottom: margin });
-      y = flowBlocks(blocks, { ...frame(), top: y }, () => {
+
+      const blocks = layoutSong(source, { fonts, width: contentWidth, fontSize: baseFontSize, showChords: withChords, transpose: item.transpose || 0 });
+      y = flowBlocks(blocks, frame(), () => {
         addPage();
         return frame();
       }).y;
-    };
 
-    if (includeHeader) {
-      const dateStr = massData.date
-        ? new Date(massData.date).toLocaleDateString('pt-PT', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })
-        : '';
-      const descStr = massData.celebration || '';
-      const hLine = `${dateStr}${dateStr && descStr ? ' \u00b7 ' : ''}${descStr}`;
-      if (hLine) {
-        const hfs = baseFontSize - 1;
-        const hw = boldFont.widthOfTextAtSize(hLine, hfs);
-        page.drawText(hLine, { x: (pageWidth - hw) / 2, y, size: hfs, font: boldFont, color: rgb(0.4, 0.4, 0.4) });
-        y -= hfs + 6;
-      }
-      const titleFontSize = baseFontSize + 8;
-      const tw = boldFont.widthOfTextAtSize(massData.name, titleFontSize);
-      page.drawText(massData.name, { x: (pageWidth - tw) / 2, y, size: titleFontSize, font: boldFont, color: rgb(0.1, 0.1, 0.1) });
-      y -= titleFontSize + 16;
-    }
-
-    for (const moment of orderedMoments) {
-      const momentLabel = MASS_MOMENT_LABELS[moment] || moment.replace(/_/g, ' ');
-
-      if (includeMomentTitles) {
-        ensureSpace(lineHeight * 4);
-        const mfs = baseFontSize + 2;
-        const mlw = boldFont.widthOfTextAtSize(momentLabel, mfs);
-        page.drawText(momentLabel, { x: (pageWidth - mlw) / 2, y, size: mfs, font: boldFont, color: rgb(0.55, 0.1, 0.2) });
-        y -= mfs + 8;
-      }
-
-      for (const item of itemsByMoment[moment]) {
-        const song = item.Song;
-        if (!song) continue;
-        const version = Array.isArray(song.SongVersion) ? song.SongVersion[0] : song.SongVersion;
-        const source = version?.sourceText || version?.lyricsPlain || '';
-        if (!source) continue;
-
-        ensureSpace(lineHeight * 4);
-        const tfs = baseFontSize + 1;
-        const tlw = boldFont.widthOfTextAtSize(song.title, tfs);
-        page.drawText(song.title, { x: (pageWidth - tlw) / 2, y, size: tfs, font: boldFont, color: rgb(0.1, 0.1, 0.1) });
-        y -= tfs + 5;
-
-        drawSong(source, item.transpose || 0);
-
-        y -= 8;
-
-        if (includeNotes && item.note) {
-          ensureSpace(lineHeight + 4);
-          page.drawText(pdfSafe('Nota: ' + item.note, font), { x: lyricsX, y, size: baseFontSize - 1, font, color: rgb(0.5, 0.2, 0.2) });
-          y -= lineHeight + 4;
-        }
-      }
-
-      if (pageBreakPerMoment) {
-        const isLast = moment === orderedMoments[orderedMoments.length - 1];
-        if (!isLast) {
-          drawFooter(page);
-          page = pdfDoc.addPage([pageWidth, pageHeight]);
-          y = pageHeight - margin;
+      if (includeNotes && item.note) {
+        const size = baseFontSize - 1;
+        y -= 4;
+        for (const line of noteLines(item.note, fonts, size, contentWidth)) {
+          if (y - size * 1.4 < PAGE_BOTTOM) addPage();
+          y -= size * 1.4;
+          page.drawText(line, { x: PAGE_MARGIN, y, size, font: fonts.regular, color: PDF_COLORS.muted });
         }
       }
     }
 
-    drawFooter(page);
+    drawFooters(pdfDoc, fonts, showBranding ? { logo: await loadLogo(pdfDoc) } : null);
     const pdfBytes = await pdfDoc.save();
     return new NextResponse(Buffer.from(pdfBytes), {
       status: 200,

@@ -5,7 +5,7 @@ import { PDFDocument } from 'pdf-lib';
 
 import { blocksHeight, flowBlocks, layoutSong, loadSongFonts } from './pdf';
 
-const SONG = 'Intro:\n[C] [G]\n\n[G][D]\nO Senhor é meu pastor\n**[C]Nada me [F♯m]faltará** [Bis] Δ ✝';
+const SONG = 'Intro:\n[C] [(Bb)] [G]\n\n[G][(A7)][D]\nO Senhor é meu pastor\n**[C]Nada me [(G/B)]falta[F♯m]rá** [Bis] Δ ✝';
 
 async function layout(source: string, showChords = true) {
   const doc = await PDFDocument.create();
@@ -36,4 +36,21 @@ test('long lines wrap and hiding chords shortens the layout', async () => {
   const without = (await layout(long, false)).blocks;
   assert.ok(withChords.length > 3);
   assert.ok(blocksHeight(without) < blocksHeight(withChords));
+});
+
+test('every export shares the heading, song titles and footer, in the site fonts', async () => {
+  const { drawFooters, drawHeading, drawSongTitle, noteLines, wrapText, A4 } = await import('./pdf-page');
+  const doc = await PDFDocument.create();
+  const fonts = await loadSongFonts(doc);
+  assert.match(fonts.display.name, /InstrumentSerif/);
+  assert.match(fonts.bold.name, /DMSans/);
+  const page = doc.addPage(A4);
+  const y = drawHeading(page, fonts, { kicker: 'Ofertório', title: 'Missa com um nome muito comprido 🎵', subtitle: 'Paróquia', aside: 'Tom: G' }, 800);
+  assert.ok(y < 800 && y > 650);
+  assert.ok(drawSongTitle(page, fonts, 50, y, 495, { kicker: 'Entrada', title: 'Cantarei', aside: 'Tom: C' }) < y);
+  assert.deepEqual(wrapText('um dois três', fonts.regular, 10, 1), ['um', 'dois', 'três']);
+  assert.ok(noteLines('Introdução duas vezes '.repeat(20), fonts, 10, 200).length > 1);
+  doc.addPage(A4);
+  drawFooters(doc, fonts, { logo: null });
+  assert.ok((await doc.save()).length > 1000);
 });

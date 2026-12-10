@@ -29,21 +29,25 @@ export interface Chord {
   suffix: string;
   /** Slash-chord bass note, if any. */
   bass?: string;
+  /** A passing chord, written [(G)]: shown smaller and grey, left out of the key. */
+  passing?: boolean;
 }
 
 const NOTE = '[A-G][#b♯♭]?';
 const PAREN = '\\((?:add|maj|sus|omit|no|M|[#b♯♭+\\-]|\\d|[,/ ])+\\)';
 const MODIFIER = `(?:maj|min|dim|aug|sus|add|omit|no|m|M|Δ|°|º|ø|\\+|-|\\d+|[#b♯♭](?=\\d)|\\/(?=\\d)|${PAREN})`;
 const CHORD_RE = new RegExp(`^(${NOTE})(${MODIFIER}*)(?:\\/(${NOTE}))?$`);
+const PASSING_RE = /^\(\s*(.+?)\s*\)$/;
 
 const ascii = (note: string) => note.replace('♯', '#').replace('♭', 'b');
 
 /** Parses the content of a bracket. Returns null for anything that is not a chord ([Bis], [Coro]…). */
 export function parseChord(raw: string): Chord | null {
-  const match = CHORD_RE.exec(raw.trim());
+  const passing = PASSING_RE.exec(raw.trim());
+  const match = CHORD_RE.exec(passing ? passing[1] : raw.trim());
   if (!match) return null;
   const [, root, suffix, bass] = match;
-  return { raw, root: ascii(root), suffix, bass: bass ? ascii(bass) : undefined };
+  return { raw, root: ascii(root), suffix, bass: bass ? ascii(bass) : undefined, ...(passing && { passing: true }) };
 }
 
 export const isChord = (raw: string): boolean => parseChord(raw) !== null;
@@ -105,7 +109,14 @@ export function formatChord(chord: Chord, semitones: number, preference?: Accide
   if (isNoOp(semitones)) return chord.raw;
   const spelling = preference === undefined ? accidentalOf(chord) : preference;
   const bass = chord.bass ? `/${shiftNote(chord.bass, semitones, spelling)}` : '';
-  return `${shiftNote(chord.root, semitones, spelling)}${chord.suffix}${bass}`;
+  const name = `${shiftNote(chord.root, semitones, spelling)}${chord.suffix}${bass}`;
+  return chord.passing ? `(${name})` : name;
+}
+
+/** The name shown above the lyrics: a passing chord loses its parentheses, its style says what it is. */
+export function chordLabel(chord: Chord): string {
+  const name = formatChord(chord, 0).trim();
+  return chord.passing ? (PASSING_RE.exec(name)?.[1] ?? name) : name;
 }
 
 /** Transposes one chord name. Text that is not a chord is returned unchanged. */
