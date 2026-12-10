@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import { PersonAvatar } from "@/components/Contributors";
 import { StudioButton, StudioLoading } from "@/components/music/SongStudio";
 import { EmptyState, StudioPage } from "@/components/studio/kit";
-import { formatDate, Notice } from "@/components/studio/Notice";
+import { formatDate, Notice, timeAgo as ago } from "@/components/studio/Notice";
 import { StateDiff } from "@/components/studio/StateDiff";
 import { requestJson, useJson } from "@/components/studio/useJson";
 import { Badge } from "@/components/ui/badge";
@@ -44,15 +44,6 @@ interface History {
   canRestore: boolean;
   song: { id: string; slug: string | null; title: string; hash: string };
   revisions: Entry[];
-}
-
-const relative = new Intl.RelativeTimeFormat("pt-PT", { numeric: "auto" });
-const UNITS: Array<[Intl.RelativeTimeFormatUnit, number]> = [["year", 31536000], ["month", 2592000], ["week", 604800], ["day", 86400], ["hour", 3600], ["minute", 60]];
-
-function ago(value: string) {
-  const seconds = (new Date(value).getTime() - Date.now()) / 1000;
-  const [unit, size] = UNITS.find(([, length]) => Math.abs(seconds) >= length) ?? ["minute", 60];
-  return relative.format(Math.round(seconds / size), unit);
 }
 
 const line = "absolute bottom-0 left-5 top-0 w-px bg-stone-200";
