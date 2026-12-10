@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ClipboardCheck, FolderHeart, LayoutGrid, Library, Plus, Search } from "lucide-react";
+import { Activity, ClipboardCheck, FolderHeart, LayoutGrid, Library, Plus, Search } from "lucide-react";
 import { openCommandMenu, useCommandKeyLabel } from "@/components/CommandMenu";
 
 /** While a song editor is on screen the sidebar narrows to icons, leaving room to write. */
@@ -18,6 +18,7 @@ export function StudioShell({ isReviewer, children }: { isReviewer: boolean; chi
     { href: "/studio/new", label: "Novo cântico", short: "Novo", icon: Plus, active: pathname === "/studio/new" },
     { href: "/studio", label: "Mesa", icon: LayoutGrid, active: pathname === "/studio" },
     { href: "/studio/library", label: "Biblioteca", icon: Library, active: pathname.startsWith("/studio/library") || pathname.startsWith("/studio/songs") },
+    { href: "/studio/activity", label: "Atividade", icon: Activity, active: pathname.startsWith("/studio/activity") },
     { href: "/studio/mine", label: "Os meus", icon: FolderHeart, active: pathname.startsWith("/studio/mine") || (suggestion && !isReviewer) },
     ...(isReviewer ? [{ href: "/studio/review", label: "Revisão", icon: ClipboardCheck, active: pathname.startsWith("/studio/review") || suggestion }] : []),
   ];
