@@ -6,6 +6,7 @@ import { revalidateSongs } from '@/lib/revalidate-songs';
 import { StudioError } from '@/lib/studio/history';
 import { readBody, studioError } from '@/lib/studio/http';
 import { stateHash } from '@/lib/studio/song-state';
+import { notifySuggestionReview } from '@/lib/suggestion-notice';
 import { acceptSuggestion, getSuggestion, rejectSuggestion, withdrawSuggestion } from '@/lib/studio/suggestions';
 import { adminSupabase } from '@/lib/supabase-admin';
 
@@ -53,6 +54,7 @@ export const POST = withRoute({ auth: 'user' }, async (request, { params }: Cont
         });
         await revalidateSongs();
       }
+      await notifySuggestionReview(id);
     } else {
       throw new StudioError('Ação inválida', 400);
     }
