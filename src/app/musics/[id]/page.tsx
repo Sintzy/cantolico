@@ -1,6 +1,8 @@
 import { notFound, permanentRedirect } from 'next/navigation';
 
+import { getSongIndex } from '@/lib/data/song-index';
 import { getPublicSong, getPublicSongFiles } from '@/lib/data/songs';
+import { relatedSongs } from '@/lib/related-songs';
 import { getContributors } from '@/lib/studio/contributors';
 import { adminSupabase } from '@/lib/supabase-admin';
 import SongView from './SongView';
@@ -27,8 +29,8 @@ export default async function MusicPage({ params, searchParams }: MusicPageProps
     permanentRedirect(`/musics/${song.slug}${kept.size ? `?${kept}` : ''}`);
   }
 
-  // Problems with files or credits must not hide the lyrics.
-  const [files, contributors] = await Promise.all([
+  // Problems with files, credits or suggestions must not hide the lyrics.
+  const [files, contributors, related] = await Promise.all([
     getPublicSongFiles(song).catch(error => {
       console.error('[SONG_PAGE] Failed to load files', error);
       return null;
@@ -37,7 +39,11 @@ export default async function MusicPage({ params, searchParams }: MusicPageProps
       console.error('[SONG_PAGE] Failed to load contributors', error);
       return [];
     }),
+    getSongIndex().then(index => relatedSongs(index, song.id)).catch(error => {
+      console.error('[SONG_PAGE] Failed to load related songs', error);
+      return [];
+    }),
   ]);
 
-  return <SongView song={song} files={files ?? []} filesUnavailable={files === null} contributors={contributors} />;
+  return <SongView song={song} files={files ?? []} filesUnavailable={files === null} contributors={contributors} related={related} />;
 }

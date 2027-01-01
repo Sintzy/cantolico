@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import { useState } from 'react';
 import { ChevronDown, Guitar, Music, Sun, SunDim } from 'lucide-react';
 
@@ -10,6 +11,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { getInstrumentLabel } from '@/lib/constants';
 import type { PublicSong } from '@/lib/data/songs';
 import { formatKeyLabel } from '@/lib/music';
+import type { RelatedSong } from '@/lib/related-songs';
 import { trackEvent } from '@/lib/umami';
 import type { useStageSettings } from '@/components/music/useStageSettings';
 import { SidebarTitle } from './titles';
@@ -90,6 +92,29 @@ export function SongInfo({ song }: { song: PublicSong }) {
         </div>
       )}
     </>
+  );
+}
+
+export function RelatedSongs({ songs }: { songs: RelatedSong[] }) {
+  if (!songs.length) return null;
+  return (
+    <nav aria-label="Ver também" className="bg-white rounded-xl border border-stone-200 p-5">
+      <SidebarTitle>Ver também</SidebarTitle>
+      <ul className="mt-2 divide-y divide-stone-100">
+        {songs.map((song, index) => (
+          <li key={song.id}>
+            <Link
+              href={`/musics/${song.slug}`}
+              onClick={() => trackEvent('song_related_clicked', { songId: song.id, position: index + 1 })}
+              className="group flex min-h-11 flex-col justify-center py-2"
+            >
+              <span className="text-sm font-medium text-stone-900 group-hover:text-rose-700">{song.title}</span>
+              {song.author && <span className="text-xs text-stone-500">{song.author}</span>}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </nav>
   );
 }
 
