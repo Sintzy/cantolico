@@ -15,11 +15,12 @@ import type { ContributorView } from '@/components/Contributors';
 import { useSession } from '@/hooks/useClerkSession';
 import { getLiturgicalMomentLabel } from '@/lib/constants';
 import type { PublicSong, PublicSongFile } from '@/lib/data/songs';
+import type { RelatedSong } from '@/lib/related-songs';
 import { detectKey, transposeSource } from '@/lib/music';
 import { trackEvent } from '@/lib/umami';
 import { SongFiles, SongLinks } from './SongMedia';
 import { SongContributors, SongTools } from './SongTools';
-import { ControlsCard, DiagramsCard, MAX_TRANSPOSE_SEMITONES, SongInfo, type SongControls } from './SongSidebar';
+import { ControlsCard, DiagramsCard, MAX_TRANSPOSE_SEMITONES, RelatedSongs, SongInfo, type SongControls } from './SongSidebar';
 import { SectionTitle } from './titles';
 import { useMassContext, type MassLink } from './useMassContext';
 import { useStageSettings } from '@/components/music/useStageSettings';
@@ -34,9 +35,10 @@ interface SongViewProps {
   files: PublicSongFile[];
   filesUnavailable: boolean;
   contributors: ContributorView[];
+  related: RelatedSong[];
 }
 
-export default function SongView({ song, files, filesUnavailable, contributors }: SongViewProps) {
+export default function SongView({ song, files, filesUnavailable, contributors, related }: SongViewProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const massId = searchParams.get('massId');
@@ -94,6 +96,8 @@ export default function SongView({ song, files, filesUnavailable, contributors }
   };
 
   const tools = <SongTools songId={song.id} canPublish={canPublish} onExport={!isScore && source ? openExport : undefined} />;
+  // During a Mass the reader follows its songs; nothing else should pull them away.
+  const seeAlso = !massId && <RelatedSongs songs={related} />;
   return (
     <div className="relative w-full min-h-screen bg-white">
       <header className="border-b border-stone-100 bg-white pt-20 pb-8">
@@ -175,6 +179,7 @@ export default function SongView({ song, files, filesUnavailable, contributors }
             <div className="hidden lg:block space-y-5">
               {tools}
               <SongInfo song={song} />
+              {seeAlso}
               {!isScore && source && <DiagramsCard source={transposed} />}
             </div>
           </aside>
@@ -201,6 +206,7 @@ export default function SongView({ song, files, filesUnavailable, contributors }
             <SongLinks title={song.title} spotifyLink={song.currentVersion?.spotifyLink} youtubeLink={song.currentVersion?.youtubeLink} />
             <SongFiles files={files} />
             <div className="lg:hidden space-y-5">
+              {seeAlso}
               {!isScore && source && <DiagramsCard source={transposed} />}
               <SongInfo song={song} />
               {tools}

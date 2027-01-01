@@ -13,6 +13,8 @@ export type EmailType =
   | 'moderation_ban'
   | 'submission_approved'
   | 'submission_rejected'
+  | 'suggestion_approved'
+  | 'suggestion_rejected'
   | 'playlist_invite'
   | 'mass_invite';
 
@@ -37,7 +39,7 @@ function createDetailsBox(title: string, details: Array<{label: string, value: s
     <tr><td><div style="mso-line-height-rule:exactly;mso-line-height-alt:4px;line-height:4px;font-size:1px;display:block;">&nbsp;&nbsp;</div></td></tr>
   `).join('');
 
-  return `
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">
     <tr><td><div style="mso-line-height-rule:exactly;mso-line-height-alt:4px;line-height:4px;font-size:1px;display:block;">&nbsp;&nbsp;</div></td></tr>
     <tr><td align="center">
       <table role="presentation" cellpadding="0" cellspacing="0" style="Margin-left:auto;Margin-right:auto;">
@@ -76,7 +78,8 @@ function createDetailsBox(title: string, details: Array<{label: string, value: s
           </table>
         </td></tr></table>
       </td></tr></table>
-    </td></tr>`;
+    </td></tr>
+  </table>`;
 }
 
 // Função auxiliar para criar lista de itens simples
@@ -503,6 +506,54 @@ export function createApprovalEmailTemplate(
       color: '#17a2b8'
     }
   );
+}
+
+const SUGGESTION_PARAGRAPH = 'margin:8px 0;Margin:8px 0;font-family:Poppins,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:22px;font-weight:400;font-size:16px;color:#333333;text-align:left;mso-line-height-rule:exactly;';
+
+export function createSuggestionApprovalEmailTemplate(
+  userName: string,
+  songTitle: string,
+  songSlug: string,
+  reviewNote?: string | null
+): string {
+  const content = `
+    <p style="${SUGGESTION_PARAGRAPH}">Olá <strong>${escapeHtml(userName)}</strong>,</p>
+    <p style="${SUGGESTION_PARAGRAPH}">Obrigado pela tua sugestão! Foi revista e aprovada, e as alterações já estão publicadas.</p>
+    ${createDetailsBox('Detalhes da Sugestão', [
+      {label: 'Cântico', value: songTitle},
+      ...(reviewNote ? [{label: 'Nota do revisor', value: reviewNote}] : [])
+    ])}
+    <p style="${SUGGESTION_PARAGRAPH}">Contributos como o teu ajudam toda a comunidade a cantar melhor.</p>
+  `;
+
+  return createModernEmailTemplate('A tua sugestão foi aprovada', content, {
+    text: 'Ver Cântico',
+    url: `https://cantolico.pt/musics/${encodeURIComponent(songSlug)}`,
+    color: '#28a745'
+  });
+}
+
+export function createSuggestionRejectionEmailTemplate(
+  userName: string,
+  songTitle: string,
+  suggestionId: string,
+  reason: string
+): string {
+  const content = `
+    <p style="${SUGGESTION_PARAGRAPH}">Olá <strong>${escapeHtml(userName)}</strong>,</p>
+    <p style="${SUGGESTION_PARAGRAPH}">Obrigado pela tua sugestão. Depois de a rever, desta vez não a publicámos.</p>
+    ${createDetailsBox('Detalhes da Sugestão', [
+      {label: 'Cântico', value: songTitle},
+      {label: 'Motivo', value: reason}
+    ])}
+    <p style="${SUGGESTION_PARAGRAPH}">Podes enviar uma nova sugestão sempre que quiseres.</p>
+  `;
+
+  return createModernEmailTemplate('A tua sugestão não foi aprovada', content, {
+    text: 'Ver Sugestão',
+    url: `https://cantolico.pt/studio/suggestions/${encodeURIComponent(suggestionId)}`,
+    color: '#6c757d'
+  });
 }
 
 export function createWarningEmailTemplate(

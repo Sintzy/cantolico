@@ -1,4 +1,4 @@
-import { assertNoNetwork, call, db, refused, reset, ANONYMOUS } from './harness';
+import { assertNoNetwork, call, db, refused, reset, sentEmails, emailOf, ANONYMOUS } from './harness';
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 
@@ -93,6 +93,7 @@ test('a suggestion changes nothing until a reviewer accepts it', async () => {
   const revision = db.tables.SongRevision.at(-1)!;
   assert.deepEqual([revision.origin, revision.editorId, revision.approverId], ['suggestion', 1, 2]);
   await refused(409, 'reviewer', suggestion.POST, `${SUGGESTIONS}/${id}`, accept);
+  assert.deepEqual(sentEmails.map(email => [email.to, email.subject]), [[emailOf('user'), 'A tua sugestão foi aprovada - Cantólico']]);
 });
 
 test('a conflicting suggestion is only published after correction', async () => {
@@ -115,6 +116,7 @@ test('rejection needs a reason; a failed acceptance reopens the suggestion', asy
   assert.equal((await call('reviewer', suggestion.POST, path, stale)).status, 409);
   assert.equal(db.tables.SongSuggestion[0].status, 'PENDING');
   assert.equal((await call('reviewer', suggestion.POST, path, decide(data.id, { action: 'reject', reviewNote: 'Já está certo' }))).status, 200);
+  assert.deepEqual(sentEmails.map(email => email.subject), ['A tua sugestão não foi aprovada - Cantólico']);
 });
 
 test('before the migration, editing works and suggestions say they are unavailable', async () => {
