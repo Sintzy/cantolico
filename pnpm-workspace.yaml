@@ -3,3 +3,8 @@ onlyBuiltDependencies:
   - esbuild
   - protobufjs
   - sharp
+
+overrides:
+  # No pptxgenjs release fixes GHSA-5p2g-fcmc-qvqq / GHSA-w3rx-r6r6-pgpr (4.0.1 still
+  # asks for ^1.2.1). pptxgenjs never imports image-size, so the major bump is inert.
+  'pptxgenjs>image-size': ^2.0.3
