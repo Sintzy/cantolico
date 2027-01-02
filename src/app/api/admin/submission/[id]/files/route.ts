@@ -9,7 +9,7 @@ import {
   MAX_FILES_PER_REQUEST, MAX_TOTAL_UPLOAD_BYTES, sanitizeFileName, validateUpload,
 } from '@/lib/upload-validation';
 import { listSubmissionObjects, readSubmissionMetadata, writeSubmissionMetadata } from '@/lib/submission-files';
-import { denyAll, requireAdmin, requireReviewer } from '@/lib/admin-auth';
+import { denyAll, requireReviewer } from '@/lib/admin-auth';
 
 const DENIAL = denyAll({ status: 401, error: 'Não autorizado' });
 
@@ -73,7 +73,7 @@ export async function GET(req: NextRequest, { params }: RouteContext) {
  * Upload new files to a submission. All files are validated before any is stored.
  */
 export async function POST(req: NextRequest, { params }: RouteContext) {
-  const { error: denied } = await requireAdmin(DENIAL);
+  const { error: denied } = await requireReviewer(DENIAL);
   if (denied) return denied;
   const { id: submissionId } = await params;
   if (!isSafeId(submissionId)) return NextResponse.json({ error: 'Submissão não encontrada' }, { status: 404 });

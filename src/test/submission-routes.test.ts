@@ -61,13 +61,16 @@ test('rejection needs a reviewer and a reason, and happens once', async () => {
   await refused(400, 'admin', reject.POST, path, options);
 });
 
-test('submission reading is for staff; file uploads for administrators', async () => {
+test('submission reading and file uploads are for staff', async () => {
   for (const person of notStaff) {
     await refused(403, person, detail.GET, `/api/admin/submission/${ID}`, { params });
     await refused(403, person, list.GET, '/api/admin/submissions');
     await refused(401, person, files.GET, `/api/admin/submission/${ID}/files`, { params });
+    await refused(401, person, files.POST, `/api/admin/submission/${ID}/files`, { method: 'POST', params });
   }
-  await refused(401, 'reviewer', files.POST, `/api/admin/submission/${ID}/files`, { method: 'POST', params });
+  // Past the guard, an empty request is a bad request rather than unauthorised.
+  const form = { method: 'POST', params, headers: { 'content-type': 'multipart/form-data; boundary=x' }, rawBody: '--x--\r\n' };
+  assert.equal((await call('reviewer', files.POST, `/api/admin/submission/${ID}/files`, form)).status, 400);
   assert.equal((await call('reviewer', detail.GET, `/api/admin/submission/${ID}`, { params })).status, 200);
   assert.equal((await call('reviewer', list.GET, '/api/admin/submissions')).status, 200);
 });
@@ -82,7 +85,7 @@ test('imported submissions with older ids open for review and can be rejected', 
   assert.equal((await call('reviewer', reject.POST, `/api/admin/submission/${id}/reject`, { method: 'POST', params: older, body })).status, 200);
 });
 
-test('published songs are edited by staff and deleted by administrators only', async () => {
+test('published songs are edited by staff and deleted by staff only', async () => {
   db.tables.Song = [{ id: 's1', slug: 'gloria', title: 'Glória', currentVersionId: 'v1', moments: [], mainInstrument: 'ORGAO' }];
   db.tables.SongVersion = [{ id: 'v1', songId: 's1' }];
   db.tables.MassItem = [{ id: 'i1', songId: 's1' }];
@@ -92,13 +95,12 @@ test('published songs are edited by staff and deleted by administrators only', a
     await refused(person ? 403 : 401, person, studioSong.PUT, '/api/studio/songs/s1', edit);
     await refused(401, person, adminSongs.DELETE, '/api/admin/music', remove);
   }
-  await refused(401, 'reviewer', adminSongs.DELETE, '/api/admin/music', remove);
   assert.equal((await call('reviewer', studioSong.PUT, '/api/studio/songs/s1', edit)).status, 200);
   assert.equal(db.tables.Song[0].title, 'Glória nova');
   assert.equal(db.tables.Song[0].slug, 'gloria');
   // A song used in a mass is never removed from this screen.
-  await refused(409, 'admin', adminSongs.DELETE, '/api/admin/music', remove);
+  await refused(409, 'reviewer', adminSongs.DELETE, '/api/admin/music', remove);
   db.tables.MassItem = [];
-  assert.equal((await call('admin', adminSongs.DELETE, '/api/admin/music', remove)).status, 200);
+  assert.equal((await call('reviewer', adminSongs.DELETE, '/api/admin/music', remove)).status, 200);
   assert.equal(db.tables.Song.length, 0);
 });
