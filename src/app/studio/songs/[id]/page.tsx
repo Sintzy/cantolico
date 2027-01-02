@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import { ExternalLink, History, RotateCcw, Save, Send } from "lucide-react";
+import { useParams, useRouter } from "next/navigation";
+import { ExternalLink, History, RotateCcw, Save, Send, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 
 import { QualityCard } from "@/components/music/QualityCard";
 import { SongComposer } from "@/components/music/SongComposer";
@@ -12,6 +13,7 @@ import { SongStudio, StudioButton, StudioLoading } from "@/components/music/Song
 import { useUnsavedGuard } from "@/components/music/useDraft";
 import { FileManager } from "@/components/FileManager";
 import { Notice } from "@/components/studio/Notice";
+import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -28,6 +30,24 @@ export default function StudioSongPage() {
   const studio = useStudioSong(songId);
   const { song, dirty, saving, canPublish, update } = studio;
   useUnsavedGuard(dirty);
+  const router = useRouter();
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+
+  /** Throwing keeps the dialog open, for instance when a Mass still uses the song. */
+  const deleteSong = async () => {
+    const response = await fetch("/api/admin/music", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ songId }),
+    }).catch(() => null);
+    if (!response?.ok) {
+      const message = (await response?.json().catch(() => null))?.error || "Não foi possível apagar o cântico";
+      toast.error(message);
+      throw new Error(message);
+    }
+    toast.success("Cântico apagado");
+    router.replace("/studio/library");
+  };
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -76,6 +96,21 @@ export default function StudioSongPage() {
               </Card>
             )}
           </SongDetails>
+          {canPublish && (
+            <>
+              <StudioButton variant="danger" className="w-full" onClick={() => setConfirmingDelete(true)} disabled={saving}>
+                <Trash2 className="h-4 w-4" aria-hidden="true" /> Apagar cântico
+              </StudioButton>
+              <ConfirmationDialog
+                isOpen={confirmingDelete}
+                onClose={() => setConfirmingDelete(false)}
+                onConfirm={deleteSong}
+                title="Apagar cântico"
+                description={`"${song.title}" é apagado de vez, com o histórico e os ficheiros, e sai das playlists e dos favoritos. Não dá para recuperar.`}
+                confirmText="Apagar"
+              />
+            </>
+          )}
         </>
       }
       actions={

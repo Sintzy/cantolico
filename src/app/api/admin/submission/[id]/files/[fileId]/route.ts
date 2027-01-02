@@ -4,7 +4,7 @@ import { logger } from '@/lib/logger';
 import { LogCategory } from '@/types/logging';
 import { isSafeId } from '@/lib/postgrest';
 import { listSubmissionObjects } from '@/lib/submission-files';
-import { denyAll, requireAdmin } from '@/lib/admin-auth';
+import { denyAll, requireReviewer } from '@/lib/admin-auth';
 
 const DENIAL = denyAll({ status: 401, error: 'Não autorizado' });
 
@@ -17,7 +17,7 @@ export async function DELETE(
   req: NextRequest,
   { params }: { params: Promise<{ id: string; fileId: string }> }
 ) {
-  const { error: denied, session } = await requireAdmin(DENIAL);
+  const { error: denied, session } = await requireReviewer(DENIAL);
   if (denied) return denied;
   const { id: submissionId, fileId } = await params;
   if (!isSafeId(submissionId)) return NextResponse.json({ error: 'Submissão não encontrada' }, { status: 404 });

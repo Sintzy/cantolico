@@ -26,7 +26,7 @@ const rules: Rule[] = [
   ['song file edit', songFile.PATCH, 'PATCH', 'reviewer', [401, 'Não autenticado'], [403, 'Sem permissão']],
   ['song file delete', songFile.DELETE, 'DELETE', 'reviewer', [401, 'Não autenticado'], [403, 'Sem permissão']],
   ['submission metadata', metadata.PATCH, 'PATCH', 'reviewer', NOT_AUTHORIZED],
-  ['submission file delete', submissionFile.DELETE, 'DELETE', 'admin', NOT_AUTHORIZED],
+  ['submission file delete', submissionFile.DELETE, 'DELETE', 'reviewer', NOT_AUTHORIZED],
 ];
 
 for (const [name, handler, method, minimum, anonymous, signedIn = anonymous] of rules) {

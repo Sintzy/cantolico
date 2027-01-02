@@ -163,4 +163,4 @@ async function DELETEHandler(req: NextRequest) {
 }
 
 export const GET = withRoute({ auth: 'reviewer', deny: NOT_AUTHORIZED }, GETHandler);
-export const DELETE = withRoute({ auth: 'admin', deny: NOT_AUTHORIZED }, DELETEHandler);
+export const DELETE = withRoute({ auth: 'reviewer', deny: NOT_AUTHORIZED }, DELETEHandler);
